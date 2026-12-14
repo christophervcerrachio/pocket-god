@@ -1,0 +1,35 @@
+# How PocketGod works
+
+The map. PocketGod is an app for iPhone and Android: the models and agents on your computer, on your phone, anywhere,
+over Tailscale. It works with any computer that has Tailscale and shares endpoints on it: a model's server
+(OpenAI-compatible) or agents that keep chats and runs.
+
+```
+iPhone or Android                         the computer (over Tailscale)
++---------------------------+             +--------------------------------------------------------+
+| PocketGod (ios/app.c,     |   HTTPS     | Tailscale Serve: https://<computer>.<tailnet>.ts.net   |
+|  android/)                | ----------> |  /pocket-god  -> PocketGod's door (launch/serve.py)    |
+|  the page, full screen:   |             |                   key-checked; passes on to:           |
+|  chats, the model, the    |             |                   /e/<id>/... an endpoint (its key)    |
+|  ring behind (src/), in   |             |                   /e/harness/... its own agent (here)  |
+|  the palette picked       |             |                   /e/<agent>/... an agent in the fence |
+|  the phone's files: read  | <---------- |                   /phone/... the agents' requests for  |
+|  what you let, write only |             |                     the phone's files                  |
+|  in Downloads             |             |                   /models...  the launchers            |
++---------------------------+             |                   /skills, /media, /status             |
+        |                                 |  the fence (Windows): every agent's work sandboxed,    |
+        +---- an endpoint added on the -->|    writing only its work folder, proven at each start  |
+              phone: a path or a URL      +--------------------------------------------------------+
+```
+
+| Page | What it explains |
+| --- | --- |
+| [setup-for-agents.md](setup-for-agents.md) | Setting PocketGod up on a computer, step by step, with a check for each step: for an agent, or a person |
+| [pc-side.md](pc-side.md) | PocketGod on the computer: the door, its routes, its window, its settings (`pocket-god.json`, every field), what it finds by itself |
+| [endpoints.md](endpoints.md) | The two kinds of endpoint (a model's server, an agent with chats and runs), what PocketGod asks of each |
+| [harness.md](harness.md) | PocketGod's own agent: the loop, the tools, what it may read and write, asking first, its chats |
+| [fence.md](fence.md) | The fence: Windows' app sandbox around every agent's work, its proof at each start, agents run inside it |
+| [phone-files.md](phone-files.md) | Your phone's files for the agents: what they can do, how a request travels, iPhone and Android |
+| [app.md](app.md) | The app: the iPhone shell, the screens, chats with agents and models, what is kept on the phone |
+| [android.md](android.md) | The Android app: what it does, installing it, how it is built, its key |
+| [building.md](building.md) | Building the page, the iPhone app and the Android app from source |

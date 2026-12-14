@@ -1,0 +1,3324 @@
+'use strict';
+/*
+ * PocketGod: the models and agents on your computer, from your phone, over your Tailscale network.
+ *
+ * The page opens as if from the computer's address (in the phone's app, iPhone or Android: the one typed the first
+ * time it opens), so everything the computer shares through Tailscale Serve there is the page's own: no other site is
+ * ever asked.
+ *
+ * It talks to endpoints, each one of two kinds:
+ *   runs   agents with chats and runs (GET/POST /api/sessions, POST /v1/runs, GET /v1/runs/<id>/events...): the
+ *          chats are kept there; a run goes on without the phone, which reads its events again from where it stopped
+ *   chat   a model's server, OpenAI-compatible (GET /v1/models, POST /v1/chat/completions): the chats are kept here
+ * An endpoint is added on the phone (a path on the computer's address, or a whole https address, and a key), or
+ * comes from PocketGod on the computer (/pocket-god, the phone key in X-PocketGod-Key), which passes its endpoints on
+ * with their keys kept there, and may start and stop models, list skills and show pictures.
+ */
+
+const DOOR = '/pocket-god';
+const HOME = location.origin;
+const native = (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.pocketgod)
+  || (window.PocketGodAndroid ? { postMessage: (m) => window.PocketGodAndroid.post(typeof m === 'string' ? m : JSON.stringify(m)) } : null);
+const SETUP = location.hostname === 'pocketgod.invalid';      // (the app, opened before it has an address)
+const $ = (id) => document.getElementById(id);
+
+// ---- what the phone keeps (storage may throw or come back empty: then it lives in memory only)
+
+const memory = {};
+const store = {
+  get(name, fallback) {
+    try { const v = localStorage.getItem('pg.' + name); if (v != null) return JSON.parse(v); } catch { /* memory */ }
+    return name in memory ? memory[name] : fallback;
+  },
+  set(name, value) {
+    memory[name] = value;
+    try { if (value === undefined || value === null) localStorage.removeItem('pg.' + name); else localStorage.setItem('pg.' + name, JSON.stringify(value)); } catch { /* memory only */ }
+  },
+};
+let key = store.get('key', '');
+let live = store.get('live', null);            // a run going on: {ep, chat, run, seq}
+if (live) live.seq = -1;                        // (a page opened afresh has drawn none of its events)
+
+// ---- small things
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+}
+/* A row that acts as a button (or a radio) but is not a <button>. Safari before 17 lays a button's words out in a box of
+   their own that doesn't shrink with the button, so a long title ran under the swiped-open Rename and Delete, and a
+   long model name off the row's edge. Enter and Space press it, as a button. */
+function pressable(node, role) {
+  node.setAttribute('role', role || 'button');
+  node.tabIndex = 0;
+  node.classList.add('press');
+  node.addEventListener('keydown', (ev) => {
+    if (ev.target === node && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); node.click(); }
+  });
+  return node;
+}
+document.addEventListener('touchstart', () => {}, { passive: true });   // (so iOS shows :active on them)
+function el(tag, cls, html) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (html != null) e.innerHTML = html;
+  return e;
+}
+function icon(name) { return `<svg aria-hidden="true"><use href="#i-${name}"/></svg>`; }
+function when(seconds) {
+  if (!seconds) return '';
+  const d = new Date(seconds * 1000);
+  const now = new Date();
+  const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((day(now) - day(d)) / 86400000);
+  if (days <= 0) return d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  if (days === 1) return 'Yesterday';
+  if (days < 7) return d.toLocaleDateString(undefined, { weekday: 'long' });
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+function cleanKey(k) { return (k || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+function shapeKey(k) { const c = cleanKey(k); return c.length === 16 ? c.match(/.{4}/g).join('-') : (k || '').trim(); }
+function newId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+function plain(s, n) { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; }
+const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+/* A tap back from the phone, as the iPhone app gives it (elsewhere, nothing): light, medium, soft, rigid (knocks),
+   select (a click), success, warning, error. */
+function buzz(kind) { if (native) { try { native.postMessage({ haptic: kind }); } catch { /* not there */ } } }
+/* How long since a moment (ms), as m:ss. Where it shows, an element with data-since="<ms>" is kept up to date. */
+function clock(since) {
+  const s = Math.max(0, Math.floor((Date.now() - since) / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+function since(ms) { return `<span class="since" data-since="${ms}">${clock(ms)}</span>`; }
+/* A button's words (its .label where it has one), and whether it is busy: a spinner comes in beside its words. */
+function label(b, text) { (b.querySelector('.label') || b).textContent = text; }
+function busy(b, on) { b.classList.toggle('busy', !!on); if (on) b.setAttribute('aria-busy', 'true'); else b.removeAttribute('aria-busy'); }
+/* Comes in: rises into place, the i-th of a few a beat after the one before (not with Reduce Motion). */
+function enter(node, i) {
+  if (!node || reduced.matches) return node;
+  node.style.setProperty('--i', String(Math.min(i || 0, 12)));
+  node.classList.remove('enter');
+  void node.offsetWidth;
+  node.classList.add('enter');
+  node.addEventListener('animationend', (ev) => { if (ev.target === node) node.classList.remove('enter'); });
+  return node;
+}
+/* Text to the clipboard: true if it went. */
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch {
+    const t = el('textarea');
+    t.value = text;
+    document.body.append(t);
+    t.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch { ok = false; }
+    t.remove();
+    return ok;
+  }
+}
+
+/* An address as typed, as the page asks it: '' (the computer's own), a path on it, or a whole https address. */
+function baseOf(address) {
+  let a = String(address || '').trim();
+  if (!a || a === '/') return '';
+  if (/^https?:\/\//i.test(a)) {
+    try {
+      const u = new URL(a);
+      if (u.origin === HOME) return u.pathname.replace(/\/+$/, '');
+      return (u.origin + u.pathname).replace(/\/+$/, '');
+    } catch { return null; }
+  }
+  if (a.startsWith('/')) return a.replace(/\/+$/, '');
+  if (/^[\w.-]+\.[a-z]{2,}(?::\d+)?(\/.*)?$/i.test(a)) return baseOf('https://' + a);
+  return null;
+}
+
+// ---- the scene: the app's ring, ray-traced live behind everything (WebGL), as 1990s ray-tracers drew it
+
+/* A gold torus with a chrome heart over a checkered floor, under a dusk sky (a daylit one in light mode), seen as it
+   always was. The ring spins like a flywheel on a breathing drive, with momentum: the first turn of the phone sets it
+   spinning the same way, about the same axis, and from then on its own speed swings from very fast to very slow and
+   back, over and over (a cycle of 14 s, easing in and out: a cosine, on a log scale, so the slow end lasts as long as
+   the fast one). A turn or a flick pushes it by as much as the phone turned, and pushes add up as a real spin's would:
+   one the same way spins it much faster, one across tips its spin over (the new tilt stays), one against it brakes it
+   or swings it back. The extra speed a push gave eases off (a third of it left after 3 s), back onto the drive's
+   speed, about the same axis, so each flick shows plainly and passes. Only a deliberate turn pushes (a hand's tremor
+   doesn't); nothing else ever turns it.
+   How the phone turns comes from the iPhone app itself at each frame (pgMotion: the gyroscope's rate, from CoreMotion,
+   there from the first frame, no tap first); in Safari, from the page's own reading (device motion, after a first tap,
+   as iOS asks). The glass over the scene catches its light as the phone tilts (--sheen-x, --sheen-y). With Reduce
+   Motion the ring holds still. It greys while no model can answer, its heart glows while one is starting or working,
+   and it flares once when one is ready. Drawn while something moves, at most at the screen's rate, at a size that
+   keeps up (four-fifths of the screen's points, less if frames come late). Where WebGL is missing, a still gradient
+   stands in. */
+const MOTION = { latest: null, take: null };       // (readings that came before the scene was made: the newest one)
+window.pgMotion = (...r) => { MOTION.latest = r; if (MOTION.take) MOTION.take(); };
+const SPIN = {
+  push: 4,               // the spin a turn of the phone gives: radians a second of spin for each radian it turned
+  slow: 0.3,             // the drive's slowest (radians a second: a turn in about 20 s)
+  fast: 9,               // the drive's fastest (radians a second: about a turn and a half a second)
+  cycle: 14,             // seconds from fast to slow and back to fast
+  settle: 3,             // how long the extra speed a push gave takes to ease off (seconds, to a third of it)
+  most: 16,              // never faster than this (radians a second: about two and a half turns a second)
+  deliberate: 0.3,       // the phone turning faster than this pushes (radians a second); slower is a hand's tremor
+};
+// The drive's speed at t seconds of its own clock (which starts at the first push, a quarter of the way in: half-way
+// between slow and fast, on its way up).
+const drive = (t) => SPIN.slow * (SPIN.fast / SPIN.slow) ** ((1 - Math.cos(2 * Math.PI * t / SPIN.cycle)) / 2);
+const scene = (() => {
+  const canvas = $('scene');
+  let gl = null;
+  try { gl = canvas.getContext('webgl', { antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'low-power', preserveDrawingBuffer: false }); } catch { gl = null; }
+  const none = { state() {}, wake() {}, palette() {}, look() { return {}; } };
+  if (!gl) { document.documentElement.classList.add('no-scene'); return none; }
+  const VERT = 'attribute vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }';
+  const FRAG = `precision highp float;
+uniform vec2 uRes; uniform mat3 uRing; uniform float uDay; uniform float uGray; uniform float uHeart; uniform float uWake;
+uniform vec3 uSkyN[3]; uniform vec3 uSkyD[3]; uniform vec3 uFloorN[2]; uniform vec3 uFloorD[2];
+uniform vec3 uMetal; uniform vec3 uHeartC; uniform vec3 uSun; uniform vec3 uWakeC;
+const vec3 SUN = vec3(-0.62, 0.22, -0.55);
+const float FLOOR = -1.55;
+const float BOUND = 1.42;                 // (a sphere the ring and its heart fit in, however the ring is turned)
+float obj(vec3 p, out float m) {
+  vec3 q = uRing * p;
+  float t = length(vec2(length(q.xy) - 1.15, q.z)) - 0.2;
+  float b = length(p) - 0.42;
+  m = t < b ? 1.0 : 2.0;
+  return min(t, b);
+}
+vec3 nrm(vec3 p) {
+  float m; vec2 e = vec2(0.0012, 0.0);
+  return normalize(vec3(obj(p + e.xyy, m) - obj(p - e.xyy, m), obj(p + e.yxy, m) - obj(p - e.yxy, m), obj(p + e.yyx, m) - obj(p - e.yyx, m)));
+}
+vec2 bound(vec3 o, vec3 d) {             // (where a ray is inside the bounding sphere: near, far; far < 0 if never)
+  float b = dot(o, d), c = dot(o, o) - BOUND * BOUND, h = b * b - c;
+  if (h < 0.0) return vec2(0.0, -1.0);
+  h = sqrt(h);
+  return vec2(max(-b - h, 0.0), -b + h);
+}
+float hitObj(vec3 o, vec3 d, out float m) {
+  m = -1.0;
+  vec2 s = bound(o, d);
+  if (s.y < 0.0) return -1.0;
+  float t = s.x;
+  for (int i = 0; i < 72; i++) {
+    float mm; float h = obj(o + d * t, mm);
+    if (h < 0.0006 * (1.0 + t)) { m = mm; return t; }
+    t += h;
+    if (t > s.y) break;
+  }
+  return -1.0;
+}
+float shade(vec3 o, vec3 d) {             // (the soft shadow the ring and its heart cast on the floor)
+  vec2 s = bound(o, d);
+  if (s.y < 0.0) return 1.0;
+  float r = 1.0, t = max(s.x, 0.03), m;
+  for (int i = 0; i < 36; i++) {
+    float h = obj(o + d * t, m);
+    if (h < 0.001) return 0.1;
+    r = min(r, 12.0 * h / t);
+    t += clamp(h, 0.02, 0.5);
+    if (t > s.y) break;
+  }
+  return clamp(r, 0.1, 1.0);
+}
+float checker(vec2 p, float w) {          // a checkerboard filtered over the pixel's footprint (no shimmer far off)
+  vec2 i = 2.0 * (abs(fract((p - 0.5 * w) * 0.5) - 0.5) - abs(fract((p + 0.5 * w) * 0.5) - 0.5)) / w;
+  return 0.5 - 0.5 * i.x * i.y;
+}
+vec3 sky(vec3 d) {
+  vec3 sun = normalize(SUN);
+  float y = clamp(d.y, -0.2, 1.0);
+  vec3 top = mix(uSkyN[0], uSkyD[0], uDay);
+  vec3 mid = mix(uSkyN[1], uSkyD[1], uDay);
+  vec3 hor = mix(uSkyN[2], uSkyD[2], uDay);
+  vec3 c = y > 0.12 ? mix(mid, top, clamp((y - 0.12) / 0.7, 0.0, 1.0)) : mix(hor, mid, clamp(y / 0.12, 0.0, 1.0));
+  float s = clamp(dot(d, sun), 0.0, 1.0);
+  return c + uSun * (pow(s, 400.0) * 6.0 + pow(s, 12.0) * 0.35);
+}
+void main() {
+  vec3 sun = normalize(SUN);
+  vec2 uv = (gl_FragCoord.xy - 0.5 * uRes) / uRes.x;
+  vec3 eye = vec3(0.0, 0.42, 6.6);
+  vec3 fw = normalize(vec3(0.0, -0.12, 0.0) - eye);
+  vec3 rt = normalize(vec3(-fw.z, 0.0, fw.x)), up = cross(rt, fw);
+  vec3 o = eye, d = normalize(rt * uv.x + up * (uv.y + 0.12) + fw * 2.3);
+  vec3 col = vec3(0.0), thr = vec3(1.0);
+  float far = 0.0;                          // (how far the ray has gone: what it meets after a bounce is seen blurrier)
+  for (int b = 0; b < 3; b++) {
+    float m; float t = hitObj(o, d, m);
+    float tf = d.y < -1e-4 ? (FLOOR - o.y) / d.y : -1.0;
+    if (tf > 0.0 && tf < 45.0 && (m < 0.0 || tf < t)) { t = tf; m = 0.0; }
+    if (m < 0.0) { col += thr * sky(d); break; }
+    vec3 p = o + d * t;
+    vec3 n = m == 0.0 ? vec3(0.0, 1.0, 0.0) : nrm(p);
+    vec3 r = reflect(d, n);
+    float fog = clamp(1.0 - exp(-0.0009 * t * t), 0.0, 1.0);
+    float amb = 0.18 + 0.12 * n.y;
+    far += t;
+    if (m == 0.0) {
+      float odd = checker(p.xz * 1.1, max(0.02, (far * 2.4 + float(b) * 16.0) / uRes.x));   // (seen in the gold, softer)
+      vec3 base = mix(mix(uFloorN[0], uFloorD[0], uDay), mix(uFloorN[1], uFloorD[1], uDay), odd);
+      float dif = max(dot(n, sun), 0.0) * shade(p + n * 0.003, sun);
+      col += thr * mix(base * (amb + dif * 0.95), sky(d), fog) * 0.82;
+      thr *= 0.18 * (1.0 - fog);
+    } else if (m == 1.0) {
+      float fres = 0.65 + 0.35 * pow(1.0 - clamp(dot(n, -d), 0.0, 1.0), 5.0);
+      float spec = pow(clamp(dot(r, sun), 0.0, 1.0), 90.0) * 3.0;
+      col += thr * (spec * (0.4 + 0.6 * uSun) + uMetal * (amb * 0.3 + max(dot(n, sun), 0.0) * 0.18) * (1.0 + uWake * 1.6));
+      thr *= uMetal * fres;
+    } else {
+      float spec = pow(clamp(dot(r, sun), 0.0, 1.0), 200.0) * 4.0;
+      float face = clamp(dot(n, -d), 0.0, 1.0);
+      col += thr * (vec3(spec) + uHeartC * uHeart * (0.25 + 1.1 * face * face));
+      thr *= 0.92 - 0.4 * uHeart;
+    }
+    o = p + n * 0.004; d = r;
+    if (b == 2) col += thr * sky(d);
+  }
+  col = col / (1.0 + col);
+  col = pow(col, vec3(0.5)) * 1.18;
+  col += uWake * 0.10 * uWakeC;
+  col = mix(col, vec3(dot(col, vec3(0.3, 0.59, 0.11))), uGray);
+  gl_FragColor = vec4(col, 1.0);
+}`;
+  const shader = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+  const prog = gl.createProgram();
+  gl.attachShader(prog, shader(gl.VERTEX_SHADER, VERT));
+  gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, FRAG));
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { document.documentElement.classList.add('no-scene'); return none; }
+  gl.useProgram(prog);
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  const at = gl.getAttribLocation(prog, 'p');
+  gl.enableVertexAttribArray(at);
+  gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
+  const u = (name) => gl.getUniformLocation(prog, name);
+  const U = { res: u('uRes'), ring: u('uRing'), day: u('uDay'), gray: u('uGray'), heart: u('uHeart'), wake: u('uWake'),
+    skyN: u('uSkyN'), skyD: u('uSkyD'), floorN: u('uFloorN'), floorD: u('uFloorD'), metal: u('uMetal'), heartC: u('uHeartC'),
+    sun: u('uSun'), wakeC: u('uWakeC') };
+  // The palette's colours (palettes.js): as they are drawn now, and, while one changes to another, from where to where.
+  const tones = (p) => [p.skyN, p.skyD, p.floorN, p.floorD, p.metal, p.heart, p.sun, p.wake].map((a) => Float32Array.from(a));
+  let colors = tones(window.PG_PALETTES.scene(window.PG_PALETTES.current()));
+  let fade = null;                              // {from, to, at}: a change of palette, eased over 0.9 s
+  const day = window.matchMedia('(prefers-color-scheme: light)');
+
+  // 3 x 3 rotations, row by row.
+  const mul = (a, b) => [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => { const r = i - i % 3, c = i % 3; return a[r] * b[c] + a[r + 1] * b[c + 3] + a[r + 2] * b[c + 6]; });
+  const tr = (a) => [a[0], a[3], a[6], a[1], a[4], a[7], a[2], a[5], a[8]];
+  const apply = (m, v) => [m[0] * v[0] + m[1] * v[1] + m[2] * v[2], m[3] * v[0] + m[4] * v[1] + m[5] * v[2], m[6] * v[0] + m[7] * v[1] + m[8] * v[2]];
+  const rx = (t) => [1, 0, 0, 0, Math.cos(t), -Math.sin(t), 0, Math.sin(t), Math.cos(t)];
+  const ry = (t) => [Math.cos(t), 0, Math.sin(t), 0, 1, 0, -Math.sin(t), 0, Math.cos(t)];
+  const turnBy = (w, a) => {                    // (a turn by angle a about the unit axis w)
+    const [x, y, z] = w, c = Math.cos(a), s = Math.sin(a), k = 1 - c;
+    return [c + x * x * k, x * y * k - z * s, x * z * k + y * s, y * x * k + z * s, c + y * y * k, y * z * k - x * s, z * x * k - y * s, z * y * k + x * s, c + z * z * k];
+  };
+  const square = (m) => {                       // (kept a true rotation as turns add up)
+    let a = [m[0], m[3], m[6]];
+    let b = [m[1], m[4], m[7]];
+    const la = Math.hypot(...a); a = a.map((v) => v / la);
+    const d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; b = b.map((v, i) => v - d * a[i]);
+    const lb = Math.hypot(...b); b = b.map((v) => v / lb);
+    const c = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    return [a[0], b[0], c[0], a[1], b[1], c[1], a[2], b[2], c[2]];
+  };
+  // The view, as the shader has it: the phone's axes (x across, y up, z out of the screen) in the scene's.
+  const fw = [0, -0.54, -6.6].map((v) => v / Math.hypot(0, 0.54, 6.6));
+  const rt = [1, 0, 0];
+  const upv = [rt[1] * fw[2] - rt[2] * fw[1], rt[2] * fw[0] - rt[0] * fw[2], rt[0] * fw[1] - rt[1] * fw[0]];
+  const VIEW = [rt[0], upv[0], -fw[0], rt[1], upv[1], -fw[1], rt[2], upv[2], -fw[2]];
+  let ring = tr(mul(rx(0.32), ry(0.55)));      // the ring's pose (its axes in the scene's): as it always stood, to begin with
+  let spin = [0, 0, 0];                         // how it spins now (radians a second, about the phone's axes)
+  let axis = null;                              // the way it spins (kept when a push brings it to a stop, for a moment)
+  let clock = null;                             // the drive's own clock (seconds; from the first push)
+  let heard = 0;                                // when the last reading came
+  let own = false;                              // reading device motion here (Safari), not given it by the app
+  let sheen = [-1, -1];                         // where the glass's sheen is (per cent across, down)
+  function turned(r, g) {                        // (r: the phone's turning about its own axes, radians a second)
+    const now = performance.now();
+    const dt = heard ? Math.min(0.1, (now - heard) / 1000) : 1 / 60;
+    heard = now;
+    if (!reduced.matches && Math.hypot(r[0], r[1], r[2]) > SPIN.deliberate) {     // (a deliberate turn: a push)
+      spin = spin.map((v, i) => v + r[i] * SPIN.push * dt);
+      const s = Math.hypot(...spin);
+      if (s > SPIN.most) spin = spin.map((v) => v * SPIN.most / s);
+      go();
+    }
+    if (g && Math.hypot(...g) > 0.3) {
+      // The glass catches the light from above: its sheen slides the other way the phone leans (no drawing needed).
+      const want = reduced.matches ? [30, 0] : [Math.round(50 - 60 * g[0]), Math.round(50 + 60 * g[1])];
+      if (Math.abs(want[0] - sheen[0]) + Math.abs(want[1] - sheen[1]) >= 2) {
+        sheen = want;
+        document.documentElement.style.setProperty('--sheen-x', want[0] + '%');
+        document.documentElement.style.setProperty('--sheen-y', want[1] + '%');
+      }
+    }
+  }
+  function took() {
+    const r = MOTION.latest;
+    if (!r || own) return;
+    turned([r[7] || 0, r[8] || 0, r[9] || 0], [r[4], r[5], r[6]]);
+  }
+  MOTION.take = took;
+  // Safari: the page reads it itself, after a first tap (iOS asks for one): rotationRate's beta, gamma, alpha are the
+  // turning about x, y, z, in degrees a second.
+  function moved(e) {
+    const rr = e.rotationRate;
+    if (!rr || rr.alpha == null) return;
+    own = true;
+    const d = Math.PI / 180;
+    const g = e.accelerationIncludingGravity;
+    turned([rr.beta * d, rr.gamma * d, rr.alpha * d], g && g.x != null ? [g.x / 9.81, g.y / 9.81, g.z / 9.81] : null);
+  }
+  let listening = false;
+  function listen() {
+    if (listening || native || MOTION.latest || typeof DeviceMotionEvent === 'undefined') return;
+    listening = true;
+    const ask = DeviceMotionEvent.requestPermission;
+    if (typeof ask === 'function') {
+      ask.call(DeviceMotionEvent).then((s) => { if (s === 'granted') window.addEventListener('devicemotion', moved); }).catch(() => { listening = false; });
+    } else window.addEventListener('devicemotion', moved);
+  }
+  document.addEventListener('touchend', listen, { passive: true });      // (Safari: iOS asks for a tap first)
+  document.addEventListener('click', listen, { passive: true });
+
+  // What it shows besides: grey (no model can answer), the heart's glow (starting, working), a flare (ready).
+  let mood = 'idle';
+  let gray = 0;
+  let heart = 0;
+  let wake = 0;
+  const GREY = { idle: 0, stopped: 0.65, starting: 0.3, working: 0 };
+  function glowNow(t) {
+    if (mood === 'working') return 0.45 + 0.4 * Math.sin(t / 1000 * Math.PI / 0.7) ** 2;
+    if (mood === 'starting') return 0.2 + 0.35 * Math.sin(t / 1000 * Math.PI / 1.2) ** 2;
+    return 0;
+  }
+
+  // The size it is drawn at: four-fifths of the screen's points, less while frames come late, back up when they don't.
+  const MOST = 0.8;
+  let scale = MOST;
+  let pace = 16.7;
+  let lastDrawn = 0;
+  let calm = 0;
+  function size() {
+    const w = Math.max(1, Math.round(window.innerWidth * scale));
+    const h = Math.max(1, Math.round(window.innerHeight * scale));
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; gl.viewport(0, 0, w, h); }
+  }
+  const byColumn = (m) => new Float32Array([m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]]);
+  function draw() {
+    size();
+    gl.uniform2f(U.res, canvas.width, canvas.height);
+    gl.uniformMatrix3fv(U.ring, false, byColumn(tr(ring)));          // (the shader takes the scene into the ring's axes)
+    gl.uniform1f(U.day, day.matches ? 1 : 0);
+    gl.uniform1f(U.gray, gray);
+    gl.uniform1f(U.heart, heart);
+    gl.uniform1f(U.wake, wake);
+    const [skyN, skyD, floorN, floorD, metal, heartC, sun, wakeC] = colors;
+    gl.uniform3fv(U.skyN, skyN); gl.uniform3fv(U.skyD, skyD); gl.uniform3fv(U.floorN, floorN); gl.uniform3fv(U.floorD, floorD);
+    gl.uniform3fv(U.metal, metal); gl.uniform3fv(U.heartC, heartC); gl.uniform3fv(U.sun, sun); gl.uniform3fv(U.wakeC, wakeC);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  let asked = false;
+  let last = 0;
+  let dirty = true;
+  function frame(now) {
+    asked = false;
+    if (document.visibilityState !== 'visible') return;
+    const dt = last ? Math.min(0.1, (now - last) / 1000) : 0;
+    last = now;
+    // It spins on about the way it spins (once it has been pushed at all), at the drive's speed and whatever extra
+    // speed a push gave, the extra easing off.
+    let rate = Math.hypot(...spin);
+    if (rate > 1e-6) axis = spin.map((v) => v / rate);
+    if (axis && dt > 0) {
+      if (clock === null) clock = SPIN.cycle / 4;
+      const was = drive(clock);
+      clock += dt;
+      rate = Math.max(0, drive(clock) + (rate - was) * Math.exp(-dt / SPIN.settle));
+      spin = axis.map((v) => v * rate);
+    }
+    if (reduced.matches) { spin = [0, 0, 0]; axis = null; clock = null; rate = 0; }
+    if (rate > 1e-4 && dt > 0) ring = square(mul(turnBy(apply(VIEW, spin.map((v) => v / rate)), rate * dt), ring));   // (about the phone's axis, as the view has it)
+    const goal = GREY[mood] || 0;
+    gray += (goal - gray) * Math.min(1, dt * 3);
+    if (Math.abs(goal - gray) < 0.003) gray = goal;
+    const glow = reduced.matches ? (mood === 'working' || mood === 'starting' ? 0.4 : 0) : glowNow(now);
+    heart += (glow - heart) * Math.min(1, dt * 6);
+    wake = Math.max(0, wake - dt / 1.3);
+    if (fade) {                                   // (from one palette to the next: eased in and out)
+      const k = Math.min(1, (now - fade.at) / 900), e = k * k * (3 - 2 * k);
+      colors = fade.to.map((to, i) => to.map((v, j) => fade.from[i][j] + (v - fade.from[i][j]) * e));
+      if (k >= 1) { colors = fade.to; fade = null; }
+    }
+    const turning = rate > 0;
+    const changing = turning || !!fade || gray !== goal || Math.abs(glow - heart) > 0.002 || wake > 0 || (!reduced.matches && glowNow(now) > 0);
+    if (changing || dirty) {
+      if (lastDrawn && now - lastDrawn < 70) {       // (back to back: how long a frame takes to come)
+        pace = pace * 0.9 + (now - lastDrawn) * 0.1;
+        if (pace > 23 && scale > 0.45) { scale = Math.max(0.45, scale * 0.88); pace = 16.7; }
+        else if (pace < 17.6 && scale < MOST && ++calm > 90) { scale = Math.min(MOST, scale * 1.06); calm = 0; }
+      }
+      lastDrawn = now;
+      dirty = false;
+      draw();
+    }
+    if (changing) { asked = true; requestAnimationFrame(frame); }
+  }
+  function go() { if (!asked) { asked = true; requestAnimationFrame(frame); } }
+  document.addEventListener('visibilitychange', () => { last = 0; dirty = true; go(); });
+  window.addEventListener('resize', () => { dirty = true; go(); });
+  day.addEventListener('change', () => { dirty = true; go(); });
+  reduced.addEventListener('change', () => { dirty = true; go(); });
+  if (MOTION.latest) took();
+  go();
+  return {
+    state(m) { if (m !== mood) { mood = m; go(); } },
+    wake() { if (!reduced.matches) { wake = 1; go(); } },
+    palette(id) {                                 // (a palette chosen: the scene's colours ease to it, or change at once)
+      const to = tones(window.PG_PALETTES.scene(id));
+      if (reduced.matches) { colors = to; fade = null; dirty = true; } else { fade = { from: colors.map((a) => a.slice()), to, at: performance.now() }; }
+      go();
+    },
+    look() { return { spin: spin.slice(), ring: ring.slice(), scale, clock, drive: clock === null ? 0 : drive(clock), metal: Array.from(colors[4]) }; },   // (for the checks)
+  };
+})();
+
+// ---- the endpoints
+
+const helper = { state: 'unknown', version: '', endpoints: [], launchers: 0, skills: false, pictures: false, models: null };
+let reach = 'unknown';                          // whether the computer answers at all: ok, none
+let mine = store.get('endpoints', []);          // added on this phone: {id, name, address, key, kind}
+const seen = {};                                // endpoint id -> {state, kind} as last looked at
+
+/* The model running on the computer, by its launcher's name ('' when none). */
+function runningName() {
+  const m = helper.models;
+  if (!m || !m.running) return '';
+  const run = (m.launchers || []).find((x) => x.id === m.running);
+  return run ? run.name : '';
+}
+/* Everything there is to talk to. The models' own server (models: true, the one the launchers' models answer on) is
+   never shown as itself: it is "the model", by the name of whichever runs; you choose which in the model sheet. */
+function endpoints() {
+  const out = [];
+  if (helper.state === 'ok') {
+    for (const e of helper.endpoints) {
+      out.push({ id: 'h:' + e.id, name: e.models ? runningName() || 'Your model' : e.name, base: `${DOOR}/e/${e.id}`,
+        via: 'helper', kind: e.kind, models: !!e.models, state: (seen['h:' + e.id] || {}).state || e.state,
+        fenced: !!e.fenced, why: e.why || '' });
+    }
+  }
+  for (const e of mine) {
+    const s = seen[e.id] || {};
+    out.push({ id: e.id, name: e.name, base: baseOf(e.address) || '', via: 'phone', key: e.key || '',
+      kind: e.kind || s.kind || null, state: s.state || 'unknown', address: e.address });
+  }
+  return out;
+}
+function endpoint(id) { return endpoints().find((e) => e.id === id) || null; }
+/* The fence: Windows' app sandbox PocketGod runs every agent's work in on the computer (only there can it write: the
+   work folder). With it required, the phone uses no agent outside it. */
+function fenceOn() { return helper.state === 'ok' && helper.fence ? helper.fence : null; }
+function unfenced(ep) { const f = fenceOn(); return !!(ep && ep.kind === 'runs' && f && f.required && !ep.fenced); }
+function nameIn(ep) { return ep.models && !runningName() ? 'your model' : ep.name; }     // (within a sentence)
+function kindWord(k) { return k === 'runs' ? 'Agent' : k === 'chat' ? 'Model' : 'Not checked'; }
+
+function headersFor(ep, extra) {
+  const h = Object.assign({}, extra || {});
+  if (!ep || ep.via === 'helper') h['X-PocketGod-Key'] = key;
+  else if (ep.key) h.Authorization = 'Bearer ' + ep.key;
+  return h;
+}
+
+/* A request to an endpoint (ep) or, with ep null, to PocketGod's door: {ok, status, data, offline, ours}. */
+async function call(ep, method, path, body, timeout = 15000) {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), timeout);
+  try {
+    const headers = headersFor(ep, body !== undefined ? { 'Content-Type': 'application/json' } : null);
+    const r = await fetch((ep ? ep.base : DOOR) + path, { method, headers, cache: 'no-store', signal: stop.signal,
+      body: body === undefined ? undefined : JSON.stringify(body) });
+    let data = null;
+    try { data = await r.json(); } catch { data = null; }
+    reach = 'ok';
+    const res = { ok: r.ok, status: r.status, ours: !!r.headers.get('X-PocketGod'), data };
+    if (ep) noteAnswer(ep, res);
+    return res;
+  } catch {
+    return { ok: false, status: 0, ours: false, data: null, offline: true };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/* What an answer says about its endpoint: off, or turning the key away. */
+function noteAnswer(ep, r) {
+  const type = r.data && r.data.error && r.data.error.type;
+  let state = null;
+  if (type === 'endpoint_off') state = 'off';
+  else if (type === 'no_model') state = 'nomodel';
+  else if (type === 'not_fenced') state = 'unfenced';
+  else if (type === 'endpoint_key' || (ep.via === 'phone' && (r.status === 401 || r.status === 403))) state = 'key';
+  else if (type === 'key') { helper.state = key ? 'key' : 'nokey'; return; }
+  else if (r.ok) state = 'ready';
+  if (state) seen[ep.id] = Object.assign({}, seen[ep.id], { state });
+}
+
+function errorText(r, ep, doing) {
+  const e = (r.data && r.data.error) || {};
+  const name = ep ? ep.name : 'PocketGod';
+  if (r.offline) return `Couldn't reach your computer, so ${doing} didn't happen. Check that Tailscale is on.`;
+  if (e.type === 'key') return 'Your phone key is missing or wrong: type it in Settings.';
+  if (e.type === 'endpoint_off') return `${name} isn't answering on your computer, so ${doing} didn't happen.`;
+  if (e.type === 'no_model') return `No model is running on your computer, so ${doing} didn't happen: start one.`;
+  if (e.type === 'not_fenced') return `${name} isn't inside PocketGod's fence on your computer, so ${doing} didn't happen.`;
+  if (e.type === 'endpoint_key' || r.status === 401 || r.status === 403) return `${name} turned the key away: check it in Settings.`;
+  if (r.status === 429) return `${name} is busy with other work: try again in a moment.`;
+  if (e.code === 'permission_denied' || String(e.message || '').includes('permission_denied')) {
+    return 'That chat was started somewhere else and can\'t go on from here: start a new chat.';
+  }
+  if (r.status === 404) return `${name} has nothing there (404), so ${doing} didn't happen: check its address in Settings.`;
+  return (typeof e === 'string' ? e : e.message) || `${name} answered ${r.status || 'nothing'}, so ${doing} didn't happen.`;
+}
+
+/* What an endpoint is, and whether it answers: {state: ready|key|off|odd|nomodel, kind, models}. nomodel: the server
+   models answer on, with none running (PocketGod on the computer knows its port). */
+async function probe(ep) {
+  let state = 'off';
+  for (const [kind, path] of [['runs', '/api/sessions?limit=1'], ['chat', '/v1/models']]) {
+    if (ep.kind && ep.kind !== kind) continue;
+    const r = await call(ep, 'GET', path, undefined, 8000);
+    if (r.offline) return { state: 'off', kind: ep.kind };
+    if (r.status === 401 || r.status === 403 || (r.data && r.data.error && r.data.error.type === 'endpoint_key')) return { state: 'key', kind: ep.kind };
+    if (r.data && r.data.error && r.data.error.type === 'key') return { state: 'helper', kind: ep.kind };
+    if (r.data && r.data.error && r.data.error.type === 'endpoint_off') return { state: 'off', kind: ep.kind };
+    if (r.data && r.data.error && r.data.error.type === 'no_model') return { state: 'nomodel', kind: 'chat' };
+    if (r.ok && r.data && Array.isArray(r.data.data)) {
+      return { state: 'ready', kind, models: kind === 'chat' ? r.data.data.map((m) => m.id).filter(Boolean) : null };
+    }
+    state = 'odd';
+  }
+  return { state, kind: ep.kind };
+}
+
+// ---- PocketGod on the computer, and the models it may start
+
+let looking = false;
+let looked = false;          // (the computer looked at once: until then the status card says it is checking)
+async function lookHelper() {
+  if (looking) return;
+  looking = true;
+  try {
+    const r = await call(null, 'GET', '/ping', undefined, 8000);
+    if (r.offline) { reach = 'none'; helper.state = helper.state === 'ok' ? 'ok' : 'unknown'; return; }
+    reach = 'ok';
+    if (!r.ours) helper.state = r.status === 502 ? 'off' : 'none';
+    else if (!key) helper.state = 'nokey';
+    else helper.state = r.data && r.data.key ? 'ok' : 'key';
+    if (r.ours) helper.version = (r.data && r.data.pocket_god) || '';
+    if (helper.state === 'ok') {
+      const s = await call(null, 'GET', '/status');
+      if (s.ok && s.data) {
+        helper.endpoints = s.data.endpoints || [];
+        helper.launchers = s.data.launchers || 0;
+        helper.skills = !!s.data.skills;
+        helper.pictures = !!s.data.pictures;
+        helper.fence = s.data.fence || null;
+        for (const e of helper.endpoints) seen['h:' + e.id] = { state: e.state, kind: e.kind };
+      }
+      if (helper.launchers) {
+        const m = await call(null, 'GET', '/models');
+        if (m.ok) helper.models = m.data;
+      } else helper.models = null;
+    }
+  } finally {
+    looking = false;
+    looked = true;
+    if (helper.state === 'ok') store.set('connected', true);
+    swFollow();
+    paint();
+    if (helper.state === 'ok') phoneWork();
+  }
+}
+
+async function lookMine() {
+  for (const e of mine) {
+    const ep = endpoint(e.id);
+    if (!ep) continue;
+    const found = await probe(ep);
+    seen[e.id] = { state: found.state, kind: found.kind || e.kind };
+    if (found.kind && !e.kind) { e.kind = found.kind; store.set('endpoints', mine); }
+  }
+  paint();
+}
+
+// ---- Markdown, safely: everything is escaped first; links only http(s)
+
+// A picture an answer named: MEDIA:<path> (as agents write it), shown from the computer when PocketGod there may.
+const MEDIA = /MEDIA:\s*(?:`([^`\n]+)`|"([^"\n]+)"|'([^'\n]+)'|((?:[A-Za-z]:[\\/]|\/|~\/)[^\s`"'<>]+))/gi;
+const media = new Map();
+function mediaHtml(path) {
+  const clean = path.replace(/[.,;:)\]]+$/, '');
+  if (/\.(png|jpe?g|gif|webp)$/i.test(clean) && helper.state === 'ok' && helper.pictures) {
+    return `<img class="pic" data-path="${esc(clean)}" alt="A picture on your computer"${media.get(clean) ? ` src="${media.get(clean)}"` : ''}>`;
+  }
+  return `<span class="file">A file on your computer: <code>${esc(clean)}</code></span>`;
+}
+async function showPictures(root) {
+  for (const img of root.querySelectorAll('img.pic[data-path]:not([src])')) {
+    const path = img.dataset.path;
+    if (media.get(path)) { img.src = media.get(path); continue; }
+    if (media.has(path)) continue;
+    media.set(path, '');
+    try {
+      const r = await fetch(`${DOOR}/media?path=${encodeURIComponent(path)}`, { headers: { 'X-PocketGod-Key': key } });
+      if (!r.ok) throw new Error(String(r.status));
+      const url = URL.createObjectURL(await r.blob());
+      media.set(path, url);
+      for (const same of document.querySelectorAll('img.pic[data-path]')) if (same.dataset.path === path) same.src = url;
+    } catch {
+      media.delete(path);
+      for (const same of document.querySelectorAll('img.pic[data-path]:not([src])')) {
+        if (same.dataset.path === path) same.replaceWith(el('span', 'file', `A picture on your computer that couldn't be shown: <code>${esc(path)}</code>`));
+      }
+    }
+  }
+}
+
+function inline(s) {
+  const pieces = [];
+  let last = 0;
+  for (const m of s.matchAll(MEDIA)) {
+    pieces.push(s.slice(last, m.index), { media: m[1] || m[2] || m[3] || m[4] });
+    last = m.index + m[0].length;
+  }
+  pieces.push(s.slice(last));
+  return pieces.map((p) => (typeof p === 'string' ? inlineText(p) : mediaHtml(p.media))).join('');
+}
+function inlineText(s) {
+  return s.split(/(`[^`\n]+`)/g).map((part) => {
+    if (part.length > 1 && part[0] === '`' && part[part.length - 1] === '`') return '<code>' + esc(part.slice(1, -1)) + '</code>';
+    let t = esc(part);
+    t = t.replace(/!\[([^\]\n]*)\]\(((?:https:\/\/|data:image\/(?:png|jpeg|gif|webp);base64,)[^\s)]+)\)/g, '<img class="pic" src="$2" alt="$1">');
+    t = t.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2">$1</a>');
+    t = t.replace(/(^|[\s(])(https?:\/\/[^\s<)"]+)/g, '$1<a href="$2">$2</a>');
+    t = t.replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>');
+    t = t.replace(/(^|[^*\w])\*([^*\n]+)\*(?!\w)/g, '$1<i>$2</i>');
+    return t;
+  }).join('');
+}
+function codeBlock(code) {
+  return `<div class="code"><button class="copy" type="button">Copy</button><pre><code>${esc(code)}</code></pre></div>`;
+}
+function table(rows) {
+  const cells = (line) => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+  const head = cells(rows[0]);
+  const body = rows.slice(2).map(cells);
+  return '<table><tr>' + head.map((h) => `<th>${inline(h)}</th>`).join('') + '</tr>'
+    + body.map((r) => '<tr>' + r.map((c) => `<td>${inline(c)}</td>`).join('') + '</tr>').join('') + '</table>';
+}
+function md(src) {
+  const lines = String(src || '').replace(/\r\n/g, '\n').split('\n');
+  let html = '';
+  let para = [];
+  const flush = () => { if (para.length) { html += '<p>' + para.map(inline).join('<br>') + '</p>'; para = []; } };
+  const bullet = /^\s*[-*+]\s+/;
+  const number = /^\s*\d+[.)]\s+/;
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (/^\s*```/.test(line)) {
+      flush();
+      const code = [];
+      i++;
+      while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) code.push(lines[i++]);
+      i++;
+      html += codeBlock(code.join('\n'));
+      continue;
+    }
+    if (/^\s*$/.test(line)) { flush(); i++; continue; }
+    const h = line.match(/^(#{1,6})\s+(.*)$/);
+    if (h) { flush(); const t = h[1].length <= 2 ? 'h3' : 'h4'; html += `<${t}>${inline(h[2])}</${t}>`; i++; continue; }
+    if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) { flush(); html += '<hr>'; i++; continue; }
+    if (bullet.test(line) || number.test(line)) {
+      flush();
+      const kind = number.test(line) ? number : bullet;
+      const items = [];
+      while (i < lines.length && kind.test(lines[i])) {
+        items.push(lines[i].replace(kind, ''));
+        i++;
+        while (i < lines.length && /^\s{2,}\S/.test(lines[i]) && !bullet.test(lines[i]) && !number.test(lines[i])) {
+          items[items.length - 1] += '\n' + lines[i++].trim();
+        }
+      }
+      const t = kind === number ? 'ol' : 'ul';
+      html += `<${t}>` + items.map((x) => '<li>' + x.split('\n').map(inline).join('<br>') + '</li>').join('') + `</${t}>`;
+      continue;
+    }
+    if (/^\s*>/.test(line)) {
+      flush();
+      const q = [];
+      while (i < lines.length && /^\s*>/.test(lines[i])) q.push(lines[i++].replace(/^\s*>\s?/, ''));
+      html += '<blockquote>' + md(q.join('\n')) + '</blockquote>';
+      continue;
+    }
+    if (/^\s*\|.*\|\s*$/.test(line) && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1])) {
+      flush();
+      const rows = [];
+      while (i < lines.length && /^\s*\|/.test(lines[i])) rows.push(lines[i++]);
+      html += table(rows);
+      continue;
+    }
+    para.push(line);
+    i++;
+  }
+  flush();
+  return html;
+}
+
+// ---- screens: pushed and popped as iOS does, with the edge swipe back
+
+const screens = ['chats'];
+function topScreen() { return screens[screens.length - 1]; }
+function push(id, still) {
+  if (topScreen() === id) return;
+  const from = $(topScreen());
+  const to = $(id);
+  to.hidden = false;
+  to.classList.add('off', 'still');
+  void to.offsetWidth;
+  to.classList.remove('still');
+  if (still) { to.classList.add('still'); from.classList.add('still'); }
+  to.classList.remove('off');
+  from.classList.add('under');
+  screens.push(id);
+  const back = to.querySelector('[data-back] span');
+  if (back) back.textContent = { chats: 'Chats', chat: 'Chat', settings: 'Settings', endpoints: 'Endpoints' }[from.id] || 'Back';
+  if (still) requestAnimationFrame(() => { to.classList.remove('still'); from.classList.remove('still'); });
+  barLook(to);
+}
+function pop() {
+  if (screens.length < 2) return;
+  const id = screens.pop();
+  const from = $(id);
+  const to = $(topScreen());
+  from.classList.add('off');
+  to.classList.remove('under');
+  setTimeout(() => { if (!screens.includes(id)) from.hidden = true; }, 420);
+  if (id === 'chat') leaveChat();
+  if (topScreen() === 'chats') drawChats();
+  if (topScreen() === 'settings') drawSettings();
+  if (topScreen() === 'endpoints') drawEndpoints();
+}
+for (const b of document.querySelectorAll('[data-back]')) b.onclick = () => pop();
+
+function barLook(screen) {
+  const scroll = screen.querySelector('.scroll');
+  const bar = screen.querySelector('.bar');
+  if (!scroll || !bar) return;
+  const large = screen.querySelector('.large');
+  bar.classList.toggle('scrolled', scroll.scrollTop > (large ? large.offsetHeight - 6 : 2));
+}
+for (const s of document.querySelectorAll('.screen')) {
+  const scroll = s.querySelector('.scroll');
+  if (scroll) scroll.addEventListener('scroll', () => barLook(s), { passive: true });
+}
+
+/* The edge swipe: from the left edge of a pushed screen, back. */
+(function edgeSwipe() {
+  let drag = null;
+  document.addEventListener('touchstart', (ev) => {
+    if (screens.length < 2 || ev.touches.length !== 1 || sheetOpen()) return;
+    const t = ev.touches[0];
+    if (t.clientX > 24) return;
+    drag = { x: t.clientX, y: t.clientY, at: Date.now(), dx: 0, going: false };
+  }, { passive: true });
+  document.addEventListener('touchmove', (ev) => {
+    if (!drag) return;
+    const t = ev.touches[0];
+    const dx = t.clientX - drag.x;
+    const dy = t.clientY - drag.y;
+    if (!drag.going) {
+      if (Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 8) { drag = null; return; }
+      if (dx < 8) return;
+      drag.going = true;
+      $(topScreen()).classList.add('still');
+      $(screens[screens.length - 2]).classList.add('still');
+    }
+    drag.dx = Math.max(0, dx);
+    const w = window.innerWidth;
+    $(topScreen()).style.transform = `translateX(${drag.dx}px)`;
+    $(screens[screens.length - 2]).style.transform = `translateX(${-28 + 28 * (drag.dx / w)}%)`;
+    $(screens[screens.length - 2]).style.opacity = String(Math.min(1, drag.dx / w * 1.4));
+  }, { passive: true });
+  document.addEventListener('touchend', () => {
+    if (!drag || !drag.going) { drag = null; return; }
+    const w = window.innerWidth;
+    const fast = drag.dx / Math.max(1, Date.now() - drag.at) > 0.5;
+    const cur = $(topScreen());
+    const under = $(screens[screens.length - 2]);
+    cur.classList.remove('still');
+    under.classList.remove('still');
+    cur.style.transform = '';
+    under.style.transform = '';
+    under.style.opacity = '';
+    if (drag.dx > w * 0.35 || fast) pop();
+    drag = null;
+  });
+}());
+
+// ---- sheets: they spring up, their parts a beat apart; a grab or a swipe down puts them away
+
+let sheet = null;
+function sheetOpen() { return !!sheet; }
+function openSheet(id) {
+  closeSheet(true);
+  const s = $(id);
+  sheet = id;
+  $('shade').hidden = false;
+  $('shade').classList.remove('on');
+  s.hidden = false;
+  s.classList.add('away');
+  void s.offsetWidth;
+  s.classList.remove('away');
+  $('shade').classList.add('on');
+  [...s.querySelectorAll('.sheet-body > :not([hidden]), .sheet-foot')].forEach((k, i) => enter(k, i));
+}
+function closeSheet(now) {
+  if (!sheet) return;
+  const s = $(sheet);
+  if (sheet === 'model-sheet' && modelTimer) { clearInterval(modelTimer); modelTimer = null; }
+  sheet = null;
+  $('shade').classList.remove('on');
+  if (now) { s.hidden = true; $('shade').hidden = true; return; }
+  s.classList.add('away');
+  setTimeout(() => { if (sheet !== s.id) s.hidden = true; if (!sheet) $('shade').hidden = true; }, 330);
+}
+$('shade').onclick = () => closeSheet();
+for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => closeSheet();
+for (const s of document.querySelectorAll('.sheet')) {
+  let y0 = null;
+  const grip = [s.querySelector('.grabber'), s.querySelector('.sheet-bar')];
+  for (const g of grip) {
+    g.addEventListener('touchstart', (ev) => { y0 = ev.touches[0].clientY; s.style.transition = 'none'; }, { passive: true });
+    g.addEventListener('touchmove', (ev) => { if (y0 != null) s.style.transform = `translateY(${Math.max(0, ev.touches[0].clientY - y0)}px)`; }, { passive: true });
+    g.addEventListener('touchend', (ev) => {
+      if (y0 == null) return;
+      const dy = (ev.changedTouches[0] || {}).clientY - y0;
+      s.style.transition = '';
+      s.style.transform = '';
+      y0 = null;
+      if (dy > 80) closeSheet();
+    });
+  }
+}
+
+// ---- what is going on: the light, the model, a start or stop followed to its end, the status card and the strip
+
+/* The light: the app's ring, lit as the model is (ready: gold, with a glow; starting, stopping, checking: its dashes
+   turn, amber; failed or out of reach: red; none: grey). Where it comes to ready, it sends a ripple out once. */
+function ring(state) {
+  const cls = { ready: 'ready', sleeping: 'sleeping', starting: 'busy', stopping: 'busy', checking: 'busy', failed: 'bad', off: 'bad' }[state] || '';
+  return `<span class="light ${cls}"><svg class="ring" viewBox="0 0 24 24" aria-hidden="true"><circle class="o" cx="12" cy="12" r="8.6"/><circle class="c" cx="12" cy="12" r="3.4"/></svg></span>`;
+}
+function drawLight(slot, state) {
+  const was = slot.dataset.state;
+  if (was === state && slot.firstChild) return;
+  slot.dataset.state = state;
+  slot.innerHTML = ring(state);
+  if (state === 'ready' && was && was !== 'ready' && !reduced.matches) slot.firstChild.classList.add('flash');
+}
+function modelLook() {
+  const m = helper.models;
+  if (!m || helper.state !== 'ok' || !helper.launchers) return null;
+  const run = (m.launchers || []).find((x) => x.id === m.running);
+  const name = run ? run.name : m.running === 'other' ? 'A model' : '';
+  const loads = m.loads_in ? ` (${m.loads_in})` : '';
+  if (m.doing) {
+    const stopping = m.doing.step === 'stopping';
+    return { state: stopping ? 'stopping' : 'starting', name: m.doing.name || name, line: stopping ? 'Stopping' : 'Starting',
+      sentence: stopping ? 'Stopping the running model.' : `Starting ${m.doing.name}.` };
+  }
+  if (!m.running) {
+    return m.state === 'starting' ? { state: 'starting', name: 'A model', line: 'Starting', sentence: 'A model is starting.' }
+      : { state: 'stopped', name: 'No model running', line: 'Start one to chat', sentence: 'No model is running on your computer.' };
+  }
+  const look = {
+    ready: ['Ready', `${name} is ready.`],
+    starting: [`Loading${loads}`, `${name} is loading${loads}.`],
+    sleeping: ['Resting: a message starts it', `${name} is resting: your next message starts it again.`],
+    stopping: ['Stopping', 'The model is stopping.'],
+    failed: ['Didn\'t start', 'The model didn\'t start: look at its window on your computer.'],
+  }[m.state] || ['Ready', `${name} is ready.`];
+  return { state: m.state, name, line: m.note || look[0], sentence: m.note || look[1], busy: m.busy, note: m.note };
+}
+
+/* A start or stop asked from this phone, followed until the model is ready (or stopped, or it went wrong). The model
+   sheet shows its steps; the status card and a chat's strip show the one going on. The steps:
+     sent   to the computer, until it answers (202: it got it, and is at it)
+     stop   the running model stopping (when one runs, or a stop was asked)
+     open   the model's launcher starting it, until its port answers
+     load   the model loading, until its server says it is ready
+   {action, model, name, from, fromName, at, got, phase, phaseAt, before, end, ok, message, failedAt} */
+let sw = null;
+let swTimer = null;
+function swPhase() {
+  const m = helper.models || {};
+  if (!sw.got) return 'sent';
+  if (m.doing) return m.doing.step === 'stopping' ? 'stop' : 'open';
+  if (sw.action === 'stop') return m.running ? 'stop' : 'done';
+  if (m.running === sw.model) return ['ready', 'sleeping'].includes(m.state) ? 'done' : 'load';
+  return sw.phase === 'stop' || sw.phase === 'sent' ? 'open' : sw.phase;
+}
+function swFollow() {
+  if (!sw || sw.end || !sw.got) return;
+  const m = helper.models || {};
+  const phase = swPhase();
+  if (phase !== sw.phase) { sw.phase = phase; sw.phaseAt = Date.now(); }
+  const last = m.last && m.last.at > sw.before ? m.last : null;            // (what the computer said as it finished this one)
+  if (last && !last.ok) { swEnd(false, last.message); return; }
+  if (phase === 'done') { swEnd(true); return; }
+  if (sw.action === 'start' && !m.doing && last && m.running === sw.model && m.state === 'failed') {
+    swEnd(false, `${sw.name} didn't start: look at its window on your computer.`);
+  } else if (sw.action === 'start' && !m.doing && last && !m.running && Date.now() - sw.phaseAt > 10000) {
+    swEnd(false, `${sw.name} stopped as it started: look at its window on your computer.`);
+  }
+}
+function swEnd(ok, message) {
+  if (!sw || sw.end) return;
+  sw.end = Date.now();
+  sw.ok = ok;
+  sw.message = message || '';
+  sw.failedAt = ok ? null : sw.phase === 'done' ? 'load' : sw.phase;
+  buzz(ok ? 'success' : 'error');
+  if (ok && sw.action === 'start') scene.wake();
+  const was = sw;
+  setTimeout(() => { if (sw === was) { sw = null; paint(); } }, ok ? 4500 : 20000);      // (the steps stay a moment, then go)
+  paint();
+  sendHeld();
+}
+function swWatch() {
+  if (swTimer) return;
+  swTimer = setInterval(async () => {
+    if (!sw || sw.end) { clearInterval(swTimer); swTimer = null; return; }
+    if (helper.state === 'ok') {
+      const r = await call(null, 'GET', '/models', undefined, 6000);
+      if (r.ok) helper.models = r.data;
+    }
+    swFollow();
+    paint();
+  }, 1000);
+}
+/* Ask the computer to start a model (its launcher's id) or to stop the one running, and follow it. Says 'busy' (the
+   model is answering: ask again with force to go anyway), what went wrong, or null (asked, and followed). */
+async function askSwitch(action, model, force) {
+  const m = helper.models || {};
+  const x = (m.launchers || []).find((l) => l.id === model);
+  const starting = action === 'start';
+  sw = { action, model: starting ? model : m.running, name: starting ? (x ? x.name : 'The model') : runningName() || 'The model',
+    from: starting && m.running && m.running !== model ? m.running : null, fromName: runningName() || 'the running model',
+    at: Date.now(), got: 0, phase: 'sent', phaseAt: Date.now(), before: (m.last && m.last.at) || 0, end: 0 };
+  paint();
+  const r = await call(null, 'POST', starting ? '/models/start' : '/models/stop', starting ? { model, force: !!force } : { force: !!force });
+  if (r.status === 409 && r.data && r.data.error === 'busy') { sw = null; paint(); return 'busy'; }
+  if (!r.ok) {
+    const why = r.data && r.data.message ? r.data.message : errorText(r, null, starting ? 'starting it' : 'stopping it');
+    swEnd(false, why);
+    return why;
+  }
+  sw.got = Date.now();
+  buzz('soft');
+  if (r.data && r.data.already) { sw.phase = 'done'; swEnd(true); return null; }
+  if (r.data && r.data.doing) helper.models = Object.assign({}, m, { doing: r.data.doing });
+  swFollow();
+  swWatch();
+  setTimeout(paint, 1700);                       // (then "Your computer got it" gives way to the step it is at)
+  paint();
+  return null;
+}
+function swSteps() {
+  if (!sw) return [];
+  const m = helper.models || {};
+  const starting = sw.action === 'start';
+  const order = ['sent'].concat(sw.from || !starting ? ['stop'] : [], starting ? ['open', 'load'] : []);
+  let at = sw.end && sw.ok ? order.length : order.indexOf(sw.end ? sw.failedAt : sw.phase);
+  if (at < 0) at = sw.phase === 'done' ? order.length : 0;
+  const words = {
+    sent: ['Sending to your computer', 'Your computer got it'],
+    stop: [`Stopping ${sw.from || !starting ? sw.fromName : 'the running model'}`, `Stopped ${sw.from || !starting ? sw.fromName : 'the running model'}`],
+    open: [`Starting ${sw.name}`, `Started ${sw.name}`],
+    load: [`Loading ${sw.name}`, `${sw.name} is ready`],
+  };
+  return order.map((k, i) => {
+    const state = i < at ? 'done' : i > at ? 'wait' : sw.end && !sw.ok ? 'bad' : 'busy';
+    const step = { key: k, state, label: words[k][state === 'done' ? 1 : 0] };
+    if (state === 'busy' && k !== 'sent') step.since = sw.phaseAt;
+    if (k === 'sent' && sw.got) step.time = `${Math.max(0.1, (sw.got - sw.at) / 1000).toFixed(1)}s`;
+    if (state === 'done' && k === 'load') { const s = Math.round(((sw.end || Date.now()) - sw.at) / 1000); step.time = s < 60 ? `${s}s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
+    if (state === 'busy' && k === 'load' && m.loads_in) step.sub = `It loads in ${m.loads_in}.`;
+    if (state === 'bad') step.sub = sw.message;
+    return step;
+  });
+}
+/* The steps, drawn into a list: each kept as it was (so what moves in it keeps moving), changed where it changed. */
+function drawSteps(list, steps) {
+  steps.forEach((s, i) => {
+    let li = list.querySelector(`[data-k="${s.key}"]`);
+    if (!li) {
+      li = el('li', 'step');
+      li.dataset.k = s.key;
+      li.innerHTML = '<span class="mark"></span><span class="lbl"></span><span class="t"></span><span class="sub"></span>';
+      list.append(li);
+      enter(li, i);
+    }
+    if (li.dataset.state !== s.state) {
+      li.dataset.state = s.state;
+      li.className = 'step ' + s.state;
+      li.querySelector('.mark').innerHTML = s.state === 'done' ? icon('check') : s.state === 'bad' ? icon('x') : s.state === 'busy' ? '<span class="spin"></span>' : '';
+    }
+    li.querySelector('.lbl').textContent = s.label;
+    li.querySelector('.t').innerHTML = s.since ? since(s.since) : esc(s.time || '');
+    const sub = li.querySelector('.sub');
+    sub.textContent = s.sub || '';
+    sub.hidden = !s.sub;
+  });
+  for (const li of [...list.children]) if (!steps.some((s) => s.key === li.dataset.k)) li.remove();
+}
+/* The one step going on, in a line: for the status card and a chat's strip. */
+function swLine() {
+  if (!sw) return null;
+  if (sw.end && sw.ok) return { state: 'ready', name: sw.action === 'start' ? sw.name : 'The model stopped', line: sw.action === 'start' ? 'Ready' : 'Nothing running now' };
+  const cur = swSteps().find((s) => s.state === 'busy' || s.state === 'bad');
+  if (cur && cur.state === 'bad') return { state: 'failed', name: sw.name, line: plain(cur.sub || 'It didn\'t work.', 120), bad: true };
+  if (sw.got && Date.now() - sw.got < 1600) return { state: 'starting', name: sw.name, line: 'Your computer got it', got: true, going: true };
+  const word = !cur ? 'Working' : { sent: 'Sending to your computer', stop: 'Stopping the running model', open: 'Starting', load: 'Loading' }[cur.key];
+  return { state: 'starting', name: sw.name, line: word, since: cur && cur.since, going: true };
+}
+
+/* The status card, on top of the chats: the one thing to know now (your computer out of reach, PocketGod there off,
+   its key) or else the model: how it is, a start going on step by step, or none running with Start beside it. */
+function statusLook() {
+  if (reach === 'none') return { state: 'off', name: 'Can\'t reach your computer', line: 'Is Tailscale on, here and there?', act: 'Try again', go: retry, bad: true };
+  if (helper.state === 'off') return { state: 'off', name: 'PocketGod isn\'t running', line: 'Open it on your computer.', act: 'Try again', go: retry, bad: true };
+  if (helper.state === 'key') return { state: 'off', name: 'That phone key is wrong', line: 'Type the one its window shows.', act: 'Fix it', go: () => goSettings(true), bad: true };
+  if (helper.state === 'nokey' && endpoints().length) return { state: '', name: 'PocketGod needs your phone key', line: 'Its window on your computer shows it.', act: 'Type it', go: () => goSettings(true) };
+  if (!looked) return { state: 'checking', name: 'Your computer', line: 'Checking', going: true };
+  const f = fenceOn();
+  if (f && f.state === 'failed') return { state: 'off', name: 'The fence didn\'t hold', line: 'Agents are off on your computer. Tap for what it found.', act: 'Details', go: openFence, bad: true };
+  if (f && f.state === 'checking') return { state: 'checking', name: 'The fence', line: 'Being set up and proven on your computer', going: true, go: openFence };
+  const s = swLine();
+  if (s) return Object.assign(s, { go: openModels });
+  const look = modelLook();
+  if (!look) return null;
+  if (look.state === 'stopped') return { state: 'stopped', name: 'No model running', line: 'Start one to chat', act: 'Start', go: openModels };
+  return { state: look.state, name: look.name, line: look.line, go: openModels, going: ['starting', 'stopping'].includes(look.state), bad: look.state === 'failed' };
+}
+pressable($('status'));
+let retrying = false;
+async function retry(ev) {
+  if (ev) ev.stopPropagation();
+  if (retrying) return;
+  retrying = true;
+  paint();
+  await lookAll();
+  retrying = false;
+  paint();
+}
+function setLine(node, s) {
+  const key = `${s.got ? 1 : 0}|${s.line}|${s.since || ''}`;
+  if (node.dataset.key === key) return;
+  node.dataset.key = key;
+  node.innerHTML = (s.got ? icon('check') : '') + `<span>${esc(s.line)}</span>` + (s.since ? ` <span class="dotsep">·</span> ${since(s.since)}` : '');
+  node.classList.toggle('got', !!s.got);
+  enter(node, 0);
+}
+function drawStatus() {
+  const box = $('status');
+  const s = statusLook();
+  const was = !box.hidden;
+  box.hidden = !s;
+  if (!s) return;
+  if (!was) enter(box, 0);
+  drawLight(box.querySelector('.light-slot'), s.state);
+  box.querySelector('.st-name').textContent = s.name;
+  setLine(box.querySelector('.st-line'), s);
+  box.classList.toggle('going', !!s.going);
+  box.classList.toggle('bad', !!s.bad);
+  const act = box.querySelector('.st-act');
+  const word = s.act ? (retrying && s.go === retry ? 'Trying' : s.act) : '';
+  if (act.dataset.word !== word) {
+    act.dataset.word = word;
+    act.innerHTML = word ? `<button class="pill" type="button"><span class="spinner" aria-hidden="true"></span><span class="label">${esc(word)}</span></button>`
+      : '<svg aria-hidden="true" class="chev"><use href="#i-next"/></svg>';
+    const b = act.querySelector('button');
+    if (b) { b.onclick = (ev) => { ev.stopPropagation(); s.go(ev); }; busy(b, retrying && s.go === retry); }
+  }
+  box.onclick = () => (s.act && s.go !== openModels ? s.go() : openModels());
+  box.setAttribute('aria-label', `${s.name}: ${s.line}`);
+}
+
+/* The strip under a chat's bar: the one thing in the way of this chat, or its model on the way up. */
+function noticeFor(ep) {
+  if (reach === 'none') return { bad: true, ring: 'off', b: 'Can\'t reach your computer.', say: 'Check that Tailscale is on, here and there.', act: 'Try again', go: retry };
+  if (ep && ep.via === 'helper') {
+    if (helper.state === 'off') return { bad: true, ring: 'off', b: 'PocketGod isn\'t running on your computer.', say: 'Open it there.', act: 'Try again', go: retry };
+    if (helper.state === 'nokey') return { b: 'PocketGod on your computer needs your phone key.', act: 'Settings', go: () => goSettings(true) };
+    if (helper.state === 'key') return { bad: true, ring: 'off', b: 'That phone key is wrong.', act: 'Settings', go: () => goSettings(true) };
+  }
+  if (!ep) return null;
+  if (unfenced(ep)) return { bad: true, ring: 'off', b: `${ep.name} isn't fenced.`, say: 'The phone sends nothing to an agent outside PocketGod\'s fence on your computer.', act: 'The fence', go: openFence };
+  if (ep.fenced && ep.state === 'starting') return { ring: 'starting', b: `${ep.name} is starting`, say: 'in the fence on your computer.', going: true };
+  if (ep.fenced && ep.state === 'off') return { bad: true, ring: 'off', b: `${ep.name} didn't start in the fence.`, say: ep.why || '', act: 'The fence', go: openFence };
+  if (ep.state === 'off') return { bad: true, ring: 'off', b: `${ep.name} isn't answering.`, say: 'It may not be running on your computer.', act: 'Try again', go: retry };
+  if (ep.state === 'key') return { bad: true, ring: 'off', b: `${ep.name} turned the key away.`, act: 'Settings', go: () => editEndpoint(ep.id) };
+  if (ep.state === 'odd') return { bad: true, ring: 'off', b: `${ep.name} doesn't answer as a model or agent would.`, say: 'Check its address.', act: 'Settings', go: () => editEndpoint(ep.id) };
+  if (!cur || !usesLauncher(cur)) return null;
+  const s = sw && !(sw.end && sw.ok) ? swLine() : null;     // (a start gone well needs no strip: the header's light shows it)
+  if (s) return { ring: s.state, b: s.name, say: s.line, since: s.since, got: s.got, going: s.going, bad: s.bad, act: 'Details', go: openModels };
+  const look = modelLook();
+  if (ep.state === 'nomodel' && !look) return { b: 'No model is running on your computer.', say: 'Start one there.' };
+  if (!look || (look.state === 'ready' && !look.note)) return null;
+  if (look.state === 'stopped') return { ring: 'stopped', b: 'No model running.', act: 'Start one', go: openModels };
+  return { bad: look.state === 'failed', ring: look.state, say: look.sentence, going: ['starting', 'stopping'].includes(look.state), act: 'Model', go: openModels };
+}
+function drawNotice(box, n) {
+  const leaving = box.classList.contains('leaving');
+  const was = !box.hidden && !leaving;
+  if (!n) {                                   // (nothing to wait for or fix: it folds away)
+    if (!was) return;
+    box.dataset.key = '';
+    if (reduced.matches) { box.hidden = true; return; }
+    box.style.height = box.offsetHeight + 'px';
+    void box.offsetWidth;
+    box.classList.add('leaving');
+    setTimeout(() => { if (box.classList.contains('leaving')) { box.hidden = true; box.classList.remove('leaving'); box.style.height = ''; } }, 300);
+    return;
+  }
+  if (leaving) { box.classList.remove('leaving'); box.style.height = ''; }
+  box.hidden = false;
+  const key = JSON.stringify([n.bad, n.ring, n.b, n.say, n.act, n.got, n.going]);
+  if (box.dataset.key === key) return;
+  box.dataset.key = key;
+  box.className = 'notice' + (n.bad ? ' bad' : '') + (n.going ? ' going' : '');
+  box.innerHTML = '';
+  if (n.ring) { const slot = el('span', 'light-slot'); box.append(slot); drawLight(slot, n.ring); }
+  box.append(el('span', 'say' + (n.got ? ' got' : ''), (n.got ? icon('check') : '') + (n.b ? `<b>${esc(n.b)}</b> ` : '') + esc(n.say || '') + (n.since ? ` · ${since(n.since)}` : '')));
+  if (n.act) {
+    const b = el('button', 'do', `<span class="spinner" aria-hidden="true"></span><span class="label">${esc(n.act)}</span>`);
+    b.type = 'button';
+    b.onclick = async () => { if (n.go === retry) busy(b, true); await n.go(); busy(b, false); };
+    box.append(b);
+  }
+  if (!was) enter(box, 0);
+}
+
+let seenState = null;
+function sceneMood() {
+  const look = modelLook();
+  const starting = (sw && !sw.end) || (look && ['starting', 'stopping'].includes(look.state));
+  const down = reach === 'none' || (look && ['stopped', 'failed'].includes(look.state));
+  scene.state(running ? 'working' : starting ? 'starting' : down ? 'stopped' : 'idle');
+  const now = look ? look.state : null;
+  if (now === 'ready' && ['starting', 'stopped', 'failed'].includes(seenState) && !(sw && sw.end)) { scene.wake(); buzz('success'); }   // (ready, started from elsewhere)
+  seenState = now;
+}
+function paint() {
+  sceneMood();
+  if (SETUP || onboarding) return;
+  drawStatus();
+  if (cur) {
+    cur.ep = endpoint(cur.ep.id) || cur.ep;
+    drawNotice($('notice'), noticeFor(cur.ep));
+    drawSubtitle();
+    $('empty-title').textContent = `Ask ${nameIn(cur.ep)} anything.`;
+    $('box').placeholder = `Message ${nameIn(cur.ep)}`;
+  }
+  if (sheet === 'model-sheet') drawModels();
+  if (sheet === 'pick-sheet') drawPick();
+  if (sheet === 'fence-sheet') drawFence();
+  if (topScreen() === 'settings') drawSettingsStates();
+  $('desk-version').textContent = helper.version || (helper.state === 'none' ? 'Not found' : '-');
+  sendHeld();
+}
+/* The chat's bar: who it is with, its model's light beside the model's name. */
+function drawSubtitle() {
+  const sub = $('subtitle');
+  const who = whoOf(cur);
+  const look = usesLauncher(cur) ? modelLook() : null;
+  const state = sw && !sw.end && sw.action === 'start' ? 'starting' : look ? look.state : '';
+  const key = who + '|' + state;
+  if (sub.dataset.key === key) return;
+  const before = sub.dataset.key && sub.dataset.key.startsWith(who + '|') ? sub.dataset.key.slice(who.length + 1) : '';
+  sub.dataset.key = key;
+  sub.innerHTML = (state ? '<span class="light-slot mini"></span>' : '') + `<span>${esc(who)}</span>`;
+  if (state) {                                // (its light ripples as the model it waited for becomes ready)
+    const slot = sub.querySelector('.light-slot');
+    if (before) slot.dataset.state = before;
+    drawLight(slot, state);
+  }
+}
+
+// ---- the chats: a moment of shimmering rows while they come, then each row rising in; swipe one for Rename and
+// Delete; pull the list down to look again
+
+let rowsCache = [];
+let listing = 0;
+function skeleton() {
+  const list = $('chat-list');
+  if (list.children.length) return;
+  for (let i = 0; i < 4; i++) {
+    const r = el('div', 'chat-row skeleton', '<div class="chat-open"><span class="sk sk-title"></span><span class="sk sk-line"></span><span class="sk sk-line short"></span></div>');
+    r.setAttribute('aria-hidden', 'true');
+    list.append(r);
+  }
+}
+async function drawChats() {
+  const asked = ++listing;
+  const list = $('chat-list');
+  const eps = endpoints();
+  const rows = [];
+  const fails = [];
+  for (const ep of eps.filter((e) => e.kind === 'runs' && !unfenced(e))) {      // (one outside the fence: never asked)
+    const r = await call(ep, 'GET', '/api/sessions?source=api_server&limit=60');
+    if (!r.ok) { if (!r.offline) fails.push(`${ep.name}'s chats couldn't be listed: ${errorText(r, ep, 'that')}`); continue; }
+    for (const s of (r.data && r.data.data) || []) {
+      if (s.hidden || s.archived) continue;
+      rows.push({ ep: ep.id, chat: s.id, title: s.title || plain(s.preview, 48) || 'Chat', at: s.last_active || s.started_at || 0, preview: s.preview || '' });
+    }
+  }
+  for (const c of store.get('chats', [])) {
+    if (eps.some((e) => e.id === c.ep)) rows.push({ ep: c.ep, chat: c.id, title: c.title || 'Chat', at: c.at || 0, preview: c.preview || '', here: true, who: c.who });
+  }
+  if (asked !== listing) return;
+  rows.sort((a, b) => b.at - a.at);
+  rowsCache = rows;
+  const before = new Set([...list.querySelectorAll('.chat-row:not(.skeleton)')].map((r) => r.dataset.key));
+  const wasOpen = (list.querySelector('.chat-row[data-open]') || {}).dataset;
+  list.innerHTML = '';
+  const many = eps.length > 1;
+  let fresh = 0;
+  for (const row of rows) {
+    const r = chatRow(row, many);
+    list.append(r);
+    if (wasOpen && wasOpen.key === r.dataset.key) r.dataset.open = '1';
+    if (!before.has(r.dataset.key)) enter(r, fresh++);
+  }
+  for (const f of fails) list.append(el('p', 'foot bad', esc(f)));
+  const empty = $('chats-empty');
+  const wasEmpty = !empty.hidden;
+  empty.hidden = rows.length > 0;
+  if (!rows.length) {
+    empty.innerHTML = '';
+    const say = el('div', 'say');
+    empty.append(say);
+    if (!eps.length) {
+      say.append(el('p', 'big', 'Nothing to talk to yet'),
+        el('p', '', helper.state === 'nokey' ? 'PocketGod is on your computer: type its phone key in Settings, and what it shares shows here.'
+          : 'Add an endpoint: a model or agent your computer shares through Tailscale.'));
+      const b = el('button', 'wide', helper.state === 'nokey' ? 'Type the phone key' : 'Add an endpoint');
+      b.type = 'button';
+      b.onclick = () => (helper.state === 'nokey' ? goSettings(true) : editEndpoint(null));
+      say.append(b);
+    } else {
+      say.append(el('p', 'big', 'No chats yet'), el('p', '', 'Start one: pick one of your agents and a model, and say hello.'));
+      const b = el('button', 'wide', 'New chat');
+      b.type = 'button';
+      b.onclick = startNew;
+      say.append(b);
+    }
+    if (!wasEmpty) enter(say, 0);
+  }
+  paint();
+}
+
+function chatRow(row, many) {
+  const ep = endpoint(row.ep);
+  const wrap = el('div', 'chat-row' + (cur && cur.chat === row.chat ? ' on' : ''));
+  wrap.setAttribute('role', 'listitem');
+  wrap.dataset.key = `${row.ep} ${row.chat}`;
+  const acts = el('div', 'acts');
+  const ren = el('button', 'ren', '<span>Rename</span>');
+  const del = el('button', 'del', '<span>Delete</span>');
+  ren.type = del.type = 'button';
+  acts.append(ren, del);
+  const open = pressable(el('div', 'chat-open'));
+  const who = many && ep ? `<span class="who">${esc(row.who || ep.name)}:</span> ` : '';
+  open.innerHTML = `<span class="chat-top"><span class="chat-title">${esc(row.title)}</span><span class="chat-when">${esc(when(row.at))}</span></span>`
+    + `<span class="chat-prev">${who}${esc(plain(row.preview, 140))}</span>`;
+  open.onclick = () => { if (wrap.dataset.open) { closeRow(wrap); return; } openChat(row.ep, row.chat, row.title); };
+  ren.onclick = () => { closeRow(wrap); openChatSheet(row, true); };
+  del.onclick = async () => {
+    if (!del.dataset.sure) { del.dataset.sure = '1'; del.querySelector('span').textContent = 'Sure?'; del.classList.add('sure'); buzz('warning'); return; }
+    busy(del, true);
+    const err = await deleteChat(row);
+    busy(del, false);
+    if (err) { noteNow(err); return; }
+    buzz('rigid');
+    wrap.style.height = wrap.offsetHeight + 'px';
+    void wrap.offsetHeight;
+    wrap.classList.add('leaving');
+    setTimeout(drawChats, reduced.matches ? 0 : 300);
+  };
+  wrap.append(open, acts);
+  swipeRow(wrap, open, acts);
+  return wrap;
+}
+function closeRow(wrap) {
+  delete wrap.dataset.open;
+  wrap.querySelector('.acts').style.width = '';
+  const del = wrap.querySelector('.del');
+  if (del && del.dataset.sure) { delete del.dataset.sure; del.classList.remove('sure'); del.querySelector('span').textContent = 'Delete'; }
+}
+/* Swipe a row left for its actions: they take room from the row as the finger goes (its words get narrower, never
+   covered), with a click as they would stay, and stay when it went far enough. */
+function swipeRow(wrap, open, acts) {
+  let s = null;
+  open.addEventListener('touchstart', (ev) => {
+    for (const o of document.querySelectorAll('.chat-row[data-open]')) if (o !== wrap) closeRow(o);
+    s = { x: ev.touches[0].clientX, y: ev.touches[0].clientY, dx: 0, base: wrap.dataset.open ? -168 : 0, going: false, far: !!wrap.dataset.open };
+  }, { passive: true });
+  open.addEventListener('touchmove', (ev) => {
+    if (!s) return;
+    const dx = ev.touches[0].clientX - s.x;
+    const dy = ev.touches[0].clientY - s.y;
+    if (!s.going) {
+      if (Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 6) { s = null; return; }
+      if (Math.abs(dx) < 8) return;
+      s.going = true;
+      acts.style.transition = 'none';
+    }
+    s.dx = Math.min(0, Math.max(-200, s.base + dx));
+    acts.style.width = `${-s.dx}px`;
+    const far = s.dx < -70;
+    if (far !== s.far) { s.far = far; if (far) buzz('select'); }
+  }, { passive: true });
+  open.addEventListener('touchend', () => {
+    if (!s || !s.going) { s = null; return; }
+    acts.style.transition = '';
+    acts.style.width = '';
+    if (s.dx < -70) wrap.dataset.open = '1'; else closeRow(wrap);
+    s = null;
+  });
+}
+
+async function deleteChat(row) {
+  const ep = endpoint(row.ep);
+  if (row.here || (ep && ep.kind === 'chat')) {
+    store.set('chats', store.get('chats', []).filter((c) => c.id !== row.chat));
+    store.set('chat.' + row.chat, null);
+  } else if (ep) {
+    const r = await call(ep, 'DELETE', `/api/sessions/${encodeURIComponent(row.chat)}`);
+    if (!r.ok && r.status !== 404) return errorText(r, ep, 'deleting');
+  }
+  if (cur && cur.chat === row.chat) { cur.chat = null; cur.title = ''; store.set('open', null); }
+  return null;
+}
+
+/* Pull the chats down from the top to look again: the ring turns as it comes down, clicks when far enough, spins
+   while the computer is asked. */
+let refreshing = false;
+(function pullToRefresh() {
+  const sc = $('chats-scroll');
+  const wrap = $('pulled');
+  const pull = $('pull');
+  let p = null;
+  const settle = () => { wrap.style.transform = ''; pull.style.opacity = ''; pull.style.transform = ''; };
+  sc.addEventListener('touchstart', (ev) => {
+    p = sc.scrollTop > 0 || ev.touches.length !== 1 || refreshing ? null
+      : { y: ev.touches[0].clientY, x: ev.touches[0].clientX, d: 0, going: false, armed: false };
+  }, { passive: true });
+  sc.addEventListener('touchmove', (ev) => {
+    if (!p) return;
+    const dy = ev.touches[0].clientY - p.y;
+    const dx = ev.touches[0].clientX - p.x;
+    if (!p.going) {
+      if (dy < -2 || Math.abs(dx) > Math.max(8, dy)) { p = null; return; }
+      if (dy < 6 || sc.scrollTop > 0) return;
+      p.going = true;
+      wrap.classList.add('still');
+    }
+    if (ev.cancelable) ev.preventDefault();
+    p.d = Math.max(0, Math.min(140, dy * 0.5));
+    wrap.style.transform = `translateY(${p.d}px)`;
+    pull.style.opacity = String(Math.min(1, p.d / 56));
+    pull.style.transform = `rotate(${Math.round(p.d * 4)}deg) scale(${(0.6 + Math.min(0.4, p.d / 160)).toFixed(3)})`;
+    const armed = p.d > 64;
+    if (armed !== p.armed) { p.armed = armed; pull.classList.toggle('armed', armed); if (armed) buzz('medium'); }
+  }, { passive: false });
+  sc.addEventListener('touchend', async () => {
+    if (!p || !p.going) { p = null; return; }
+    const armed = p.armed;
+    p = null;
+    wrap.classList.remove('still');
+    if (!armed) { settle(); return; }
+    refreshing = true;
+    wrap.style.transform = 'translateY(56px)';
+    pull.style.transform = '';
+    pull.classList.add('spinning');
+    await lookAll();
+    pull.classList.remove('spinning', 'armed');
+    settle();
+    refreshing = false;
+  });
+}());
+
+$('open-settings').onclick = () => goSettings(false);
+$('new-chat').onclick = () => startNew();
+$('chat-new').onclick = () => startNew();
+
+/* New chat: one agent and one model (the owner's rule). Agents: those your computer shares (PocketGod's own
+   among them when it is on); None (the model alone) only when there is no agent at all. Models: the ones PocketGod
+   starts (by their launchers' names), and other models' servers where that agent can use them. Start chat asks the
+   computer to start or switch the model when it isn't the one running, and opens the chat as soon as the computer
+   says it got that: the chat shows the model coming up, and a message written meanwhile goes once it is ready. */
+const OWN = 'h:harness';                  // PocketGod's own agent
+const RADIO = '<svg class="radio" viewBox="0 0 24 24" aria-hidden="true"><circle class="o" cx="12" cy="12" r="9"/><circle class="c" cx="12" cy="12" r="5"/></svg>';
+let pickAgent = null;                     // which agent: an endpoint's id, or '' for none
+let pickModel = null;                     // the model picked: a choice's key
+let pickForce = false;                    // the next start may stop a model that is answering
+
+function runWord(state) {
+  return { ready: 'Running', sleeping: 'Resting', starting: 'Loading', stopping: 'Stopping', failed: 'Failed' }[state] || 'Running';
+}
+function launchersNow() {
+  return helper.state === 'ok' && helper.launchers && helper.models ? helper.models.launchers || [] : [];
+}
+function modelChoices(agentId) {
+  const all = endpoints();
+  const server = all.find((e) => e.models);
+  const agent = agentId ? all.find((e) => e.id === agentId) : null;
+  const out = [];
+  if (agentId && !agent) return out;
+  const others = all.filter((e) => e.kind === 'chat' && !e.models);
+  if ((agent && agent.id !== OWN) || server) {
+    for (const x of launchersNow()) out.push({ key: 'l:' + x.id, kind: 'launcher', name: x.name, launcher: x.id, ep: server ? server.id : null });
+  }
+  if (!agent) for (const e of others) out.push({ key: 's:' + e.id, kind: 'server', name: e.name, ep: e.id });
+  else if (agent.id === OWN) for (const e of others.filter((x) => x.via === 'helper')) out.push({ key: 's:' + e.id, kind: 'server', name: e.name, ep: e.id });
+  if (agent && !out.length) out.push({ key: 'own', kind: 'own', name: 'Its own model' });
+  return out;
+}
+function agentChoices() {
+  const out = endpoints().filter((e) => e.kind === 'runs').map((e) => {
+    if (unfenced(e)) return { key: e.id, name: e.name, tag: 'Not fenced', cls: 'unfenced', off: true,
+      why: `${e.name} isn't inside PocketGod's fence on your computer, so the phone doesn't use it.` };
+    if (e.fenced && e.state === 'starting') return { key: e.id, name: e.name, tag: 'Starting', cls: 'starting', off: true,
+      why: `${e.name} is starting in the fence on your computer.` };
+    if (e.fenced && e.state === 'off') return { key: e.id, name: e.name, tag: 'Didn\'t start', cls: 'failed', off: true,
+      why: `${e.name} didn't start in the fence: ${e.why || 'its window on your computer says why'}.` };
+    return { key: e.id, name: e.name, tag: e.fenced ? 'Fenced' : '', cls: e.fenced ? 'fenced' : '' };
+  });
+  if (!out.some((a) => !a.off) && modelChoices('').length) out.push({ key: '', name: 'None', tag: 'Just the model' });
+  return out;
+}
+/* Radio rows: the dot springs in on the one picked, with a click under the finger. */
+function radios(box, rows, on, pick) {
+  const keys = rows.map((r) => r.key + '|' + r.name + '|' + (r.tag || '') + '|' + (r.cls || '') + '|' + (r.off ? 1 : 0)).join('\n');
+  if (box.dataset.keys !== keys) {
+    box.dataset.keys = keys;
+    box.innerHTML = '';
+    for (const r of rows) {
+      const b = pressable(el('div', 'model'), 'radio');
+      b.dataset.key = r.key;
+      b.innerHTML = `${RADIO}<span class="nm">${esc(r.name)}</span><span class="tag ${esc(r.cls || '')}">${r.cls === 'starting' || r.cls === 'stopping' ? '<span class="spin"></span>' : ''}${esc(r.tag || '')}</span>`;
+      if (r.off) {
+        b.classList.add('off');
+        b.setAttribute('aria-disabled', 'true');
+        b.onclick = () => { buzz('error'); const n = $('pick-note'); n.textContent = r.why || ''; enter(n, 0); };
+      } else b.onclick = () => { if (b.dataset.key !== box.dataset.on) buzz('select'); pick(r.key); };
+      box.append(b);
+    }
+  }
+  box.dataset.on = on == null ? '' : on;
+  for (const b of box.children) {
+    const yes = b.dataset.key === box.dataset.on;
+    b.classList.toggle('on', yes);
+    b.setAttribute('aria-checked', yes ? 'true' : 'false');
+  }
+}
+function startNew() {
+  const agents = agentChoices();
+  if (!agents.length) { editEndpoint(null); return; }
+  const last = store.get('lastAgent', null);
+  const usable = agents.filter((a) => !a.off);
+  if (pickAgent === null || !usable.some((a) => a.key === pickAgent)) pickAgent = usable.some((a) => a.key === last) ? last : (usable[0] || agents[0]).key;
+  pickModel = null;
+  pickForce = false;
+  $('pick-note').textContent = '';
+  busy($('pick-go'), false);
+  drawPick();
+  openSheet('pick-sheet');
+}
+function drawPick() {
+  const m = helper.models || {};
+  const models = modelChoices(pickAgent);
+  if (!pickModel || !models.some((x) => x.key === pickModel)) {
+    const last = store.get('lastModel', null);
+    pickModel = (models.find((x) => x.kind === 'launcher' && x.launcher === m.running) || models.find((x) => x.key === last) || models[0] || {}).key || null;
+  }
+  const again = () => { pickForce = false; $('pick-note').textContent = ''; drawPick(); };
+  radios($('pick-agents'), agentChoices(), pickAgent, (k) => { pickAgent = k; again(); });
+  radios($('pick-models'), models.map((x) => {
+    const runs = x.kind === 'launcher' && x.launcher === m.running;
+    return { key: x.key, name: x.name, tag: runs ? runWord(m.state) : '', cls: runs ? m.state || 'ready' : '' };
+  }), pickModel, (k) => { pickModel = k; again(); });
+  const x = models.find((y) => y.key === pickModel);
+  const go = $('pick-go');
+  if (go.classList.contains('busy')) return;
+  go.disabled = !x || (agentChoices().find((a) => a.key === pickAgent) || {}).off;
+  label(go, !x || x.kind !== 'launcher' || x.launcher === m.running ? 'Start chat'
+    : pickForce ? 'Switch anyway and chat' : m.running ? `Switch to ${x.name} and chat` : `Start ${x.name} and chat`);
+}
+$('pick-go').onclick = async () => {
+  const go = $('pick-go');
+  const agent = pickAgent;
+  const x = modelChoices(agent).find((y) => y.key === pickModel);
+  if (!x || go.classList.contains('busy')) return;
+  if (x.kind === 'launcher' && x.launcher !== (helper.models || {}).running) {
+    busy(go, true);
+    label(go, 'Sending to your computer');
+    const why = await askSwitch('start', x.launcher, pickForce);
+    busy(go, false);
+    if (why === 'busy') {
+      pickForce = true;
+      drawPick();
+      $('pick-note').textContent = 'The model is answering something right now. Switch anyway? That stops it.';
+      buzz('warning');
+      return;
+    }
+    if (why) { drawPick(); $('pick-note').textContent = why; return; }
+  }
+  store.set('lastAgent', agent);
+  store.set('lastModel', x.key);
+  closeSheet();
+  if (agent) newChat(agent, x);
+  else newChat(x.ep, null);                                 // (the model alone: a chat with its server)
+};
+
+// ---- one chat: your messages rise from the box as they go (Sending, Sent, Waiting for the model, Not sent); the
+// answer is a bubble that waits with its dots, opens up as the words come, grows smoothly with a lit caret at its
+// end, and settles with Copy under it. Tools show their time as they run and a tick as they finish; an approval
+// glows until you answer it.
+
+const messagesEl = $('messages');
+const scroller = $('scroll');
+const jump = $('jump');
+let cur = null;             // the chat on screen: {ep, chat, title, choice}
+let turn = null;            // the turn being written: {el, text, block, tools, shown, fold, ...}
+let stream = null;          // the AbortController of what is being read
+let running = false;
+let drawn = 0;              // raised by each message sent and each chat opened: a history asked for before it is not drawn over what came after
+let lastNote = null;
+
+function nearBottom() { return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 140; }
+/* To the newest, if it was in view (or forced); if you had scrolled up, the New button says there is more below. */
+function toBottom(force) {
+  if (force || nearBottom()) requestAnimationFrame(() => { scroller.scrollTop = scroller.scrollHeight; jump.hidden = true; });
+  else if (cur && messagesEl.children.length && jump.hidden) { jump.hidden = false; enter(jump, 0); }
+}
+scroller.addEventListener('scroll', () => { if (!jump.hidden && nearBottom()) jump.hidden = true; }, { passive: true });
+jump.onclick = () => { scroller.scrollTo({ top: scroller.scrollHeight, behavior: reduced.matches ? 'auto' : 'smooth' }); jump.hidden = true; };
+function setTitle(t) {
+  if (!cur) return;
+  cur.title = t || '';
+  $('title').textContent = cur.title || 'New chat';
+  store.set('open', { ep: cur.ep.id, chat: cur.chat, title: cur.title });
+}
+function emptyShown() {
+  $('empty').hidden = messagesEl.children.length > 0;
+  $('chat').classList.toggle('clear', messagesEl.children.length === 0);     // (nothing to read yet: the ring in full)
+  if (!cur) return;
+  $('empty-title').textContent = `Ask ${nameIn(cur.ep)} anything.`;
+  $('empty-hint').textContent = helper.state === 'ok' && helper.skills ? 'Type / for your skills.' : '';
+  $('box').placeholder = `Message ${nameIn(cur.ep)}`;
+}
+function canSend() { $('send').disabled = !running && !$('box').value.trim() && !photos.length && !files.length; }
+function setRunning(on) {
+  running = on;
+  sceneMood();
+  $('send').classList.toggle('stop', on);
+  $('send').setAttribute('aria-label', on ? 'Stop' : 'Send');
+  canSend();
+}
+
+function userText(content) {
+  let text = content;
+  let pics = 0;
+  if (Array.isArray(content)) {
+    text = content.filter((p) => p && p.type === 'text').map((p) => p.text).join('\n');
+    pics = content.filter((p) => p && /image/.test(p.type || '')).length;
+  }
+  text = String(text || '');
+  let attached = 0;
+  let shots = 0;
+  text = text.replace(/\n*\[Image attached at: [^\]]*\]/g, () => { attached++; return ''; });
+  text = text.replace(/\s*\[(?:screenshot(?: detail=\w+)?|image)\]/g, () => { shots++; return ''; });
+  return { text: text.trim(), pics: Math.max(pics, attached, shots) };
+}
+
+/* Your message. live: just sent from the box (it rises from there). */
+function addUser(text, pics, urls, live) {
+  const wrap = el('div', 'user' + (live ? ' fresh' : ''));
+  const inner = el('div');
+  if (urls && urls.length) {
+    const row = el('div', 'pics');
+    for (const u of urls) { const img = el('img'); img.src = u; img.alt = 'Your photo'; row.append(img); }
+    inner.append(row);
+  }
+  if (text) { const b = el('div', 'bubble'); b.textContent = text; inner.append(b); }
+  if (pics && !(urls && urls.length)) inner.append(el('div', 'chip', pics === 1 ? '1 photo' : `${pics} photos`));
+  wrap.append(inner);
+  const cap = el('div', 'cap');
+  cap.hidden = true;
+  wrap.append(cap);
+  messagesEl.append(wrap);
+  emptyShown();
+  if (live) wrap.addEventListener('animationend', () => wrap.classList.remove('fresh'), { once: true });
+  return wrap;
+}
+/* What became of your message, under it: sending (only if it takes a moment), sent (a moment, then it goes),
+   waiting (for the model to be ready), failed (why, and Try again). */
+function mark(wrap, state, why, again) {
+  if (!wrap || !wrap.isConnected) return;
+  const cap = wrap.querySelector('.cap');
+  wrap.dataset.state = state;
+  cap.hidden = false;
+  cap.className = 'cap ' + state;
+  if (state === 'sending') cap.innerHTML = '<span class="spin"></span><span>Sending</span>';
+  else if (state === 'sent') {
+    cap.innerHTML = icon('check') + '<span>Sent</span>';
+    setTimeout(() => { if (wrap.dataset.state === 'sent') cap.classList.add('gone'); }, 1500);
+  } else if (state === 'waiting') cap.innerHTML = icon('clock') + `<span>${esc(why)}</span>`;
+  else if (state === 'failed') {
+    cap.innerHTML = icon('x') + `<span>${esc(why)}</span>`;
+    if (again) {
+      const b = el('button', 'again', icon('retry') + '<span>Try again</span>');
+      b.type = 'button';
+      b.onclick = () => { b.disabled = true; again(); };
+      cap.append(b);
+    }
+  }
+}
+
+function newTurn() {
+  const e = el('div', 'turn');
+  messagesEl.append(e);
+  emptyShown();
+  return { el: e, text: '', block: null, tools: {}, lastTool: null, shown: false, typing: null, fold: null, said: [] };
+}
+/* The answer's bubble, waiting: three dots in a wave, popping up from where the answer will be. */
+function typing(t, on) {
+  if (on && !t.typing && !t.block) {
+    const b = el('div', 'md bubble waiting', '<span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>');
+    b.setAttribute('role', 'status');
+    b.setAttribute('aria-label', 'Working');
+    t.typing = b;
+    t.el.append(b);
+    toBottom();
+  }
+  if (!on && t.typing) {
+    const b = t.typing;
+    t.typing = null;
+    b.classList.add('gone');
+    setTimeout(() => b.remove(), reduced.matches ? 0 : 180);
+  }
+}
+/* Thinking, folded away: it shimmers while it comes, then says how long it took. */
+function addFold(t, body, live) {
+  if (t.fold) { t.fold.textContent += body; return; }   // (one fold a turn: all its thinking)
+  const f = el('div', 'fold' + (live ? ' live' : ''));
+  const b = el('button', '', `<span class="label">${live ? 'Thinking' : 'Thought'}</span>` + icon('next'));
+  b.type = 'button';
+  b.setAttribute('aria-expanded', 'false');
+  const inner = el('div', 'body');
+  inner.textContent = body;
+  inner.hidden = true;
+  b.onclick = () => { inner.hidden = !inner.hidden; f.classList.toggle('open', !inner.hidden); b.setAttribute('aria-expanded', String(!inner.hidden)); };
+  f.append(b, inner);
+  if (t.typing) t.el.insertBefore(f, t.typing); else t.el.append(f);
+  if (live) enter(f, 0);
+  t.fold = inner;
+  t.foldBox = f;
+  t.thinkAt = live ? Date.now() : 0;
+}
+function stopThinking(t) {
+  const f = t.foldBox;
+  if (!f || !f.classList.contains('live')) return;
+  f.classList.remove('live');
+  const s = Math.round((Date.now() - t.thinkAt) / 1000);
+  f.querySelector('.label').textContent = s >= 1 ? `Thought for ${s}s` : 'Thought';
+}
+let drawPending = false;
+/* The answer so far, drawn at most once a frame: the bubble grows smoothly to it, a lit caret at its end. */
+function drawText(t) {
+  if (drawPending) return;
+  drawPending = true;
+  requestAnimationFrame(() => {
+    drawPending = false;
+    const b = t.block;
+    if (!b) return;
+    const from = b.getBoundingClientRect().height;
+    b.style.height = '';
+    b.innerHTML = md(t.text);
+    caretIn(b);
+    showPictures(b);
+    const to = b.getBoundingClientRect().height;
+    if (!reduced.matches && from > 0 && Math.abs(to - from) > 1) {
+      b.style.height = from + 'px';
+      void b.offsetHeight;
+      b.style.height = to + 'px';
+      clearTimeout(b.settle);
+      b.settle = setTimeout(() => { b.style.height = ''; }, 240);
+    }
+    toBottom();
+  });
+}
+function caretIn(b) {
+  let at = b.lastElementChild;
+  if (at && /^(UL|OL)$/.test(at.tagName)) at = at.lastElementChild || at;
+  if (!at || /^(DIV|TABLE|HR|PRE|BLOCKQUOTE)$/.test(at.tagName)) at = b;
+  at.append(el('span', 'caret'));
+}
+function addText(t, piece) {
+  if (!t.block) {
+    stopThinking(t);
+    if (t.typing) {                      // (the waiting bubble opens up into the answer)
+      const b = t.typing;
+      t.typing = null;
+      b.className = 'md bubble live opening';
+      b.removeAttribute('role');
+      b.removeAttribute('aria-label');
+      b.innerHTML = '';
+      b.addEventListener('animationend', () => b.classList.remove('opening'), { once: true });
+      t.block = b;
+    } else {
+      t.block = el('div', 'md bubble live');
+      t.el.append(t.block);
+    }
+    t.text = '';
+  }
+  t.text += piece;
+  t.shown = true;
+  drawText(t);
+}
+function closeText(t) {
+  if (t.block) {
+    clearTimeout(t.block.settle);
+    t.block.style.height = '';
+    t.block.innerHTML = md(t.text);
+    t.block.classList.remove('live', 'opening');
+    showPictures(t.block);
+    t.said.push(t.text);
+  }
+  t.block = null;
+}
+/* Under a finished answer: Copy (the whole answer, as it was written). live: it just came (it rises in). */
+function addFoot(t, live) {
+  if (!t || t.foot || !t.said.length) return;
+  const f = el('div', 'turn-foot');
+  const c = el('button', 'copy-reply', icon('copy') + '<span>Copy</span>');
+  c.type = 'button';
+  c.onclick = async () => {
+    const ok = await copyText(t.said.join('\n\n'));
+    c.classList.toggle('done', ok);
+    c.querySelector('span').textContent = ok ? 'Copied' : 'Select and copy';
+    if (ok) buzz('light');
+    setTimeout(() => { c.classList.remove('done'); c.querySelector('span').textContent = 'Copy'; }, 1500);
+  };
+  f.append(c);
+  t.el.append(f);
+  t.foot = f;
+  if (live) enter(f, 1);
+}
+function toolWhat(name, args) {
+  if (args == null) return '';
+  if (typeof args === 'string') { try { args = JSON.parse(args); } catch { return args; } }
+  if (args && typeof args === 'object') {
+    return args.command || args.path || args.file_path || args.query || args.url || args.goal || args.name || JSON.stringify(args);
+  }
+  return String(args);
+}
+/* A tool in use in a run. live: running now (a spinner and its time; a sweep of light along its edge). */
+function addTool(t, name, what, id, live) {
+  closeText(t);
+  typing(t, false);
+  stopThinking(t);
+  const box = el('div', 'tool' + (live ? ' running' : ''));
+  const head = el('button');
+  head.type = 'button';
+  head.setAttribute('aria-expanded', 'false');
+  const at = Date.now();
+  head.append(el('span', 'name', esc(name || 'tool')), el('span', 'what', esc(what || '')),
+    el('span', 'mark', live ? `<span class="secs" data-since="${at}" data-after="2"></span><span class="spin" aria-label="Running"></span>` : ''));
+  const more = el('div', 'more');
+  more.textContent = what || '';
+  head.onclick = () => { box.classList.toggle('open'); head.setAttribute('aria-expanded', String(box.classList.contains('open'))); };
+  box.append(head, more);
+  t.el.append(box);
+  if (live) enter(box, 0);
+  const entry = { box, more, name, what, at, live };
+  if (id) t.tools[id] = entry;
+  t.lastTool = entry;
+  toBottom();
+  return entry;
+}
+function finishTool(entry, failed, result, seconds) {
+  if (!entry) return;
+  entry.box.classList.remove('running');
+  entry.box.classList.add(failed ? 'failed' : 'done');
+  const took = seconds != null ? seconds : entry.live ? (Date.now() - entry.at) / 1000 : 0;
+  entry.box.querySelector('.mark').innerHTML = (took >= 1 ? `<span class="secs">${Math.round(took)}s</span>` : '') + icon(failed ? 'x' : 'check')
+    + `<span class="vh">${failed ? 'Failed' : 'Done'}</span>`;
+  if (result) entry.more.textContent = (entry.what ? entry.what + '\n\n' : '') + result;
+}
+function addNote(t, text, bad) {
+  typing(t, false);
+  closeText(t);
+  stopThinking(t);
+  const n = el('div', bad ? 'note bad' : 'note');
+  n.textContent = text;
+  t.el.append(n);
+  enter(n, 0);
+  if (bad) buzz('error');
+  toBottom();
+}
+function noteNow(text) { addNote(newTurn(), text, true); }
+
+/* A question before a run does something: the card glows until you answer, with a nudge from the phone. */
+function addApproval(t, e, ep) {
+  closeText(t);
+  typing(t, false);
+  const card = el('div', 'approval asking');
+  card.append(el('div', 'ask', `${esc(ep.name)} wants to ${esc(e.ask || 'run this on your computer')}`));
+  if (e.description) card.append(el('div', 'why', esc(e.description)));
+  const code = el('code');
+  code.textContent = e.command || '';
+  const row = el('div', 'acts');
+  const yes = el('button', 'yes', '<span class="spinner" aria-hidden="true"></span><span class="label">Allow once</span>');
+  const no = el('button', 'no', '<span class="spinner" aria-hidden="true"></span><span class="label">Deny</span>');
+  yes.type = no.type = 'button';
+  const answer = async (choice, b) => {
+    if (!live) return;
+    yes.disabled = no.disabled = true;
+    busy(b, true);
+    const r = await call(ep, 'POST', `/v1/runs/${live.run}/approval`, { request_id: e.prompt_id, execution_generation: e.execution_generation, choice });
+    card.classList.remove('asking');
+    const said = el('div', 'note ' + (r.ok ? 'answered' : 'bad'), r.ok ? icon(choice === 'once' ? 'check' : 'x') + (choice === 'once' ? 'Allowed once.' : 'Denied.') : esc(errorText(r, ep, 'that')));
+    row.replaceWith(said);
+    buzz(r.ok ? 'light' : 'error');
+  };
+  yes.onclick = () => answer('once', yes);
+  no.onclick = () => answer('deny', no);
+  row.append(yes, no);
+  card.append(code, row);
+  t.el.append(card);
+  enter(card, 0);
+  buzz('warning');
+  toBottom(true);
+}
+
+function openChat(epId, chatId, title, still) {
+  const ep = endpoint(epId);
+  if (!ep) return;
+  drawn++;
+  if (stream) { stream.abort(); stream = null; }
+  keepDraft();
+  cur = { ep, chat: chatId, title: title || '', choice: choiceOf(epId, chatId) };
+  turn = null;
+  setRunning(false);
+  messagesEl.innerHTML = '';
+  jump.hidden = true;
+  $('notice').hidden = true;
+  $('notice').classList.remove('leaving');
+  $('notice').style.height = '';
+  $('notice').dataset.key = '';
+  $('subtitle').dataset.key = '';
+  setTitle(title);
+  emptyShown();
+  paint();
+  push('chat', still);
+  setRunning(!!(hereLive && hereLive.chat === chatId));
+  const draft = store.get('draft', null);
+  if (draft && draft.ep === epId && draft.chat === chatId) { box.value = draft.text; grow(); store.set('draft', null); }
+  if (ep.kind === 'chat') drawHere();
+  else if (chatId) {
+    loading(true);
+    loadAgentChat(chatId).then(() => { loading(false); if (live && live.chat === chatId) { live.seq = -1; checkRun(); } });
+  }
+}
+/* While a chat's history comes: a few shimmering bubbles where it will be. */
+function loading(on) {
+  for (const s of messagesEl.querySelectorAll('.loading')) s.remove();
+  if (!on) return;
+  const sk = el('div', 'loading', '<span class="sk sk-bubble right"></span><span class="sk sk-bubble"></span><span class="sk sk-bubble short"></span>');
+  sk.setAttribute('aria-label', 'Loading this chat');
+  messagesEl.append(sk);
+  $('empty').hidden = true;
+}
+function newChat(epId, choice) {
+  store.set('lastEp', epId);
+  openChat(epId, null, '');
+  if (cur) { cur.choice = choice && choice.kind !== 'own' ? choice : null; $('subtitle').dataset.key = ''; paint(); }
+  setTimeout(() => $('box').focus(), 400);
+}
+/* The model each agent's chat was started with, kept on the phone ({kind, name, ep}); PocketGod's own agent keeps
+   it with the chat too. */
+function choiceOf(epId, chatId) { return chatId ? store.get('choices', {})[`${epId} ${chatId}`] || null : null; }
+function keepChoice(epId, chatId, choice) {
+  if (!choice) return;
+  const all = store.get('choices', {});
+  all[`${epId} ${chatId}`] = { kind: choice.kind, name: choice.name, ep: choice.ep };
+  store.set('choices', all);
+}
+/* Who a chat is with, for its title bar: its agent and its model, or the model alone. */
+function whoOf(c) {
+  const ep = c.ep;
+  if (ep.kind !== 'runs') return ep.name;
+  const ch = c.choice;
+  const model = ch && ch.kind === 'server' ? ch.name : launchersNow().length ? (sw && !sw.end && sw.action === 'start' ? sw.name : runningName()) : '';
+  return model ? `${ep.name} \u00b7 ${model}` : ep.name;
+}
+/* Whether a chat thinks with the model a launcher runs (the one PocketGod starts and stops). */
+function usesLauncher(c) {
+  if (!c || !launchersNow().length) return false;
+  if (c.ep.models) return true;
+  return c.ep.kind === 'runs' && !(c.choice && (c.choice.kind === 'server' || c.choice.kind === 'own'));
+}
+/* What was being written in this chat, or waiting for its model: kept, and back in the box when you return to it. */
+function keepDraft() {
+  if (!cur) return;
+  const waiting = holds.filter((h) => h.ep === cur.ep.id && h.chat === cur.chat);
+  holds = holds.filter((h) => !waiting.includes(h));
+  const text = waiting.map((h) => h.text).concat($('box').value.trim() ? [$('box').value.trim()] : []).filter(Boolean).join('\n\n');
+  store.set('draft', text ? { ep: cur.ep.id, chat: cur.chat, text } : null);
+  $('box').value = '';
+}
+function leaveChat() {
+  if (stream) { stream.abort(); stream = null; }       // (the run goes on; its events are read again on return)
+  keepDraft();
+  store.set('open', null);
+  closeSheet(true);
+}
+$('chat-head').onclick = () => { if (cur) openChatSheet({ ep: cur.ep.id, chat: cur.chat, title: cur.title, here: cur.ep.kind === 'chat' }, false); };
+
+/* A chat with your agent, as it keeps it: each of your messages, then its turn (thinking, tools, answer). */
+function drawHistory(rows, ep) {
+  messagesEl.innerHTML = '';
+  let t = null;
+  const done = () => { if (t) addFoot(t, false); };
+  for (const m of rows) {
+    if (m.role === 'user') { done(); const u = userText(m.content); addUser(u.text, u.pics); t = null; continue; }
+    if (m.role !== 'assistant' && m.role !== 'tool') continue;
+    if (!t) t = newTurn();
+    if (m.role === 'assistant') {
+      if (m.reasoning) addFold(t, m.reasoning);
+      for (const c of m.tool_calls || []) { const f = c.function || {}; addTool(t, f.name, toolWhat(f.name, f.arguments), c.id || c.call_id); }
+      if (m.content) { closeText(t); addText(t, typeof m.content === 'string' ? m.content : JSON.stringify(m.content)); closeText(t); }
+    } else {
+      const entry = t.tools[m.tool_call_id];
+      const out = typeof m.content === 'string' ? m.content : JSON.stringify(m.content);
+      let failed = /^(Tool '|BLOCKED|Error)/.test(out || '');
+      try { const j = JSON.parse(out); if (j && (j.error || (typeof j.exit_code === 'number' && j.exit_code !== 0))) failed = true; } catch { /* text */ }
+      finishTool(entry, failed, out);
+    }
+  }
+  done();
+  void ep;
+  messagesEl.classList.add('settled');
+  requestAnimationFrame(() => messagesEl.classList.remove('settled'));
+  emptyShown();
+  toBottom(true);
+}
+async function loadAgentChat(id) {
+  const asked = drawn;
+  const ep = cur.ep;
+  const r = await call(ep, 'GET', `/api/sessions/${encodeURIComponent(id)}/messages?inline_images=false&limit=1000`);
+  if (!cur || cur.chat !== id || asked !== drawn) return;
+  if (!r.ok) {
+    if (r.status === 404) { cur.chat = null; setTitle(''); messagesEl.innerHTML = ''; emptyShown(); return; }
+    messagesEl.innerHTML = '';
+    noteNow(errorText(r, ep, 'loading this chat'));
+    return;
+  }
+  drawHistory(r.data.data || [], ep);
+  if (lastNote && lastNote.chat === id) addNote(newTurn(), lastNote.text, lastNote.bad);
+}
+async function nameOf(ep, id) {
+  const r = await call(ep, 'GET', `/api/sessions/${encodeURIComponent(id)}`);
+  const s = r.ok && r.data && (r.data.session || r.data);
+  if (s && s.title && cur && id === cur.chat) setTitle(s.title);
+}
+
+// ---- sending: at once, or, while this chat's model is on its way up, once it is ready
+
+let holds = [];             // messages waiting for the model, in order: [{ep, chat, text, urls, el}]
+async function send() {
+  const text0 = box.value.trim();
+  if (running || (!text0 && !photos.length && !files.length) || !cur) return;
+  const ep = cur.ep;
+  if (ep.via === 'helper' && helper.state !== 'ok') { goSettings(true); return; }
+  if (unfenced(ep)) { buzz('error'); noteNow(`${ep.name} isn't inside PocketGod's fence, so nothing is sent to it.`); return; }
+  if (files.length) {                                         // (files go with it as text the agent reads)
+    const parts = files.map((f) => `[File: ${f.name}]\n\`\`\`\n${f.text}\n\`\`\``);
+    box.value = [box.value.trim(), ...parts].filter(Boolean).join('\n\n');
+    files = [];
+  }
+  const text = box.value.trim();
+  const urls = photos.map((p) => p.url);
+  buzz('light');
+  if (waitsForModel()) { hold(text, urls); return; }
+  $('send').disabled = true;
+  try { await deliver(text, urls, null); } finally { canSend(); }
+}
+function clearBox() { $('box').value = ''; grow(); photos = []; files = []; drawPhotos(); }
+async function deliver(text, urls, bubble) {
+  if (cur.ep.kind === 'chat') await sendHere(text, urls, bubble);
+  else await sendAgent(text, urls, bubble);
+}
+function modelComing() {
+  const m = helper.models || {};
+  return !!((sw && !sw.end && sw.action === 'start') || m.doing || (m.running && m.state === 'starting'));
+}
+/* Whether a message sent now waits: this chat's model is on its way up (a start from here, or one the computer says
+   is going on), or another message waits in it already (they go in order). */
+function waitsForModel() {
+  if (!cur) return false;
+  if (holds.some((h) => h.ep === cur.ep.id && h.chat === cur.chat)) return true;
+  return usesLauncher(cur) && modelComing();
+}
+function hold(text, urls) {
+  const w = addUser(text, urls.length, urls, true);
+  clearBox();
+  holds.push({ ep: cur.ep.id, chat: cur.chat, text, urls, el: w });
+  mark(w, 'waiting', `Sends when ${sw && sw.action === 'start' && !sw.end ? sw.name : runningName() || 'the model'} is ready`);
+  toBottom(true);
+}
+/* The messages waiting in this chat: the first sent once the model is ready (and the one before has its answer);
+   told why not, if the model didn't come up. */
+async function sendHeld() {
+  if (!holds.length || !cur || running || sending) return;
+  const mineNow = holds.filter((h) => h.ep === cur.ep.id && h.chat === cur.chat);
+  if (!mineNow.length) return;
+  if (sw && sw.end && !sw.ok && sw.action === 'start') {
+    holds = holds.filter((h) => !mineNow.includes(h));
+    for (const h of mineNow) {
+      mark(h.el, 'failed', `Not sent: ${sw.name} didn't start.`, () => { h.el.remove(); box.value = h.text; grow(); openModels(); });
+    }
+    return;
+  }
+  if (usesLauncher(cur) && modelComing()) return;
+  const h = mineNow[0];
+  holds = holds.filter((x) => x !== h);
+  sending = true;
+  const was = cur.chat;
+  try { await deliver(h.text, h.urls, h.el); } finally { sending = false; }
+  if (was === null && cur && cur.chat) for (const x of holds) if (x.ep === h.ep && x.chat === null) x.chat = cur.chat;
+}
+let sending = false;
+
+async function sendAgent(text, urls, bubble) {
+  const ep = cur.ep;
+  const w = bubble || addUser(text, urls.length, urls, true);
+  if (!bubble) clearBox();
+  mark(w, 'sending');
+  toBottom(true);
+  const again = () => { mark(w, 'sending'); deliver(text, urls, w); };
+  if (!cur.chat) {
+    const r = await call(ep, 'POST', '/api/sessions', {});
+    if (!r.ok || !r.data || !r.data.session) { mark(w, 'failed', 'Not sent. ' + errorText(r, ep, 'starting a chat'), again); buzz('error'); return; }
+    cur.chat = r.data.session.id;
+    keepChoice(ep.id, cur.chat, cur.choice);
+    setTitle(plain(text || 'A photo', 48));            // (your agent names the chat after its first answer)
+  }
+  const input = urls.length
+    ? [{ role: 'user', content: [{ type: 'text', text: text || 'What is in this photo?' }, ...urls.map((url) => ({ type: 'image_url', image_url: { url } }))] }]
+    : text;
+  const body = { input, session_id: cur.chat };
+  if (ep.id === OWN && cur.choice && cur.choice.ep) body.model = { endpoint: cur.choice.ep.replace(/^h:/, '') };   // (what it thinks with)
+  const r = await call(ep, 'POST', '/v1/runs', body, 60000);
+  if (!r.ok || !r.data || !r.data.run_id) { mark(w, 'failed', 'Not sent. ' + errorText(r, ep, 'sending'), again); buzz('error'); return; }
+  mark(w, 'sent');
+  drawn++;
+  lastNote = null;
+  live = { ep: ep.id, chat: cur.chat, run: r.data.run_id, seq: -1 };
+  store.set('live', live);
+  turn = newTurn();
+  typing(turn, true);
+  toBottom(true);
+  attach();
+}
+
+function onEvent(e) {
+  if (!turn) turn = newTurn();
+  const t = turn;
+  const ep = cur ? cur.ep : endpoint(live && live.ep);
+  switch (e.event) {
+    case 'message.delta': if (e.delta) addText(t, e.delta); break;
+    case 'message.interim': if (!e.already_streamed && e.text) addNote(t, e.text); break;
+    case 'tool.started': addTool(t, e.tool, e.preview, e.tool_call_id, true); typing(t, true); break;
+    case 'tool.completed': finishTool((e.tool_call_id && t.tools[e.tool_call_id]) || t.lastTool, !!e.error, e.preview, e.duration); break;
+    case 'subagent.start': addNote(t, `A helper started: ${e.goal || ''}`.trim()); break;
+    case 'subagent.complete': addNote(t, `The helper ${e.status || 'finished'}${e.summary ? ': ' + e.summary : '.'}`); break;
+    case 'approval.request': if (ep) addApproval(t, e, ep); break;
+    case 'run.completed': if (!t.shown && e.output) addText(t, e.output); return finish(null);
+    case 'run.cancelled': return finish('Stopped.');
+    case 'run.failed': return finish(e.error ? `It failed: ${e.error}` : 'It failed on your computer.', true);
+    case 'run.interrupted': return finish(`${ep ? ep.name : 'Your agent'} restarted while it worked: the answer was cut off.`, true);
+    default: break;
+  }
+  return false;
+}
+function finish(note, bad) {
+  if (turn) {
+    typing(turn, false);
+    closeText(turn);
+    stopThinking(turn);
+    for (const s of turn.el.querySelectorAll('.tool.running')) { s.classList.remove('running'); s.querySelector('.mark').textContent = ''; }
+    if (note) addNote(turn, note, bad);
+    else { addFoot(turn, true); buzz('soft'); }
+  }
+  const chat = live && live.chat;
+  const ep = endpoint(live && live.ep);
+  lastNote = note && chat ? { chat, text: note, bad } : null;
+  live = null;
+  store.set('live', null);
+  setRunning(false);
+  if (chat && cur && chat === cur.chat) setTimeout(() => { if (!running && cur && chat === cur.chat) loadAgentChat(chat); }, 1200);
+  if (chat && ep) setTimeout(() => nameOf(ep, chat), 2500);
+  lookHelper();
+  return true;
+}
+async function attach() {
+  if (!live || !cur || live.chat !== cur.chat) return;
+  const ep = endpoint(live.ep);
+  if (!ep) return;
+  if (stream) stream.abort();
+  const mineStream = new AbortController();
+  stream = mineStream;
+  setRunning(true);
+  if (!turn) { turn = newTurn(); typing(turn, true); }
+  let ended = false;
+  try {
+    const r = await fetch(`${ep.base}/v1/runs/${live.run}/events?last_seq=${live.seq}`, {
+      headers: headersFor(ep, { Accept: 'text/event-stream' }), cache: 'no-store', signal: mineStream.signal });
+    if (!r.ok) { if (stream === mineStream) stream = null; return checkRun(); }
+    await readEvents(r, (data) => {
+      let e;
+      try { e = JSON.parse(data); } catch { return false; }
+      if (typeof e.seq === 'number' && live) { live.seq = e.seq; if (e.seq % 8 === 0) store.set('live', live); }
+      if (onEvent(e)) { ended = true; return true; }
+      return false;
+    });
+  } catch {
+    if (mineStream.signal.aborted) return;
+  } finally {
+    if (stream === mineStream) stream = null;
+  }
+  if (!ended && live && !mineStream.signal.aborted) { store.set('live', live); setTimeout(() => checkRun(), 1200); }
+}
+/* Server-sent events, as they come: each one's data to see(data), which says true to stop. */
+async function readEvents(r, see) {
+  const reader = r.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    buf += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+    let cut;
+    while ((cut = buf.indexOf('\n\n')) >= 0) {
+      const block = buf.slice(0, cut);
+      buf = buf.slice(cut + 2);
+      const data = block.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).replace(/^ /, '')).join('\n');
+      if (data && see(data)) { try { reader.cancel(); } catch { /* gone */ } return; }
+    }
+  }
+}
+/* After the phone was away, or the events ended without an end: where is the run? */
+async function checkRun() {
+  if (!live || !cur || live.chat !== cur.chat) return;
+  const ep = endpoint(live.ep);
+  if (!ep) return;
+  const r = await call(ep, 'GET', `/v1/runs/${live.run}`);
+  if (!live) return;
+  if (r.offline || (!r.ok && r.status !== 404)) {
+    setRunning(true);
+    setTimeout(() => { if (live && document.visibilityState === 'visible' && !stream) checkRun(); }, 4000);
+    return;
+  }
+  const s = r.ok ? r.data.status : 'gone';
+  if (['queued', 'running', 'waiting_for_approval', 'stopping'].includes(s)) return attach();
+  if (s === 'unknown') return finish(`${ep.name} lost track of this answer when it restarted.`, true);
+  if (s === 'cancelled') return finish('Stopped.');
+  if (s === 'failed') return finish(r.data.error ? `It failed: ${r.data.error}` : 'It failed on your computer.', true);
+  if (s === 'interrupted') return finish(`${ep.name} restarted while it worked: the answer was cut off.`, true);
+  return finish(null);
+}
+async function stopRun() {
+  if (cur && cur.ep.kind === 'chat') { if (hereLive && hereLive.chat === cur.chat) hereLive.stop.abort(); return; }
+  if (!live) return;
+  const ep = endpoint(live.ep);
+  const r = await call(ep, 'POST', `/v1/runs/${live.run}/stop`, {});
+  if (!r.ok && r.status !== 404 && turn) addNote(turn, errorText(r, ep, 'stopping'), true);
+  if (r.status === 404) checkRun();
+}
+
+// ---- a model's own chat (OpenAI-compatible): kept on this phone
+
+let hereLive = null;        // a model's answer being written: {chat, ep, title, messages, reply, t, stop}
+function hereIndex() { return store.get('chats', []); }
+function hereSave(id, epId, messages, title) {
+  store.set('chat.' + id, { messages });
+  const list = hereIndex().filter((c) => c.id !== id);
+  const lastA = [...messages].reverse().find((m) => m.role === 'assistant' && m.content);
+  const lastU = [...messages].reverse().find((m) => m.role === 'user');
+  const ep = endpoint(epId);
+  list.push({ id, ep: epId, title, at: Date.now() / 1000, preview: plain((lastA || lastU || {}).content || '', 140),
+    who: ep && ep.models ? ep.name : undefined });            // (the model that answered, by name)
+  store.set('chats', list);
+}
+function drawHere() {
+  const data = store.get('chat.' + cur.chat, null);
+  const all = (data && data.messages) || [];
+  const going = hereLive && hereLive.chat === cur.chat;
+  messagesEl.innerHTML = '';
+  all.forEach((m, i) => {
+    if (m.role === 'user') { addUser(m.content, m.pics || 0); return; }
+    if (going && i === all.length - 1 && m.cut) return;
+    const t = newTurn();
+    if (m.reasoning) addFold(t, m.reasoning);
+    if (m.content) { addText(t, m.content); closeText(t); addFoot(t, false); }
+    if (m.note) addNote(t, m.note, false);
+    else if (m.cut) addNote(t, 'The answer was cut off when the app was closed.', false);
+    if (m.bad && t.el.lastChild && t.el.lastChild.classList.contains('note')) t.el.lastChild.classList.add('bad');
+  });
+  if (going) {
+    const t = newTurn();
+    if (hereLive.reply.reasoning) addFold(t, hereLive.reply.reasoning, !hereLive.reply.content);
+    if (hereLive.reply.content) addText(t, hereLive.reply.content);
+    else typing(t, true);
+    hereLive.t = t;
+    turn = t;
+  }
+  emptyShown();
+  toBottom(true);
+}
+async function modelOf(ep) {
+  const chosen = store.get('models', {})[ep.id];
+  if (chosen) return chosen;
+  const found = await probe(ep);
+  return (found.models && found.models[0]) || '';
+}
+async function sendHere(text, urls, bubble) {
+  const ep = cur.ep;
+  const w = bubble || addUser(text, urls.length, urls, true);
+  if (!bubble) clearBox();
+  mark(w, 'sending');
+  const model = await modelOf(ep);
+  if (!cur || cur.ep.id !== ep.id) return;
+  if (!cur.chat) { cur.chat = 'c' + newId(); setTitle(plain(text || 'A photo', 48)); }
+  const id = cur.chat;
+  const title = cur.title;
+  const data = store.get('chat.' + id, null) || { messages: [] };
+  const messages = data.messages.filter((m) => !m.cut || m.content);
+  const ask = messages.filter((m) => m.content && !m.bad).map((m) => ({ role: m.role, content: m.content }));
+  ask.push(urls.length ? { role: 'user', content: [{ type: 'text', text: text || 'What is in this photo?' }, ...urls.map((url) => ({ type: 'image_url', image_url: { url } }))] }
+    : { role: 'user', content: text });
+  messages.push({ role: 'user', content: text, pics: urls.length });
+  drawn++;
+  const reply = { role: 'assistant', content: '', reasoning: '', cut: true };
+  messages.push(reply);
+  hereSave(id, ep.id, messages, title);
+  const t = newTurn();
+  turn = t;
+  typing(t, true);
+  toBottom(true);
+  const own = new AbortController();
+  const me = { chat: id, ep: ep.id, title, messages, reply, t, stop: own };
+  hereLive = me;
+  setRunning(true);
+  const here = () => (cur && cur.chat === id ? me.t : null);
+  let think = null;                    // (inside <think>...</think>, where some models write their thinking)
+  let saved = Date.now();
+  const take = (piece, thought) => {
+    if (!piece) return;
+    let s = piece;
+    while (s) {
+      if (!thought && think === null && !reply.content && /^\s*<think>/.test(s)) { think = ''; s = s.replace(/^\s*<think>/, ''); continue; }
+      if (thought || think !== null) {
+        const end = thought ? -1 : s.indexOf('</think>');
+        const part = end >= 0 ? s.slice(0, end) : s;
+        if (part) { reply.reasoning += part; if (here()) addFold(here(), part, true); }
+        if (end < 0) return;
+        think = null;
+        s = s.slice(end + 8).replace(/^\s+/, '');
+        continue;
+      }
+      reply.content += s;
+      if (here()) addText(here(), s);
+      s = '';
+    }
+  };
+  let note = null;
+  let bad = false;
+  try {
+    const r = await fetch(ep.base + '/v1/chat/completions', { method: 'POST', signal: own.signal, cache: 'no-store',
+      headers: headersFor(ep, { 'Content-Type': 'application/json', Accept: 'text/event-stream' }),
+      body: JSON.stringify({ model, messages: ask, stream: true }) });
+    if (!r.ok) {
+      let j = null;
+      try { j = await r.json(); } catch { /* not JSON */ }
+      noteAnswer(ep, { ok: false, status: r.status, data: j });
+      note = errorText({ ok: false, status: r.status, data: j }, ep, 'answering');
+      bad = true;
+      if (here()) w.querySelector('.cap').hidden = true;
+    } else {
+      reach = 'ok';
+      mark(w, 'sent');
+      await readEvents(r, (d) => {
+        if (d.trim() === '[DONE]') return true;
+        let j;
+        try { j = JSON.parse(d); } catch { return false; }
+        if (j.error) { note = `It failed: ${j.error.message || j.error}`; bad = true; return true; }
+        const delta = (j.choices && j.choices[0] && (j.choices[0].delta || j.choices[0].message)) || {};
+        take(delta.reasoning_content || delta.reasoning || '', true);
+        take(typeof delta.content === 'string' ? delta.content : '', false);
+        if (Date.now() - saved > 1500) { saved = Date.now(); hereSave(id, ep.id, messages, me.title); }
+        return false;
+      });
+    }
+  } catch {
+    if (own.signal.aborted) note = 'Stopped.';
+    else { note = 'The answer was cut off: the connection to your computer dropped.'; bad = true; }
+  }
+  if (!reply.content && !reply.reasoning && !note) { note = `${ep.name} sent back nothing.`; bad = true; }
+  delete reply.cut;
+  if (note) { reply.note = note; reply.bad = bad; }
+  hereSave(id, ep.id, messages, me.title);
+  hereLive = null;
+  const t2 = here();
+  if (t2) {
+    typing(t2, false);
+    closeText(t2);
+    stopThinking(t2);
+    if (note) addNote(t2, note, bad); else { addFoot(t2, true); buzz('soft'); }
+    setRunning(false);
+  } else setRunning(false);
+  if (topScreen() === 'chats') drawChats();
+}
+
+$('composer').addEventListener('submit', (ev) => { ev.preventDefault(); if (running) stopRun(); else send(); });
+
+// ---- photos: made smaller on the phone (1600 px at most), sent with the message
+
+let photos = [];
+let files = [];             // text files to go with the message: [{name, text}]
+function drawPhotos() {
+  const row = $('photos');
+  const had = row.children.length;
+  row.innerHTML = '';
+  row.hidden = !photos.length && !files.length;
+  photos.forEach((p, i) => {
+    const pic = el('div', 'pic');
+    const img = el('img');
+    img.src = p.url;
+    img.alt = 'A photo to send';
+    const x = el('button', 'x', '<span>' + icon('x') + '</span>');
+    x.type = 'button';
+    x.setAttribute('aria-label', 'Take this photo out');
+    x.onclick = () => { photos.splice(i, 1); drawPhotos(); };
+    pic.append(img, x);
+    row.append(pic);
+    if (i >= had) enter(pic, i - had);
+  });
+  files.forEach((f, i) => {
+    const chip = el('div', 'file-chip', icon('folder') + `<span>${esc(f.name)}</span>`);
+    const x = el('button', 'x', '<span>' + icon('x') + '</span>');
+    x.type = 'button';
+    x.setAttribute('aria-label', `Take ${f.name} out`);
+    x.onclick = () => { files.splice(i, 1); drawPhotos(); };
+    chip.append(x);
+    row.append(chip);
+    if (photos.length + i >= had) enter(chip, i);
+  });
+  sizeComposer();
+  canSend();
+}
+/* A file's text, if it is text (UTF-8, no NULs) and not too big to send with a message (300 kB), else null. */
+async function fileText(f) {
+  if (f.size > 300000) return null;
+  const data = new Uint8Array(await f.arrayBuffer());
+  if (data.slice(0, 8000).includes(0)) return null;
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(data); } catch { return null; }
+}
+function shrink(file) {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * scale);
+      c.height = Math.round(img.naturalHeight * scale);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL('image/jpeg', 0.85));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); resolve(null); };
+    img.src = url;
+  });
+}
+$('add-photo').onclick = () => $('photo-input').click();
+$('photo-input').onchange = async (ev) => {
+  const picked = [...ev.target.files];
+  ev.target.value = '';
+  const refused = [];
+  for (const f of picked) {
+    if (/^image\//.test(f.type) && photos.length < 4) {
+      const url = await shrink(f);
+      if (url) photos.push({ url }); else refused.push(f.name);
+    } else if (files.length < 6) {
+      const text = await fileText(f);
+      if (text !== null) files.push({ name: f.name, text }); else refused.push(f.name);
+    } else refused.push(f.name);
+  }
+  if (refused.length) noteNow(`Not added: ${refused.join(', ')}. Photos (4 at most) and text files (300 kB at most) go with a message.`);
+  drawPhotos();
+};
+
+// ---- the box, and the skills behind "/"
+
+const box = $('box');
+function grow() { box.style.height = 'auto'; box.style.height = Math.min(box.scrollHeight, window.innerHeight * 0.32) + 'px'; sizeComposer(); canSend(); }
+let skills = null;
+async function skillsList() {
+  if (skills) return skills;
+  const r = await call(null, 'GET', '/skills');
+  if (r.ok) skills = r.data.skills || [];
+  return skills || [];
+}
+let popAsked = 0;
+async function skillsPop() {
+  const pop = $('skills');
+  const asked = ++popAsked;
+  const m = box.value.match(/^\/([\w.-]*)$/);
+  if (!m || helper.state !== 'ok' || !helper.skills) { pop.hidden = true; return; }
+  const want = m[1].toLowerCase();
+  const all = await skillsList();
+  if (asked !== popAsked) return;                 // (typed on since: the newer call draws the list)
+  if (!box.value.startsWith('/')) { pop.hidden = true; return; }
+  const found = all.filter((s) => s.name.toLowerCase().includes(want) || (s.description || '').toLowerCase().includes(want));
+  const was = !pop.hidden;
+  pop.innerHTML = '';
+  if (!found.length) pop.append(el('div', 'none', all.length ? 'No skill by that name.' : 'Your skills couldn\'t be read from your computer.'));
+  for (const s of found.slice(0, 40)) {
+    const b = el('button', '', `<div class="n">${esc(s.name)}</div><div class="d">${esc(s.description || '')}</div>`);
+    b.type = 'button';
+    b.setAttribute('role', 'option');
+    b.onclick = () => { box.value = `Use the ${s.name} skill: `; pop.hidden = true; grow(); box.focus(); buzz('select'); };
+    pop.append(b);
+  }
+  pop.hidden = false;
+  if (!was) enter(pop, 0);
+}
+box.addEventListener('input', () => { grow(); skillsPop(); });
+box.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Enter' && !ev.shiftKey && window.matchMedia('(pointer: fine)').matches) { ev.preventDefault(); send(); }
+});
+
+// ---- the chat's sheet: its agent and model, rename, delete
+
+let sheetRow = null;
+async function openChatSheet(row, focusName) {
+  sheetRow = row;
+  const ep = endpoint(row.ep);
+  const ch = ep ? choiceOf(ep.id, row.chat) || (cur && cur.ep.id === ep.id && cur.chat === row.chat ? cur.choice : null) : null;
+  const byLaunchers = ep && ((ep.kind === 'runs' && !(ch && ch.kind === 'server')) || ep.models) && launchersNow().length;
+  $('cs-endpoint-label').textContent = 'Agent';
+  $('cs-endpoint').textContent = !ep ? 'Gone' : ep.kind === 'runs' ? ep.name : 'None';
+  const look = byLaunchers ? modelLook() : null;
+  const name = !ep ? '' : ch && ch.kind === 'server' ? ch.name : byLaunchers ? runningName() || 'None running' : ep.kind === 'runs' ? 'Its own' : ep.name;
+  $('cs-model-name').innerHTML = (look ? `<span class="light-slot mini"></span>` : '') + `<span>${esc(name)}</span>`;
+  if (look) drawLight($('cs-model-name').querySelector('.light-slot'), look.state);
+  $('cs-models').textContent = 'Choose the model';
+  $('rename').value = row.title || '';
+  $('rename-note').hidden = true;
+  $('delete-note').hidden = true;
+  $('delete-chat').textContent = 'Delete chat';
+  delete $('delete-chat').dataset.sure;
+  $('cs-rename-group').hidden = !row.chat;
+  $('cs-delete-group').hidden = !row.chat;
+  $('cs-models').hidden = !byLaunchers;
+  const pick = $('cs-model');
+  $('cs-model-row').hidden = true;
+  openSheet('chat-sheet');
+  if (focusName) setTimeout(() => $('rename').focus(), 350);
+  if (ep && ep.kind === 'chat' && !ep.models) {
+    const found = await probe(ep);
+    if (found.models && found.models.length) {
+      const chosen = store.get('models', {})[ep.id] || found.models[0];
+      pick.innerHTML = found.models.map((m) => `<option${m === chosen ? ' selected' : ''}>${esc(m)}</option>`).join('');
+      $('cs-model-row').hidden = false;
+      pick.onchange = () => { const all = store.get('models', {}); all[ep.id] = pick.value; store.set('models', all); };
+    }
+  }
+}
+$('cs-models').onclick = () => openModels();
+$('save-rename').onclick = async () => {
+  const title = $('rename').value.trim();
+  const row = sheetRow;
+  const b = $('save-rename');
+  if (!title || !row || !row.chat || b.classList.contains('busy')) return;
+  const ep = endpoint(row.ep);
+  const note = $('rename-note');
+  busy(b, true);
+  if (row.here || (ep && ep.kind === 'chat')) {
+    const list = hereIndex();
+    const c = list.find((x) => x.id === row.chat);
+    if (c) { c.title = title; store.set('chats', list); }
+    if (hereLive && hereLive.chat === row.chat) hereLive.title = title;
+  } else if (ep) {
+    const r = await call(ep, 'PATCH', `/api/sessions/${encodeURIComponent(row.chat)}`, { title });
+    if (!r.ok) {
+      busy(b, false);
+      note.hidden = false;
+      note.className = 'foot bad';
+      note.textContent = r.data && r.data.error && r.data.error.code === 'invalid_title' ? 'Another chat has that name already: pick another.' : errorText(r, ep, 'renaming');
+      buzz('error');
+      return;
+    }
+  }
+  busy(b, false);
+  row.title = title;
+  if (cur && cur.chat === row.chat) setTitle(title);
+  note.hidden = false;
+  note.className = 'foot ok';
+  note.innerHTML = icon('check') + 'Renamed.';
+  enter(note, 0);
+  buzz('light');
+  if (topScreen() === 'chats') drawChats();
+};
+$('delete-chat').onclick = async () => {
+  const b = $('delete-chat');
+  const row = sheetRow;
+  if (!row) return;
+  const ep = endpoint(row.ep);
+  if (!b.dataset.sure) {
+    b.dataset.sure = '1';
+    b.textContent = 'Tap again to delete it';
+    $('delete-note').hidden = false;
+    $('delete-note').className = 'foot';
+    $('delete-note').textContent = row.here || (ep && ep.kind === 'chat') ? 'It is kept only on this phone: it goes for good.' : `${ep ? ep.name : 'Your agent'} deletes it on your computer too.`;
+    buzz('warning');
+    return;
+  }
+  const err = await deleteChat(row);
+  if (err) { $('delete-note').className = 'foot bad'; $('delete-note').textContent = err; buzz('error'); return; }
+  buzz('rigid');
+  closeSheet();
+  if (topScreen() === 'chat' && cur && !cur.chat) { messagesEl.innerHTML = ''; setTitle(''); emptyShown(); }
+  if (topScreen() === 'chats') drawChats();
+};
+
+// ---- the model sheet: the models PocketGod on the computer may start; start, switch, stop, each step shown
+
+let picked = null;
+let modelTimer = null;
+let forceNext = false;
+async function openModels() {
+  openSheet('model-sheet');
+  forceNext = false;
+  sheetNote('');
+  await refreshModels();
+  if (sheet === 'model-sheet' && !modelTimer) modelTimer = setInterval(refreshModels, 2000);
+}
+async function refreshModels() {
+  if (helper.state === 'ok' && !swTimer) {
+    const r = await call(null, 'GET', '/models');
+    if (r.ok) helper.models = r.data;
+    swFollow();
+  }
+  drawModels();
+  paint();
+}
+function drawModels() {
+  const m = helper.models;
+  const list = $('model-list');
+  const state = $('model-state');
+  const start = $('model-start');
+  const stop = $('model-stop');
+  if (!m || helper.state !== 'ok') {
+    state.textContent = helper.state === 'ok' ? 'Asking your computer.' : 'PocketGod on your computer starts and stops models: it isn\'t reachable now.';
+    list.innerHTML = '';
+    list.dataset.keys = '';
+    start.hidden = stop.hidden = true;
+    $('model-steps').hidden = true;
+    return;
+  }
+  const look = modelLook();
+  state.innerHTML = look ? `<span class="light-slot mini"></span><span>${esc(look.sentence)}</span>` : '';
+  if (look) drawLight(state.querySelector('.light-slot'), sw && !sw.end ? 'starting' : look.state);
+  const launchers = m.launchers || [];
+  if (!picked || !launchers.some((x) => x.id === picked)) picked = m.running && m.running !== 'other' ? m.running : (launchers[0] || {}).id;
+  radios(list, launchers.map((x) => {
+    const isRun = x.id === m.running;                  // (the radio is your pick; the word on the right, what runs)
+    const coming = sw && !sw.end && sw.action === 'start' && sw.model === x.id && !isRun;
+    return { key: x.id, name: x.name, tag: isRun ? runWord(m.state) : coming ? 'Starting' : '', cls: isRun ? m.state || 'ready' : coming ? 'starting' : '' };
+  }), picked, (k) => { picked = k; forceNext = false; drawModels(); });
+  if (!launchers.length && !list.querySelector('.row')) list.append(el('div', 'row', '<span class="value">No launchers in PocketGod\'s settings on your computer.</span>'));
+  const steps = $('model-steps');
+  steps.hidden = !sw;
+  if (sw) drawSteps(steps, swSteps());
+  else steps.innerHTML = '';
+  const doing = m.doing || (sw && !sw.end);
+  const note = $('model-note');            // (only what the steps and the line on top can't say)
+  if (m.last && !m.last.ok && !doing && !forceNext && !sw) { note.textContent = m.last.message; note.dataset.from = 'last'; }
+  else if (note.dataset.from === 'last') { note.textContent = ''; delete note.dataset.from; }
+  const isRunning = picked && picked === m.running;
+  const name = (launchers.find((x) => x.id === picked) || {}).name || '';
+  if (!start.classList.contains('busy')) label(start, forceNext ? 'Switch anyway' : m.running && m.running !== picked ? `Switch to ${name}` : `Start ${name}`);
+  start.hidden = !picked || !!doing || (isRunning && ['ready', 'starting', 'sleeping'].includes(m.state));
+  start.disabled = !!doing;
+  stop.hidden = !m.running || !!doing;
+  stop.disabled = !!doing;
+}
+function sheetNote(text) { const n = $('model-note'); n.textContent = text; delete n.dataset.from; }
+$('model-start').onclick = async () => {
+  const b = $('model-start');
+  if (b.classList.contains('busy')) return;
+  busy(b, true);
+  label(b, 'Sending to your computer');
+  const why = await askSwitch('start', picked, forceNext);
+  busy(b, false);
+  forceNext = false;
+  if (why === 'busy') { forceNext = true; sheetNote('The model is answering something right now. Switch anyway? That stops it.'); buzz('warning'); }
+  else sheetNote('');
+  drawModels();
+};
+$('model-stop').onclick = async () => {
+  const b = $('model-stop');
+  if (b.classList.contains('busy')) return;
+  busy(b, true);
+  const why = await askSwitch('stop', null, forceNext);
+  busy(b, false);
+  if (why === 'busy') {
+    forceNext = true;
+    label(b, 'Stop anyway');
+    sheetNote('The model is answering something right now. Stop anyway?');
+    buzz('warning');
+    return;
+  }
+  forceNext = false;
+  label(b, 'Stop the model');
+  sheetNote('');
+  drawModels();
+};
+
+// ---- settings: your computer (how it is, its address, the phone key), the models, and, further down, endpoints
+
+function goSettings(toKey) {
+  closeSheet(true);
+  if (screens.includes('settings')) { while (topScreen() !== 'settings') pop(); } else push('settings');
+  drawSettings();
+  if (toKey) setTimeout(() => $('key').focus(), 420);
+}
+function drawSettings() {
+  $('address').textContent = location.host;
+  $('change-address').hidden = !native;
+  $('address-edit').hidden = true;
+  $('key').value = key;
+  drawSettingsStates();
+  drawPalettes();
+  drawPhoneFiles();
+  lookGrants();
+}
+
+// ---- colors: the palettes (palettes.js), each a little scene of its own; the one picked is applied at once (the
+// interface in one step, the scene easing to it) and kept on the phone. Light or dark follows the phone.
+const darkNow = window.matchMedia('(prefers-color-scheme: dark)');
+function drawPalettes() {
+  const box = $('palettes');
+  const day = !darkNow.matches;
+  if (box.dataset.day !== String(day) || !box.children.length) {
+    box.innerHTML = '';
+    for (const p of window.PG_PALETTES.list) {
+      const c = window.PG_PALETTES.swatch(p.id, day);
+      const b = el('button', 'swatch', `<span class="sw-art" aria-hidden="true" style="--a:${c.top};--b:${c.mid};--c:${c.hor};--f1:${c.tile1};--f2:${c.tile2};--m:${c.metal};--h:${c.heart}"><span class="sw-ring"></span></span><span class="sw-name">${esc(p.name)}</span>`);
+      b.type = 'button';
+      b.dataset.id = p.id;
+      b.setAttribute('role', 'radio');
+      b.onclick = () => pickPalette(p.id);
+      box.append(b);
+    }
+    box.dataset.day = String(day);
+  }
+  const now = window.PG_PALETTES.current();
+  for (const b of box.children) {
+    const on = b.dataset.id === now;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-checked', String(on));
+  }
+  const p = window.PG_PALETTES.get(now);
+  $('palettes-now').textContent = p ? p.name : '';
+}
+function pickPalette(id) {
+  if (id === window.PG_PALETTES.current()) return;
+  buzz('select');
+  const change = () => { window.PG_PALETTES.apply(id); drawPalettes(); };
+  if (document.startViewTransition && !reduced.matches) document.startViewTransition(change); else change();
+  scene.palette(id);
+}
+darkNow.addEventListener('change', () => { if (!$('settings').hidden) drawPalettes(); });
+function computerLook() {
+  if (reach === 'none') return { state: 'off', name: 'Can\'t reach it', line: 'Is Tailscale on, here and there?', retry: true };
+  return {
+    ok: { state: 'ready', name: 'Connected', line: [helper.version ? `PocketGod ${helper.version}` : 'PocketGod', helper.launchers ? `${helper.launchers} model${helper.launchers === 1 ? '' : 's'}` : '', helper.skills ? 'your skills' : ''].filter(Boolean).join(' · ') },
+    key: { state: 'off', name: 'The phone key is wrong', line: 'Type the one PocketGod\'s window shows.' },
+    nokey: { state: '', name: 'Needs the phone key', line: 'PocketGod\'s window on your computer shows it.' },
+    off: { state: 'off', name: 'PocketGod isn\'t running', line: 'Open it on your computer.', retry: true },
+    none: { state: '', name: 'No PocketGod there', line: 'It is optional: it starts and stops models, shows your skills and pictures, and passes on what your computer shares.' },
+  }[helper.state] || { state: 'checking', name: 'Checking', line: '' };
+}
+function drawSettingsStates() {
+  const c = computerLook();
+  drawLight($('computer-row').querySelector('.light-slot'), c.state);
+  $('computer-state').textContent = c.name;
+  $('computer-line').textContent = c.line;
+  $('computer-line').hidden = !c.line;
+  $('computer-retry').hidden = !c.retry;
+  busy($('computer-retry'), retrying);
+  const note = $('key-note');
+  if (!note.dataset.hold) note.textContent = '';
+  const n = launchersNow().length;
+  $('models-group').hidden = !n;
+  $('models-count').textContent = n ? `${n} on your computer` : '';
+  const listed = endpoints().filter((e) => !e.models).length;
+  $('endpoints-count').textContent = String(listed);
+  const f = fenceLook();
+  $('fence-row').hidden = !f;
+  if (f) {
+    $('fence-row').classList.toggle('bad', !!f.bad);
+    $('fence-row').classList.toggle('ok', !!f.ok);
+    $('fence-state').textContent = f.name;
+    $('fence-line').textContent = f.line;
+  }
+  if (sheet === 'fence-sheet') drawFence();
+}
+$('fence-row').onclick = () => openFence();
+$('computer-retry').onclick = () => retry();
+$('go-models').onclick = () => openModels();
+$('go-endpoints').onclick = () => { push('endpoints'); drawEndpoints(); };
+$('key').addEventListener('input', () => { const k = $('key'); const at = k.selectionStart === k.value.length; k.value = keyTyped(k.value); if (at) k.setSelectionRange(k.value.length, k.value.length); });
+$('save-key').onclick = async () => {
+  const b = $('save-key');
+  if (b.classList.contains('busy')) return;
+  key = shapeKey($('key').value);
+  $('key').value = key;
+  store.set('key', key);
+  skills = null;
+  busy(b, true);
+  label(b, 'Checking');
+  await lookHelper();
+  busy(b, false);
+  label(b, 'Save key');
+  const note = $('key-note');
+  note.dataset.hold = '1';
+  note.className = 'foot' + (helper.state === 'ok' ? ' ok' : ' bad');
+  note.innerHTML = helper.state === 'ok' ? icon('check') + 'Saved: PocketGod on your computer took it.' : esc(computerLook().line || 'It didn\'t take.');
+  enter(note, 0);
+  buzz(helper.state === 'ok' ? 'success' : 'error');
+  setTimeout(() => { delete note.dataset.hold; }, 4000);
+  drawSettingsStates();
+};
+$('change-address').onclick = () => { $('address-edit').hidden = false; enter($('address-edit'), 0); $('new-address').value = location.host; $('new-address').focus(); };
+$('save-address').onclick = () => {
+  const a = addressOf($('new-address').value);
+  if (!a) { $('key-note').className = 'foot bad'; $('key-note').textContent = 'That isn\'t an address: it looks like computer.tailnet.ts.net.'; return; }
+  native.postMessage(a);
+};
+function addressOf(typed) {
+  let a = String(typed || '').trim().replace(/\/+$/, '');
+  if (!a) return null;
+  if (!/^https?:\/\//i.test(a)) a = 'https://' + a;
+  try { const u = new URL(a); return u.hostname.includes('.') || u.hostname === 'localhost' ? u.origin : null; } catch { return null; }
+}
+/* A key as typed: lower case, letters and digits, in fours with dashes between (xxxx-xxxx-xxxx-xxxx). */
+function keyTyped(v) {
+  const c = cleanKey(v).slice(0, 16);
+  return c.match(/.{1,4}/g) ? c.match(/.{1,4}/g).join('-') : '';
+}
+
+// ---- endpoints: what your computer shares through PocketGod, and any added on this phone
+
+function drawEndpoints() {
+  const list = $('endpoint-list');
+  list.innerHTML = '';
+  for (const ep of endpoints().filter((x) => !x.models)) {        // (the models: chosen in the model sheet)
+    const b = el('button', 'row');
+    b.type = 'button';
+    const state = { ready: kindWord(ep.kind), nomodel: 'No model running', off: 'Not answering', key: 'Key turned away', odd: 'Not a model or agent', helper: 'Needs the phone key', unknown: kindWord(ep.kind) }[ep.state] || kindWord(ep.kind);
+    const light = { ready: 'ready', off: 'off', key: 'off', odd: 'off' }[ep.state] || '';
+    b.innerHTML = `<span class="light-slot mini"></span><span class="ep-name">${esc(ep.name)}</span><span class="value">${esc(state)}</span><svg aria-hidden="true" class="chev"><use href="#i-next"/></svg>`;
+    drawLight(b.querySelector('.light-slot'), light);
+    b.setAttribute('aria-label', `${ep.name}, ${state}${ep.via === 'helper' ? ', from PocketGod on your computer' : ''}`);
+    b.onclick = () => editEndpoint(ep.id);
+    list.append(b);
+  }
+  const add = el('button', 'row link', 'Add an endpoint');
+  add.type = 'button';
+  add.onclick = () => editEndpoint(null);
+  list.append(add);
+}
+$('add-endpoint').onclick = () => editEndpoint(null);
+
+// ---- one endpoint: add, change, check, delete
+
+let editing = null;         // the endpoint being edited: its id, or null for a new one
+function editEndpoint(id) {
+  editing = id;
+  const ep = id ? endpoint(id) : null;
+  const fromHelper = ep && ep.via === 'helper';
+  const name = ep ? ep.name : 'New endpoint';
+  $('endpoint-title').textContent = $('endpoint-large').textContent = name;
+  $('ep-name').value = ep ? ep.name : '';
+  const own = ep && ep.id === 'h:harness';                  // (PocketGod's own agent: the loop runs there)
+  $('ep-address').value = ep ? (own ? 'PocketGod itself' : fromHelper ? 'Through PocketGod' : ep.address || '') : '';
+  $('ep-key').value = ep && !fromHelper ? ep.key : '';
+  for (const f of ['ep-name', 'ep-address', 'ep-key']) $(f).disabled = !!fromHelper;
+  $('ep-key').closest('.field').hidden = !!fromHelper;
+  $('ep-help').textContent = own ? 'PocketGod\'s own agent, on your computer: it reads your files, writes only to its work folder, and asks you before it runs a command. Change it in PocketGod\'s settings there.'
+    : fromHelper ? 'PocketGod on your computer passes this one on, with its key kept there: change it in PocketGod\'s settings there.'
+    : 'A path on your computer\'s address, as Tailscale Serve shares it (like /agent), or a whole https address. The key goes with each request.';
+  $('ep-save').hidden = !!fromHelper;
+  $('ep-delete-group').hidden = !ep || fromHelper;
+  $('ep-found').textContent = ep ? foundText(ep.state, ep.kind) : '';
+  $('ep-found').className = 'foot';
+  $('ep-start-group').hidden = true;
+  $('ep-model-group').hidden = true;
+  delete $('ep-delete').dataset.sure;
+  $('ep-delete').textContent = 'Delete endpoint';
+  if (topScreen() !== 'endpoint') push('endpoint');
+  if (ep) checkEndpoint();
+}
+function foundText(state, kind, models) {
+  if (state === 'ready') return kind === 'runs' ? 'Agent (chats and runs): answering.' : `A model's server: answering${models ? `, with ${models.length} model${models.length === 1 ? '' : 's'}` : ''}.`;
+  if (state === 'nomodel') return `It is where your models answer, and no model is running now${helper.launchers ? ': start one' : ''}.`;
+  return { key: 'It turned the key away.', off: 'Nothing answered there.', odd: 'It answered, but not as a model\'s server or agent would.',
+    helper: 'PocketGod on your computer needs the phone key first.', unknown: '' }[state] || '';
+}
+function draftEndpoint() {
+  const ep = editing ? endpoint(editing) : null;
+  if (ep && ep.via === 'helper') return ep;
+  return { id: editing || 'p:' + newId(), name: $('ep-name').value.trim() || $('ep-address').value.trim(), base: baseOf($('ep-address').value),
+    via: 'phone', key: $('ep-key').value.trim(), kind: null, address: $('ep-address').value.trim() };
+}
+async function checkEndpoint() {
+  const ep = draftEndpoint();
+  const out = $('ep-found');
+  const b = $('ep-check');
+  if (ep.base === null) { out.className = 'foot bad'; out.textContent = 'That isn\'t an address: a path like /agent, or https://...'; return null; }
+  out.className = 'foot';
+  out.textContent = 'Checking.';
+  busy(b, true);
+  const found = await probe(Object.assign({}, ep, { kind: null }));
+  busy(b, false);
+  const good = ['ready', 'nomodel'].includes(found.state);
+  out.className = 'foot' + (good ? ' ok' : ' bad');
+  out.innerHTML = (found.state === 'ready' ? icon('check') : '') + esc(foundText(found.state, found.kind, found.models));
+  enter(out, 0);
+  $('ep-start-group').hidden = !(found.state === 'nomodel' && helper.state === 'ok' && helper.launchers);
+  const group = $('ep-model-group');
+  group.hidden = !(found.models && found.models.length > 1);
+  if (!group.hidden) {
+    const chosen = store.get('models', {})[ep.id] || found.models[0];
+    $('ep-model').innerHTML = found.models.map((m) => `<option${m === chosen ? ' selected' : ''}>${esc(m)}</option>`).join('');
+    $('ep-model').onchange = () => { const all = store.get('models', {}); all[ep.id] = $('ep-model').value; store.set('models', all); };
+  }
+  if (found.state === 'ready') seen[ep.id] = { state: 'ready', kind: found.kind };
+  return found;
+}
+$('ep-check').onclick = () => checkEndpoint();
+$('ep-start').onclick = () => openModels();
+$('ep-save').onclick = async () => {
+  const ep = draftEndpoint();
+  if (!ep.name || ep.base === null || !$('ep-address').value.trim()) {
+    $('ep-found').className = 'foot bad';
+    $('ep-found').textContent = 'It needs a name and an address.';
+    buzz('error');
+    return;
+  }
+  const found = await checkEndpoint();
+  const kept = { id: ep.id, name: ep.name, address: ep.address, key: ep.key, kind: found && found.state === 'ready' ? found.kind : null };
+  mine = mine.filter((e) => e.id !== ep.id).concat([kept]);
+  store.set('endpoints', mine);
+  if (found) seen[ep.id] = { state: found.state, kind: found.kind };
+  buzz('success');
+  pop();
+};
+$('ep-delete').onclick = () => {
+  const b = $('ep-delete');
+  if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Tap again to delete it'; buzz('warning'); return; }
+  mine = mine.filter((e) => e.id !== editing);
+  store.set('endpoints', mine);
+  store.set('chats', hereIndex().filter((c) => c.ep !== editing));
+  buzz('rigid');
+  pop();
+};
+
+// ---- connecting, the first time: 1. your computer's address (the app opens again as if from there), 2. the phone
+// key from PocketGod's window there, each checked as it is given, then the chats
+
+let onboarding = !SETUP && !key && !store.get('connected', false) && !mine.length;
+function cstep(id, state, words, ico) {
+  const s = $(id);
+  s.className = 'cstep ' + state;
+  const st = s.querySelector('.cstep-state');
+  st.innerHTML = (ico === 'spin' ? '<span class="spin"></span>' : ico ? icon(ico) : '') + (words ? `<span>${esc(words)}</span>` : '');
+  if (words) enter(st, 0);
+}
+function setupActs(acts) {
+  const box = $('address-acts');
+  box.innerHTML = '';
+  box.hidden = !acts.length;
+  for (const [word, go] of acts) {
+    const b = el('button', 'pill quiet', `<span class="spinner" aria-hidden="true"></span><span class="label">${esc(word)}</span>`);
+    b.type = 'button';
+    b.onclick = () => go(b);
+    box.append(b);
+  }
+}
+function connectNote(text, bad) { const n = $('setup-note'); n.className = 'foot' + (bad ? ' bad' : ''); n.textContent = text || ''; if (text) enter(n, 0); }
+/* The first time the app opens (as if from nowhere yet): the address; the key comes after the app opens there. */
+function setup() {
+  for (const s of document.querySelectorAll('.screen')) s.hidden = s.id !== 'setup';
+  cstep('step-address', 'active', '');
+  cstep('step-key', 'later', '');
+  $('key-group').hidden = true;
+  $('key-foot').textContent = 'Once your computer is found: PocketGod\'s window there shows it.';
+  enter($('setup').querySelector('.hero'), 0);
+  enter($('step-address'), 1);
+  enter($('step-key'), 2);
+  enter($('setup-go'), 3);
+  $('setup-go').onclick = () => {
+    const a = addressOf($('setup-address').value);
+    if (!a) { connectNote('That isn\'t an address: it looks like computer.tailnet.ts.net.', true); buzz('error'); return; }
+    connectNote('');
+    busy($('setup-go'), true);
+    label($('setup-go'), 'Opening PocketGod there');
+    if (native) native.postMessage(a);
+  };
+}
+/* Opened as if from the computer, with no key yet: is PocketGod there? Then its key. */
+async function onboard() {
+  for (const s of document.querySelectorAll('.screen')) s.hidden = s.id !== 'setup';
+  $('setup-address').value = location.host;
+  $('setup-address').disabled = true;
+  $('address-foot').hidden = true;
+  cstep('step-address', 'done', 'Looking for PocketGod', 'spin');
+  cstep('step-key', 'later', '');
+  $('key-group').hidden = true;
+  $('setup-go').hidden = true;
+  enter($('setup').querySelector('.hero'), 0);
+  enter($('step-address'), 1);
+  enter($('step-key'), 2);
+  await lookHelper();
+  found();
+}
+function found() {
+  const change = native ? [['Change address', () => { $('setup-address').disabled = false; $('setup-address').focus(); $('setup-go').hidden = false; label($('setup-go'), 'Open PocketGod there'); $('setup-go').onclick = () => { const a = addressOf($('setup-address').value); if (a) { busy($('setup-go'), true); native.postMessage(a); } }; }]] : [];
+  const again = [['Try again', async (b) => { busy(b, true); cstep('step-address', 'done', 'Looking for PocketGod', 'spin'); await lookHelper(); busy(b, false); found(); }]];
+  setupActs([]);
+  if (reach === 'none') {
+    cstep('step-address', 'bad', 'Can\'t reach it', 'x');
+    connectNote('Is Tailscale on, here and on your computer?', true);
+    setupActs(again.concat(change));
+    buzz('error');
+  } else if (helper.state === 'off') {
+    cstep('step-address', 'bad', 'PocketGod isn\'t running there', 'x');
+    connectNote('Your computer answers, but PocketGod isn\'t open on it: open it there.', true);
+    setupActs(again);
+    buzz('error');
+  } else if (helper.state === 'none' || helper.state === 'unknown') {
+    cstep('step-address', 'bad', 'No PocketGod there', 'x');
+    connectNote('Your computer answers, but not as PocketGod: share it with Tailscale Serve at /pocket-god (its window on your computer says how). Or go on without it, and add what your computer shares by its address.', true);
+    setupActs(again.concat([['Go on without it', () => done()]], change));
+  } else {
+    cstep('step-address', 'done', 'Found PocketGod', 'check');
+    connectNote('');
+    buzz('select');
+    cstep('step-key', 'active', '');
+    $('key-group').hidden = false;
+    $('key-foot').textContent = 'PocketGod\'s window on your computer shows it.';
+    enter($('key-group'), 0);
+    $('setup-go').hidden = false;
+    label($('setup-go'), 'Connect');
+    enter($('setup-go'), 1);
+    $('setup-go').onclick = connect;
+    if (helper.state === 'ok') done();
+  }
+}
+$('setup-key').addEventListener('input', () => {
+  const k = $('setup-key');
+  k.value = keyTyped(k.value);
+  if (cleanKey(k.value).length === 16 && onboarding) connect();
+});
+$('paste-key').onclick = async () => {
+  try { const t = await navigator.clipboard.readText(); $('setup-key').value = keyTyped(t); if (cleanKey(t).length >= 16) connect(); } catch { $('setup-key').focus(); }
+};
+async function connect() {
+  const go = $('setup-go');
+  if (go.classList.contains('busy')) return;
+  const typed = shapeKey($('setup-key').value);
+  if (cleanKey(typed).length < 16) { cstep('step-key', 'active bad', 'It is 16 letters and digits', 'x'); buzz('error'); return; }
+  key = typed;
+  store.set('key', key);
+  busy(go, true);
+  label(go, 'Checking the key');
+  cstep('step-key', 'active', 'Checking', 'spin');
+  await lookHelper();
+  busy(go, false);
+  label(go, 'Connect');
+  if (helper.state === 'ok') { cstep('step-key', 'done', 'Connected', 'check'); buzz('success'); scene.wake(); setTimeout(done, reduced.matches ? 0 : 700); return; }
+  cstep('step-key', 'active bad', helper.state === 'key' ? 'That key isn\'t it' : 'It didn\'t take', 'x');
+  connectNote(helper.state === 'key' ? 'Type the one PocketGod\'s window on your computer shows.' : computerLook().line, true);
+  $('key-group').classList.remove('shake');
+  void $('key-group').offsetWidth;
+  $('key-group').classList.add('shake');
+  buzz('error');
+}
+/* Connected (or going on without PocketGod): the chats come up from under the connecting screen. */
+function done() {
+  onboarding = false;
+  store.set('connected', true);
+  const s = $('setup');
+  $('chats').hidden = false;
+  enter($('chats'), 0);
+  s.classList.add('leaving');
+  setTimeout(() => { s.hidden = true; s.classList.remove('leaving'); }, reduced.matches ? 0 : 420);
+  begin();
+}
+
+// ---- the screen: fitted to what the keyboard leaves; copy buttons
+
+function sizeComposer() { document.documentElement.style.setProperty('--composer-h', $('composer').offsetHeight + 'px'); }
+function fit() {
+  const v = window.visualViewport;
+  document.documentElement.style.setProperty('--app-h', (v ? v.height : window.innerHeight) + 'px');
+  if (v) window.scrollTo(0, 0);
+  sizeComposer();
+}
+if (window.visualViewport) {
+  visualViewport.addEventListener('resize', () => { fit(); toBottom(); });
+  visualViewport.addEventListener('scroll', fit);
+}
+window.addEventListener('resize', fit);
+messagesEl.addEventListener('click', async (ev) => {
+  const b = ev.target.closest('.copy');
+  if (!b) return;
+  const ok = await copyText(b.parentElement.querySelector('pre').textContent);
+  b.textContent = ok ? 'Copied' : 'Select and copy';
+  if (ok) buzz('light');
+  setTimeout(() => { b.textContent = 'Copy'; }, 1500);
+});
+async function lookAll() {
+  await lookHelper();
+  await lookMine();
+  if (topScreen() === 'chats') await drawChats();
+  if (topScreen() === 'endpoints') drawEndpoints();
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || SETUP || onboarding) return;
+  lookAll();
+  if (live && cur && live.chat === cur.chat && !stream) checkRun();
+});
+
+/* Once a second: every time shown (m:ss since something) kept up to date; a start being followed, followed. */
+setInterval(() => {
+  for (const n of document.querySelectorAll('[data-since]')) {
+    const s = (Date.now() - Number(n.dataset.since)) / 1000;
+    n.textContent = s >= Number(n.dataset.after || 0) ? clock(Number(n.dataset.since)) : '';
+  }
+  if (sw && !sw.end) swFollow();
+}, 1000);
+
+
+// ---- the fence: what PocketGod on the computer proved, shown in Settings and its own sheet
+
+function fenceLook() {
+  const f = fenceOn();
+  if (!f) return null;
+  const at = f.at ? new Date(f.at * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+  const folder = String(f.write || '').split(/[\\/]/).filter(Boolean).pop() || 'its work folder';
+  return {
+    proven: { ok: true, name: 'Fenced', line: `Agents write only to ${folder}` + (at ? ` · proven ${at}` : '') },
+    'stand-in': { ok: true, name: 'Fenced (a stand-in)', line: 'For tests only: nothing is really fenced' },
+    checking: { name: 'The fence', line: 'Being set up and proven…' },
+    failed: { bad: true, name: 'The fence didn\'t hold', line: 'Agents are off. Tap for what it found.' },
+    unsupported: { bad: true, name: 'No fence', line: 'It needs Windows: agents there aren\'t fenced.' },
+    off: { name: 'No fence', line: 'Its settings have none.' },
+  }[f.state] || { name: 'The fence', line: f.why || '' };
+}
+function openFence() {
+  if (!fenceOn()) return;
+  drawFence();
+  openSheet('fence-sheet');
+}
+function drawFence() {
+  const f = fenceOn();
+  if (!f) return;
+  const look = fenceLook();
+  const lead = $('fence-lead');
+  lead.className = 'foot lead' + (look.bad ? ' bad' : look.ok ? ' ok' : '');
+  lead.textContent = f.state === 'proven'
+    ? `Every agent's work on your computer runs inside Windows' own app sandbox. Windows refuses each write outside ${f.write}, and PocketGod proves that at each start, from inside.`
+    : f.state === 'failed' ? `The fence didn't hold, so PocketGod keeps every agent off: ${f.why}`
+      : look.line;
+  const admin = $('fence-admin');
+  admin.hidden = !f.admin;
+  admin.innerHTML = '';
+  if (f.admin) {
+    const row = el('div', 'row wrap', `<span class="st-text"><span class="st-name">Once, on your computer</span><span class="st-line">An agent in the fence can't reach your model there yet. In an Administrator window, run:</span><code class="cmd">${esc(f.admin)}</code></span>`);
+    const b = el('button', 'pill quiet', 'Copy');
+    b.type = 'button';
+    b.onclick = async () => { if (await copyText(f.admin)) { label(b, 'Copied'); buzz('success'); setTimeout(() => label(b, 'Copy'), 1600); } };
+    row.append(b);
+    admin.append(row);
+  }
+  const list = (box, items) => {
+    box.innerHTML = '';
+    items.forEach((t, i) => {
+      const li = el('li', t.ok ? 'ok' : 'bad', `${icon(t.ok ? 'check' : 'x')}<span><b>${esc(t.what)}</b>${t.detail ? `<small>${esc(t.detail)}</small>` : ''}</span>`);
+      box.append(li);
+      enter(li, Math.min(i, 10));
+    });
+  };
+  $('fence-tests-title').hidden = !(f.tests || []).length;            // (nothing tried yet, or a stand-in: no list)
+  list($('fence-tests'), (f.tests || []).map((t) => ({ ok: t.ok, what: t.ok ? (t.what.startsWith('Write') ? t.what + ': it works' : t.what + ': refused') : t.what + ': ' + t.result, detail: t.path })));
+  const cmds = (f.commands || []).map((c) => ({ ok: c.ok, what: c.name + (c.ok ? ' runs' : ' doesn\'t run'), detail: c.ok ? '' : c.said }));
+  $('fence-cmds-title').hidden = !cmds.length;
+  list($('fence-cmds'), cmds);
+}
+
+// ---- this phone's files: the folders you let agents read, and Downloads, the one place they may write here. The app
+// does the reading and writing; while it is open it answers the agents' requests from the computer.
+
+const filesWaiting = new Map();
+let filesCount = 0;
+window.pgFiles = (id, answer) => { const f = filesWaiting.get(id); if (f) { filesWaiting.delete(id); f(answer || {}); } };
+function phoneFiles(op, args, timeout = 20000) {
+  if (!native) return Promise.resolve({ ok: false, text: 'Only PocketGod\'s app can reach this phone\'s files (not Safari).' });
+  return new Promise((resolve) => {
+    const id = 'f' + (++filesCount);
+    const timer = setTimeout(() => { filesWaiting.delete(id); resolve({ ok: false, text: 'The phone took too long.' }); }, timeout);
+    filesWaiting.set(id, (a) => { clearTimeout(timer); resolve(a); });
+    try { native.postMessage({ files: Object.assign({ id, op }, args || {}) }); } catch { resolve({ ok: false, text: 'The app didn\'t take it.' }); }
+  });
+}
+let grants = null;          // {read: [{name}], write: {name} or null, auto: bool}
+async function lookGrants() {
+  const a = await phoneFiles('grants', {}, 8000);
+  grants = a.ok ? a : null;
+  if (topScreen() === 'settings') drawPhoneFiles();
+}
+function drawPhoneFiles() {
+  const box = $('phone-files');
+  const foot = $('phone-files-foot');
+  box.innerHTML = '';
+  if (!native) {
+    box.append(el('div', 'row', '<span class="dim">Open PocketGod\'s app to share this phone\'s files.</span>'));
+    foot.textContent = '';
+    return;
+  }
+  const g = grants || { read: [], write: null };
+  for (const r of g.read || []) {
+    const row = el('div', 'row', `${icon('folder')}<span>${esc(r.name)}</span><span class="value">Read</span>`);
+    const x = el('button', 'pill quiet', 'Remove');
+    x.type = 'button';
+    x.onclick = async () => { await phoneFiles('forget', { name: r.name }); buzz('light'); lookGrants(); };
+    row.append(x);
+    box.append(row);
+  }
+  const add = el('button', 'row link', `${icon('plus')}<span>Let agents read a folder</span>`);
+  add.type = 'button';
+  add.onclick = async () => { const a = await phoneFiles('grant', { kind: 'read' }, 600000); if (a.ok) buzz('success'); else if (a.text) noteSettings(a.text); lookGrants(); };
+  box.append(add);
+  if (g.auto) box.append(el('div', 'row', `${icon('folder')}<span>${esc((g.write || {}).name || 'Download/PocketGod')}</span><span class="value">Write</span>`));
+  else if (g.write) {
+    const row = el('div', 'row', `${icon('folder')}<span>${esc(g.write.name)}</span><span class="value">Write</span>`);
+    box.append(row);
+  } else {
+    const w = el('button', 'row link', `${icon('plus')}<span>Choose your Downloads folder</span>`);
+    w.type = 'button';
+    w.onclick = async () => { const a = await phoneFiles('grant', { kind: 'write' }, 600000); if (a.ok) buzz('success'); else if (a.text) noteSettings(a.text); lookGrants(); };
+    box.append(w);
+  }
+  foot.textContent = 'Agents on your computer can list and read these folders, and write only in Downloads. They ask while PocketGod is open on this phone.';
+}
+function noteSettings(text) {
+  const n = $('phone-files-foot');
+  n.className = 'foot bad';
+  n.textContent = text;
+  enter(n, 0);
+  setTimeout(() => { n.className = 'foot'; drawPhoneFiles(); }, 5000);
+}
+/* One of an agent's requests for this phone's files: (ok, text) as the agent reads it. */
+async function phoneTool(tool, args) {
+  if (!native) return { ok: false, text: 'PocketGod is open in a browser on the phone, which can\'t reach its files.' };
+  const path = String((args || {}).path || '').replace(/^\/+/, '');
+  if (tool === 'phone_list_files') {
+    const a = await phoneFiles('list', { path });
+    if (!a.ok) return { ok: false, text: a.text || 'It couldn\'t be listed.' };
+    const rows = (a.entries || []).map((e) => e.dir ? e.name + '/' : `${e.name}  (${e.size} bytes)`);
+    return { ok: true, text: rows.join('\n') || (path ? '(empty)' : 'No folders shared yet: the user picks them in PocketGod\'s Settings on the phone.') };
+  }
+  if (tool === 'phone_read_file') {
+    const a = await phoneFiles('read', { path, max: 200000 });
+    if (!a.ok) return { ok: false, text: a.text || 'It couldn\'t be read.' };
+    return { ok: true, text: a.kind === 'text' ? a.text : `Not text: a ${a.type || 'file'} of ${a.size} bytes.` };
+  }
+  if (tool === 'phone_write_file') {
+    const a = await phoneFiles('write', { path, text: String((args || {}).content || '') });
+    return { ok: !!a.ok, text: a.text || (a.ok ? 'Written.' : 'It couldn\'t be written.') };
+  }
+  return { ok: false, text: `No phone tool ${tool}.` };
+}
+let phoneWorking = false;
+/* While the app is open and PocketGod on the computer takes the key: ask its door for the agents' next request for
+   this phone's files (it waits up to 25 s for one), do it, answer. */
+async function phoneWork() {
+  if (phoneWorking || SETUP || !native) return;
+  phoneWorking = true;
+  try {
+    while (helper.state === 'ok' && document.visibilityState === 'visible') {
+      const r = await call(null, 'GET', '/phone/next', undefined, 35000);
+      if (!r.ok || !r.data) { await new Promise((ok) => setTimeout(ok, 4000)); continue; }
+      if (r.data.none || !r.data.id) continue;
+      const a = await phoneTool(r.data.tool, r.data.args);
+      await call(null, 'POST', '/phone/answer', { id: r.data.id, ok: a.ok, text: a.text });
+    }
+  } finally {
+    phoneWorking = false;
+  }
+}
+
+// ---- start
+
+function begin() {
+  skeleton();
+  (async () => {
+    await lookHelper();
+    await lookMine();
+    const open = store.get('open', null);
+    if (open && endpoint(open.ep)) openChat(open.ep, open.chat, open.title, true);
+    drawChats();
+  })();
+  setInterval(lookHelper, 15000);
+  setInterval(lookMine, 30000);
+  setInterval(phoneWork, 5000);
+}
+fit();
+if (SETUP) setup();
+else if (onboarding) onboard();
+else { $('setup').hidden = true; begin(); }

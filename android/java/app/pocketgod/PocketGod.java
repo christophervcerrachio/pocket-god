@@ -1,0 +1,468 @@
+package app.pocketgod;
+
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.res.Configuration;
+import android.graphics.Color;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.Choreographer;
+import android.view.HapticFeedbackConstants;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.nio.charset.Charset;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+
+/*
+ * PocketGod on an Android phone, as ios/app.c is on an iPhone. The app is the page (dist/index.html, carried as
+ * assets/index.html), shown full screen in a web view, reaching the screen's edges; it keeps clear of the bars itself
+ * (--safe-t and the like, given here: see "The screen's edges").
+ *
+ * The page is opened from what came with the app, as if from the computer's address on one's tailnet (kept in the
+ * app's settings, as the page gave it): https://<computer>/index.html is answered here, from the app, and everything
+ * else the page asks for goes to the computer, where Tailscale Serve hands it to what the computer shares. Until the
+ * page has given an address it is opened as if from a name that never resolves (.invalid), where it asks for one.
+ *
+ * The page talks to the app through window.PocketGodAndroid.post(message): the computer's address (a string), or
+ * {haptic: kind}, or {files: {...}} (this phone's files: Files.java). How the phone turns is read here (the gyroscope,
+ * with gravity) and given to the page at each frame the screen draws, as pgMotion(...), as the iPhone app gives it.
+ */
+public class PocketGod extends Activity {
+  /* Where the page is opened from before the computer's address is known: a name that never resolves. */
+  static final String NOWHERE = "https://pocketgod.invalid/index.html";
+  static final int CHOOSE = 7;
+
+  WebView web;
+  SharedPreferences settings;
+  Files files;
+  Motion motion;
+  byte[] page;
+  /* The host the page is opened as (asked for by the web view's own threads too). */
+  volatile String host;
+  /* The bars' and the keyboard's room at the screen's edges, in the page's pixels (CSS px: the phone's dp). */
+  volatile float[] safe = {0, 0, 0, 0};
+  ValueCallback<Uri[]> choosing;
+
+  @Override
+  protected void onCreate(Bundle saved) {
+    super.onCreate(saved);
+    settings = getSharedPreferences("pocketgod", MODE_PRIVATE);
+    page = read("index.html");
+    Window window = getWindow();
+    window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS | WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
+    window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+    window.setStatusBarColor(Color.TRANSPARENT);
+    window.setNavigationBarColor(Color.TRANSPARENT);
+    edges(window);
+
+    web = new WebView(this);
+    WebSettings s = web.getSettings();
+    s.setJavaScriptEnabled(true);
+    s.setDomStorageEnabled(true);
+    s.setTextZoom(100);                 // (the page sizes its own text, as on the iPhone)
+    s.setSupportZoom(false);
+    s.setBuiltInZoomControls(false);
+    s.setAllowFileAccess(false);
+    s.setMediaPlaybackRequiresUserGesture(true);
+    web.setBackgroundColor(Color.TRANSPARENT);
+    web.setOverScrollMode(View.OVER_SCROLL_NEVER);
+    web.setVerticalScrollBarEnabled(false);
+    web.setHorizontalScrollBarEnabled(false);
+    web.addJavascriptInterface(new Bridge(), "PocketGodAndroid");
+    web.setWebViewClient(new Client());
+    web.setWebChromeClient(new Chrome());
+
+    FrameLayout root = new FrameLayout(this);
+    root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    root.setOnApplyWindowInsetsListener(new Insets());
+    setContentView(root);
+
+    files = new Files(this);
+    motion = new Motion();
+    open();
+  }
+
+  /* The page, as it came with the app. */
+  byte[] read(String name) {
+    try {
+      InputStream in = getAssets().open(name);
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      byte[] b = new byte[65536];
+      for (int n; (n = in.read(b)) > 0; ) out.write(b, 0, n);
+      in.close();
+      return out.toByteArray();
+    } catch (Exception e) {
+      return "<!doctype html><title>PocketGod</title><p>The app came without its page.".getBytes(Charset.forName("UTF-8"));
+    }
+  }
+
+  /* A https address with a host (no path), or nothing. */
+  static String https(String text) {
+    if (text == null) return null;
+    Uri u = Uri.parse(text.trim());
+    if (!"https".equals(u.getScheme()) || u.getHost() == null || u.getHost().isEmpty()) return null;
+    String path = u.getPath();
+    if (path != null && !path.isEmpty() && !"/".equals(path)) return null;
+    return "https://" + u.getEncodedAuthority();
+  }
+
+  /* Open the page, as if from the computer's address: https://<computer>/index.html, or NOWHERE until it is known. */
+  void open() {
+    String address = https(settings.getString("address", null));
+    String url = address != null ? address + "/index.html" : NOWHERE;
+    host = Uri.parse(url).getHost();
+    web.loadUrl(url);
+  }
+
+  /* Whether a URL is the page itself: https://<host>/index.html. */
+  boolean isPage(Uri u) {
+    String h = host;
+    return u != null && "https".equals(u.getScheme()) && h != null && h.equals(u.getHost()) && "/index.html".equals(u.getPath());
+  }
+
+  @Override
+  protected void onResume() {
+    super.onResume();
+    if (web != null) {
+      web.onResume();
+      web.resumeTimers();
+    }
+    motion.start();
+  }
+
+  /* Away: nothing read, and the page waits (as it does on an iPhone) until the app is back. */
+  @Override
+  protected void onPause() {
+    motion.stop();
+    if (web != null) {
+      web.onPause();
+      web.pauseTimers();
+    }
+    super.onPause();
+  }
+
+  @Override
+  protected void onDestroy() {
+    files.close();
+    if (web != null) web.destroy();
+    web = null;
+    super.onDestroy();
+  }
+
+  /* Back, with nothing of the page's own to close: the app goes to the background, as on an iPhone, and stays open. */
+  @Override
+  public void onBackPressed() {
+    moveTaskToBack(true);
+  }
+
+  @Override
+  protected void onActivityResult(int request, int result, Intent data) {
+    if (request == CHOOSE) {
+      ValueCallback<Uri[]> c = choosing;
+      choosing = null;
+      if (c == null) return;
+      Uri[] picked = null;
+      if (result == RESULT_OK && data != null) {
+        ClipData clip = data.getClipData();
+        if (clip != null && clip.getItemCount() > 0) {
+          picked = new Uri[clip.getItemCount()];
+          for (int i = 0; i < picked.length; i++) picked[i] = clip.getItemAt(i).getUri();
+        } else if (data.getData() != null) {
+          picked = new Uri[] {data.getData()};
+        }
+      }
+      c.onReceiveValue(picked);
+      return;
+    }
+    if (request == Files.PICK) {
+      files.picked(result, data);
+      return;
+    }
+    super.onActivityResult(request, result, data);
+  }
+
+  /* Some JavaScript, in the page (from any thread). */
+  void run(final String js) {
+    runOnUiThread(new Runnable() {
+      public void run() {
+        if (web != null) web.evaluateJavascript(js, null);
+      }
+    });
+  }
+
+  /* -- The screen's edges ------------------------------------------------------------------------------------------ */
+
+  /* The page is laid out under the bars, which stay (the scene shows through them). */
+  @SuppressWarnings("deprecation")
+  void edges(Window window) {
+    int flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+    boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+    if (!night) flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | 0x10 /* SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR (Android 8) */;
+    window.getDecorView().setSystemUiVisibility(flags);
+    try {
+      /* The bars see-through without a scrim of their own (Android 10's Window.setNavigationBarContrastEnforced). */
+      Window.class.getMethod("setNavigationBarContrastEnforced", boolean.class).invoke(window, false);
+      Window.class.getMethod("setStatusBarContrastEnforced", boolean.class).invoke(window, false);
+    } catch (Exception e) {
+      /* (an older phone: the bars as it draws them) */
+    }
+  }
+
+  /*
+   * Where the bars are, and the keyboard: the page is told how much room to leave at each edge (--safe-t, --safe-b,
+   * --safe-l, --safe-r on its root, which it reads where the iPhone gives env(safe-area-inset-*)). While the keyboard
+   * is up, the page ends at its top instead (and leaves no room below: the keyboard covers the bar).
+   */
+  class Insets implements View.OnApplyWindowInsetsListener {
+    @SuppressWarnings("deprecation")
+    public WindowInsets onApplyWindowInsets(View v, WindowInsets i) {
+      float d = getResources().getDisplayMetrics().density;
+      int bottom = i.getSystemWindowInsetBottom(), stable = i.getStableInsetBottom();
+      boolean typing = bottom > stable + 50 * d;
+      v.setPadding(0, 0, 0, typing ? bottom : 0);
+      float[] now = {i.getSystemWindowInsetTop() / d, typing ? 0 : bottom / d, i.getSystemWindowInsetLeft() / d, i.getSystemWindowInsetRight() / d};
+      boolean changed = false;
+      for (int k = 0; k < 4; k++) if (Math.abs(now[k] - safe[k]) > 0.5f) changed = true;
+      safe = now;
+      if (changed) run("(function(s){" + safeJs(now) + "})(document.documentElement.style)");
+      return i.consumeSystemWindowInsets();
+    }
+  }
+
+  static String px(float v) {
+    return String.format(Locale.US, "%.1fpx", v);
+  }
+
+  static String safeJs(float[] s) {
+    return "s.setProperty('--safe-t','" + px(s[0]) + "');s.setProperty('--safe-b','" + px(s[1]) + "');"
+        + "s.setProperty('--safe-l','" + px(s[2]) + "');s.setProperty('--safe-r','" + px(s[3]) + "');";
+  }
+
+  /* The page with the room at the edges set on its root before it is first drawn. */
+  byte[] pageNow() {
+    float[] s = safe;
+    String style = "--safe-t:" + px(s[0]) + ";--safe-b:" + px(s[1]) + ";--safe-l:" + px(s[2]) + ";--safe-r:" + px(s[3]);
+    String html = new String(page, Charset.forName("UTF-8"));
+    int at = html.indexOf("<html");
+    if (at >= 0) html = html.substring(0, at + 5) + " style=\"" + style + "\"" + html.substring(at + 5);
+    return html.getBytes(Charset.forName("UTF-8"));
+  }
+
+  /* -- The page's requests ----------------------------------------------------------------------------------------- */
+
+  class Client extends WebViewClient {
+    /* The page itself, from the app; everything else from the computer. */
+    @Override
+    public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+      if (!request.isForMainFrame() || !isPage(request.getUrl())) return null;
+      Map<String, String> headers = new HashMap<String, String>();
+      headers.put("Cache-Control", "no-store");
+      return new WebResourceResponse("text/html", "utf-8", 200, "OK", headers, new ByteArrayInputStream(pageNow()));
+    }
+
+    /* A link the page opens (one in an answer, say) goes to the app the phone has for it: its browser. */
+    @Override
+    @SuppressWarnings("deprecation")
+    public boolean shouldOverrideUrlLoading(WebView view, String url) {
+      Uri u = Uri.parse(url);
+      String scheme = u.getScheme();
+      if (isPage(u) || "about".equals(scheme) || "blob".equals(scheme) || "data".equals(scheme)) return false;
+      try {
+        startActivity(new Intent(Intent.ACTION_VIEW, u));
+      } catch (ActivityNotFoundException e) {
+        /* (nothing on the phone opens it) */
+      }
+      return true;
+    }
+
+    /* The page was stopped (as the phone may, to free memory): a new web view, the page opened again in it. */
+    public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+      ViewGroup parent = (ViewGroup) view.getParent();
+      if (parent != null) parent.removeView(view);
+      view.destroy();
+      if (web == view) {
+        web = null;
+        recreate();
+      }
+      return true;
+    }
+  }
+
+  /* A file for the page (its paperclip): the phone's own picker. */
+  class Chrome extends WebChromeClient {
+    @Override
+    public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+      if (choosing != null) choosing.onReceiveValue(null);
+      choosing = callback;
+      Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
+      pick.addCategory(Intent.CATEGORY_OPENABLE);
+      pick.setType("*/*");
+      String[] types = params.getAcceptTypes();
+      if (types != null && types.length > 0 && types[0] != null && !types[0].isEmpty()) {
+        pick.setType(types.length == 1 && types[0].contains("/") ? types[0] : "*/*");
+      }
+      if (params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) pick.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+      try {
+        startActivityForResult(pick, CHOOSE);
+      } catch (ActivityNotFoundException e) {
+        choosing = null;
+        return false;
+      }
+      return true;
+    }
+  }
+
+  /* -- What the page asks of the app ------------------------------------------------------------------------------- */
+
+  class Bridge {
+    /* The computer's address, {haptic: kind}, or {files: {...}}; only from the page itself, never from another. */
+    @JavascriptInterface
+    public void post(final String message) {
+      runOnUiThread(new Runnable() {
+        public void run() {
+          if (web == null || message == null || !isPage(Uri.parse(String.valueOf(web.getUrl())))) return;
+          String m = message.trim();
+          if (m.startsWith("{")) {
+            try {
+              JSONObject o = new JSONObject(m);
+              if (o.has("haptic")) haptic(o.optString("haptic"));
+              JSONObject f = o.optJSONObject("files");
+              if (f != null) files.ask(f);
+            } catch (Exception e) {
+              /* (not something the app does) */
+            }
+            return;
+          }
+          String address = https(m);
+          if (address == null) return;
+          settings.edit().putString("address", address).apply();
+          open();
+        }
+      });
+    }
+  }
+
+  /* The answer to one of the page's requests for this phone's files: pgFiles(id, answer). */
+  void answer(String id, JSONObject body) {
+    run("(function(a){window.pgFiles&&pgFiles(a[0],a[1])})(" + new JSONArray().put(id).put(body).toString() + ")");
+  }
+
+  /*
+   * A tap the phone gives back, by its name, as the iPhone's: light, medium, heavy, soft, rigid (a knock), select (a
+   * click), success, warning, error. Android's nearest; as the phone's own touch feedback is set.
+   */
+  void haptic(String kind) {
+    int k;
+    boolean newer = Build.VERSION.SDK_INT >= 30;
+    switch (kind) {
+      case "light": case "select": k = HapticFeedbackConstants.CLOCK_TICK; break;
+      case "soft": k = HapticFeedbackConstants.KEYBOARD_TAP; break;
+      case "medium": k = HapticFeedbackConstants.VIRTUAL_KEY; break;
+      case "rigid": k = HapticFeedbackConstants.CONTEXT_CLICK; break;
+      case "heavy": case "warning": k = HapticFeedbackConstants.LONG_PRESS; break;
+      case "success": k = newer ? 16 /* CONFIRM */ : HapticFeedbackConstants.VIRTUAL_KEY; break;
+      case "error": k = newer ? 17 /* REJECT */ : HapticFeedbackConstants.LONG_PRESS; break;
+      default: return;
+    }
+    web.performHapticFeedback(k);
+  }
+
+  /* -- The phone's motion ------------------------------------------------------------------------------------------ */
+
+  /*
+   * How the phone turns, read here from the moment the app shows (no tap first), given to the page at each frame the
+   * screen draws, if there is a new reading, as the iPhone app gives it:
+   *
+   *   pgMotion(x, y, z, w, gx, gy, gz, rx, ry, rz, start)
+   *
+   * x..w the attitude (not read here: 0, 0, 0, 1), gx..gz gravity in the phone's axes in g (as the iPhone has it: lying
+   * face up, 0, 0, -1; Android's gravity sensor has the other sign, in m/s2), rx..rz the turning about the phone's own
+   * axes (x across the screen, y up it, z out of it), radians a second (the gyroscope, the same axes and signs on both),
+   * and how many times reading has started.
+   */
+  class Motion implements SensorEventListener, Choreographer.FrameCallback {
+    final SensorManager sensors = (SensorManager) getSystemService(SENSOR_SERVICE);
+    final Sensor gyro = sensors == null ? null : sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
+    final Sensor gravity = sensors == null ? null : sensors.getDefaultSensor(Sensor.TYPE_GRAVITY);
+    final float[] rate = new float[3];
+    final float[] down = {0, 0, -1};
+    long at, given;
+    boolean on;
+    int starts;
+
+    void start() {
+      if (on || gyro == null) return;
+      sensors.registerListener(this, gyro, 16666);
+      if (gravity != null) sensors.registerListener(this, gravity, 16666);
+      starts++;
+      on = true;
+      Choreographer.getInstance().postFrameCallback(this);
+    }
+
+    void stop() {
+      if (!on) return;
+      on = false;
+      sensors.unregisterListener(this);
+      Choreographer.getInstance().removeFrameCallback(this);
+    }
+
+    public void onSensorChanged(SensorEvent e) {
+      if (e.sensor.getType() == Sensor.TYPE_GYROSCOPE) {
+        System.arraycopy(e.values, 0, rate, 0, 3);
+        at = e.timestamp;
+      } else {
+        for (int k = 0; k < 3; k++) down[k] = -e.values[k] / 9.81f;
+      }
+    }
+
+    public void onAccuracyChanged(Sensor sensor, int accuracy) {
+    }
+
+    public void doFrame(long nanos) {
+      if (!on) return;
+      Choreographer.getInstance().postFrameCallback(this);
+      if (at == given || web == null) return;
+      given = at;
+      StringBuilder js = new StringBuilder("window.pgMotion&&pgMotion(0,0,0,1,");
+      for (int k = 0; k < 3; k++) js.append(number(down[k])).append(',');
+      for (int k = 0; k < 3; k++) js.append(number(rate[k])).append(',');
+      js.append(starts).append(')');
+      web.evaluateJavascript(js.toString(), null);
+    }
+  }
+
+  static String number(float v) {
+    if (Float.isNaN(v) || Float.isInfinite(v)) v = 0;
+    return String.format(Locale.US, "%.6f", v);
+  }
+}

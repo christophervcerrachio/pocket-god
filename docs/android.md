@@ -1,0 +1,72 @@
+# The Android app
+
+PocketGod on an Android phone (Android 10 or newer), as the iPhone app is on an iPhone: the same page, full screen, in
+a web view. Every build has one beside the iPhone's: `dist/PocketGod-<version>.apk`, to sideload. Its code is
+`android/` (Java, no libraries but Android's own); it is built by `scripts/build-apk.mjs`
+(`npm run apk`).
+
+## What it does
+
+| | The iPhone app (`ios/app.c`) | The Android app (`android/java/app/pocketgod/`) |
+| --- | --- | --- |
+| The page | Opened from inside the app as if from `https://<computer>/index.html` | The same: `https://<computer>/index.html` is answered from the app (`shouldInterceptRequest`), everything else goes to the computer |
+| Before an address is known | `https://pocketgod.invalid/index.html`, where the page asks for one | The same |
+| The page's messages | `window.webkit.messageHandlers.pocketgod.postMessage(m)` | `window.PocketGodAndroid.post(text)`: an address as it is, anything else as JSON; taken only from the page itself |
+| The phone's motion | CoreMotion, at each frame: `pgMotion(...)` | The gyroscope and gravity sensors, at each frame (`Choreographer`): the same `pgMotion(...)`, gravity's sign turned to the iPhone's, no attitude (0, 0, 0, 1) |
+| Taps back | UIKit's feedback generators | `performHapticFeedback`: Android's nearest to each (a tick for light and select, confirm and reject on Android 11 and newer) |
+| The screen's edges | `env(safe-area-inset-*)` | The page is laid out under the bars, and told the room they take (`--safe-t`, `--safe-b`, `--safe-l`, `--safe-r` on its root, set before it is first drawn and whenever they change); while the keyboard is up, the page ends at its top |
+| Light and dark | The phone's | The phone's: the app's theme is light, or dark at night (`values-night`), and the page's `prefers-color-scheme` follows it |
+| Files for a message (the paperclip) | iOS's own menu | Android's picker (`ACTION_GET_CONTENT`), one file or several |
+| This phone's files | `phone-files.md` | `phone-files.md`: folders picked in Android's folder picker; writing only in `Download/PocketGod` |
+| Links in answers | Safari | The phone's browser |
+| Back | (none) | The app goes to the background, still open |
+| Away | Nothing read; the page waits | The same: sensors off, the page's timers paused |
+| Its page stopped by the phone | Opened again | A new web view, the page opened again |
+
+The page itself is the one the iPhone app carries (`assets/index.html` in the .apk), so everything in `app.md` holds.
+
+## Installing it (sideloading)
+
+1. Copy `PocketGod-<version>.apk` from the build's `dist` folder to the phone (a cable, a cloud drive, or the phone's
+   own browser from a page on your tailnet).
+2. Open it on the phone. Android asks once to let the app that opened it (Files, the browser) install apps: allow it.
+3. Install. The app is PocketGod, with the ring for its icon (it follows the phone's themed icons on Android 13 and
+   newer).
+4. Open it: type your computer's address (`your-computer.your-tailnet.ts.net`), then the phone key (`README.md`,
+   "Connect your phone"). Tailscale must be on, on the phone.
+
+A new version installs over the last one (its settings and chats kept) because every build is signed with the same
+key. One signed with another key won't install over it: Android says it conflicts; the old one must be uninstalled
+first (its settings go with it).
+
+## How it is built
+
+`npm run apk` (after `npm run build`), with the Android SDK's own tools, nothing else:
+
+1. `aapt2` (or `aapt`): the manifest, the theme and the icons (`android/AndroidManifest.xml`, `android/res/`), and the
+   page as `assets/index.html`, into an .apk; `resources.arsc` stored uncompressed, as Android 11 and newer need.
+2. `javac` (a JDK): `android/java/` against an `android.jar` (Android 6 or newer: the app asks nothing newer of it at
+   build time; what newer phones add, it reaches by its number or by name), as Java 8 classes. `android/stubs/`
+   holds classes only to build against (`RenderProcessGoneDetail`), never put in the app.
+3. `d8` (or `dx`): the classes into `classes.dex`, added to the .apk.
+4. `zipalign`, then `apksigner`: signed (v1 and v3) with the project's key, and verified.
+
+The version: `versionName` from `package.json`, `versionCode` from it as `a*10000 + b*100 + c` (0.0.6 is 6), so each
+build is higher than the last. Android 10 is the oldest (`minSdkVersion` 29: writing to Downloads needs no permission
+from there); it is made for Android 14 (`targetSdkVersion` 34).
+
+**The key**: `../deps/android/pocket-god.keystore`, beside the repository's folder, its password in `key.json` next
+to it (outside the repository, so never committed; `POCKETGOD_ANDROID_KEY` names another place). Made by the first
+build that finds none (RSA 3072, 100 years). Keep it: builds signed with another key won't install over the app. The
+.apk in `dist/` here is signed with the project's own key, so an .apk you build yourself installs only after that
+one is uninstalled.
+
+**Where the tools are found**: where `ANDROID_JAR`, `AAPT2`, `AAPT`, `D8`, `DX`, `ZIPALIGN`, `APKSIGNER`, `JAVAC`
+or `KEYTOOL` say; else in the Android SDK (`ANDROID_HOME`, `ANDROID_SDK_ROOT`, or where Android Studio puts it:
+`%LOCALAPPDATA%\Android\Sdk` on Windows), its newest build-tools and platform; else on the PATH (`JAVA_HOME` for the
+JDK's).
+
+**Without them** (a computer with no Android SDK): `npm run apk` keeps the .apk made elsewhere when it was made
+from these same files (`dist/PocketGod-<version>.apk.inputs` holds their fingerprint: `android/`, the two scripts,
+the version) and carries this very `dist/index.html`; otherwise it stops and says what differs. So a change to the
+page needs the .apk made again where the tools are.

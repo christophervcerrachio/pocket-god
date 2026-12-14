@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  PocketGod on an Android phone: one screen, the page (dist/index.html, carried in the app as assets/index.html) in a
+  web view. See java/app/pocketgod/PocketGod.java, and docs/android.md for how it is built (scripts/build-apk.mjs).
+  The version (versionName, and versionCode from it) is put in as it is built, from package.json.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.pocketgod">
+  <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="34" />
+  <!-- The computer, over the tailnet. -->
+  <uses-permission android:name="android.permission.INTERNET" />
+  <application
+    android:label="PocketGod"
+    android:icon="@mipmap/icon"
+    android:theme="@style/Page"
+    android:allowBackup="false"
+    android:hardwareAccelerated="true"
+    android:supportsRtl="true">
+    <activity
+      android:name=".PocketGod"
+      android:exported="true"
+      android:launchMode="singleTask"
+      android:screenOrientation="portrait"
+      android:windowSoftInputMode="adjustResize"
+      android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|fontScale">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity>
+  </application>
+</manifest>

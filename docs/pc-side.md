@@ -1,0 +1,146 @@
+# PocketGod on the computer
+
+Optional, and what makes the most of the app: a small server, `launch/serve.py` (Python's standard library
+only), that a build's `play.cmd` runs in a window that stays open while the phone needs it. Closing the window stops
+it. Its parts: `serve.py` (the door and the window), `settings.py` (its settings), `keys.py` (the keys), `models.py`
+(the launchers), `harness.py` (its own agent: `harness.md`), `discover.py` (what it finds on the computer, and
+Tailscale), `fence.py`, `fenced.py` and `tools.py` (the fence: `fence.md`), `phone.py` (the phone's files:
+`phone-files.md`). Setting it up on a new computer, step by step: `setup-for-agents.md`.
+
+## What it does
+
+1. **The page, on this computer only**: `http://127.0.0.1:8770/index.html` (the next free port up to 8780 when that
+   one is taken), opened in the browser, with the same door behind it at `/pocket-god/...`.
+2. **The phone's way in**: `http://127.0.0.1:8095`, which Tailscale Serve hands to your devices as
+   `https://<computer>.<tailnet>.ts.net/pocket-god`. Serve takes `/pocket-god` off before
+   passing a request on; PocketGod answers with or without it.
+3. **Behind the door**, every request with the phone key (`X-PocketGod-Key`); a missing or wrong one gets
+   `401 {"error": {"type": "key"}}`:
+
+| Route | What it does |
+| --- | --- |
+| `GET /ping` (no key needed) | `{"pocket_god": "<version>", "key": true or false}`: whether the key sent is right |
+| `GET /status` | Its version; each endpoint (`id`, `name`, `kind`, `state`: ready, off, key, odd, nomodel; `models: true` for the models' own server, below); its own agent (`id` `harness`, kind `runs`) when it is on; how many launchers; whether skills and pictures are set |
+| `/e/<id>/<path>` (any method) | Passed on to the endpoint `<id>` with its key added, only when the path starts with one it allows (else 404); the answer comes back as it comes (a stream stays a stream). Not answering: `502 endpoint_off`, or `503 no_model` when it is the models' own server; turning its key away: `502 endpoint_key` |
+| `/e/harness/<path>` | Its own agent, answered here (`harness.md`) |
+| `GET /models` | The launchers (`id`, `name`), which runs, its state, `busy`, a `note`, what is being done, the last start or stop, how long a model takes to load |
+| `POST /models/start {"model", "force"}` | Start one, or switch to it: `202` and it starts; `200 {"already": true}`; `409 busy` while the model answers (unless `force`); `409 switching`; `404 no_model` |
+| `POST /models/stop {"force"}` | Stop the one running, the same answers |
+| `GET /skills` | `{"skills": [{"name", "description"}]}` from each `<name>/SKILL.md` in the skills folder |
+| `GET /media?path=<path>` | A picture an answer named: only a picture (png, jpg, gif, webp), only from inside the pictures folders, else 404 |
+| `/e/<agent>/<path>` | An agent PocketGod started in the fence, through its relay (`fence.md`) |
+| `GET /phone/next`, `POST /phone/answer {"id", "ok", "text"}` | The phone takes the agents' requests for its files, one at a time (held 25 s when there is none), and answers (`phone-files.md`) |
+| `POST /phone-tools/call {"tool", "args"}` | (the agents' tools key, `X-PocketGod-Tools-Key`, not the phone's) an agent in the fence asks for the phone's files: the phone's answer comes back |
+
+`/status` also has `fence` (whether it holds, what its proof found: `fence.md`), each endpoint's `fenced`, and
+`phone_files`. With a fence that is required, an agent outside it (`runs`) is turned away: `403 not_fenced`.
+
+It listens on `127.0.0.1` only: the phone reaches it through Serve, nothing else does.
+
+The models' own server is the endpoint whose URL's port is `models.port`, when there are launchers: the server the
+launchers' models answer on (often a small server in front of the model's, which each launcher starts first). The phone never shows it as itself: it
+shows the model that runs there (`endpoints.md`). With nothing on that port, its state is `nomodel` and the window
+says "no model is running", not "isn't answering".
+
+## Its folder
+
+`POCKET_GOD_STATE` when set; else `runtime/state/pocket-god` in the nearest folder above it that has a
+`runtime/state` folder (a workspace that keeps its tools' state there); else `~/.pocket-god`. In it:
+
+- `pocket-god.json`, its settings (below). Made with nothing in it when missing; read again whenever it changes.
+- `keys.json`: the phone key as a salted hash (`phone`: `salt`, `hash`, `made`), so it is written nowhere and nothing
+  on the computer can use the door with it; and the keys it made for endpoints (`made`: `{"<id>": "<48 hex>"}`).
+- `harness/`: its own agent's chats, one file each, and `lock-check-outside.txt`, the file its lock for commands must
+  fail to write at each start (`harness.md`).
+- `fence.json`: the fence's grants, made once (`fence.md`).
+
+## The window
+
+- The first start makes the phone key and shows it once (four groups of four letters and digits, nothing easy to
+  misread); you type it in the app's Settings. It shows where its settings are, what they hold, and a line for each
+  endpoint as it answers or stops answering, with what to do (the key to give it, from its `key_note`).
+- Typed in the window: `new key` (a new phone key; the old one stops working), `keys` (the keys made for endpoints,
+  with their notes, again), `find` (look for model servers on this computer, below), `reload` (read the settings
+  again).
+- At each start it says this computer's name on the tailnet (`https://<name>`, what the phone's app asks for) and
+  whether Tailscale Serve hands `/pocket-god` to it; when it doesn't, the one command that makes it so (as
+  administrator). With no `tailscale` command found (on the PATH, `C:\Program Files\Tailscale`, `C:\Tailscale`),
+  it says to install Tailscale.
+- With a fence, what its proof found ("The fence holds ..." or "The fence is NOT ready ..."), and the administrator's
+  command for this computer's own addresses, while it is needed (`fence.md`).
+
+## What it finds by itself (`discover.py`)
+
+At the first start (when it makes its settings), and whenever `find` is typed in the window, it looks on this
+computer's usual ports for model servers (8080, 8000, 1234, 11434, 1337, 5000, 5001, 8081, 8082, 8888, 3000; whatever
+answers `GET /v1/models` with a list) and adds each one not already in the settings as an endpoint (`"kind": "chat"`,
+named by the first model it serves and its port); and on 8642 to 8644 for agents' servers (whatever answers
+`/api/sessions`, or asks for a key there), which it only names: the phone uses an agent inside the fence, which
+PocketGod starts itself. Its own ports, and those the settings already name, are left out. The window says what it
+found and what it added; the settings stay yours to change.
+
+## The settings: `pocket-god.json`
+
+```json
+{
+  "endpoints": [
+    {"name": "My agent", "url": "http://127.0.0.1:8642", "key": "make",
+     "key_note": "Give your agent this key: {key}", "allow": ["/api/sessions", "/v1/runs"]},
+    {"name": "My model", "url": "http://127.0.0.1:8080", "kind": "chat"}
+  ],
+  "models": {
+    "find": "C:/models/start/model_*.bat", "title_prefix": "", "port": 8080,
+    "launchers": [{"name": "Another model", "start": "C:/models/other.bat"}],
+    "status": "http://127.0.0.1:8080/status",
+    "state": {"field": "model", "up": "ready", "starting": "starting"},
+    "busy": ["answering", "waiting"], "notes": {"lease": "A job has the GPU: messages wait for it."},
+    "server_port": {"field": "port", "from": "C:/models/engines"}, "loads_in": "1 to 3 minutes"
+  },
+  "skills": "C:/agents/skills",
+  "pictures": ["C:/agents/pictures"],
+  "harness": {
+    "name": "PocketGod", "model": "my-model", "read": ["C:/agents"], "write": "C:/agents/pocket-god-work",
+    "tools": ["files", "write", "skills", "web", "commands"], "ask": ["commands", "web"], "steps": 40,
+    "rules": ["C:/agents/rules.md"]
+  }
+}
+```
+
+Made fresh, it holds the model servers found on this computer (above), no launchers, and
+`"harness": {"read": ["~"], "write": "~/pocket-god-work"}`: its own agent, thinking with the first model's server
+among the endpoints.
+
+Every part may be left out; a part it can't use is named in the window and skipped.
+
+| Field | What it is |
+| --- | --- |
+| `endpoints[].name`, `id` | Shown on the phone; the id (made from the name when left out) is its path, `/e/<id>` |
+| `endpoints[].url` | Where it answers on this computer |
+| `endpoints[].kind` | `runs` or `chat`, when asking should not decide (`endpoints.md`) |
+| `endpoints[].key` | The key added to what is passed on (`Authorization: Bearer`): the key itself; `"make"`, one PocketGod makes, keeps and shows with `key_note` (`{key}` in it is the key); or `key_file`, a file holding it |
+| `endpoints[].allow` | The paths passed on: each, and everything below it (`/v1/runs` lets `/v1/runs/<id>/events` through); all when left out |
+| `models.find`, `title_prefix` | The launchers: files matching the pattern, named by their window's `title` line less the prefix |
+| `models.launchers[]` | More: `name`, `start` (a file or a command), `stop` (a command; else its window is closed) |
+| `models.port` | Where the model answers once started; what runs is found from what holds this port |
+| `models.status`, `state`, `busy`, `notes` | A JSON page the model's server keeps: `state.field` and what its values mean (ready, starting, sleeping, stopping, failed); busy while the `busy` fields count anything; a `notes` field that is set shows its words. Without a status: ready while the port answers |
+| `models.server_port` | A second port, read from the status (`field`), held by a server the model's launcher started apart: ended too when it stays open after a stop, if it runs from the `from` folder |
+| `models.loads_in`, `settle`, `start_wait` | Words for how long a start takes; seconds to wait after a stop (3); seconds a start may take to answer (60) |
+| `skills` | A folder of skills, `<name>/SKILL.md` each |
+| `pictures` | The folders whose pictures the phone may be shown |
+| `harness` | Its own agent (`harness.md`): `model` (an endpoint's id; when left out, the first model's server), `read`, `write`, `tools`, `ask`, `steps`, `rules` |
+| `fence` | The fence (`fence.md`): `write`, `read`, `strict`, `required`, `agents` |
+
+## Starting and stopping models
+
+As a double-click on a launcher and closing its window do (`models.py`): a start runs the launcher in a window of
+its own and waits for `models.port` to answer; a stop uses the launcher's `stop` command, or ends its window and
+everything it started, then waits for the port to close. Either waits while the model is busy, unless told to go
+anyway. One at a time. Which one runs is found from the process holding `models.port` and its parent windows (6
+at most), matched to a launcher's file or command. On Windows with `netstat`, PowerShell's `Get-CimInstance` and
+`taskkill`; elsewhere from `/proc`.
+
+## For a test
+
+`POCKET_GOD_STATE` (its folder), `POCKET_GOD_PHONE_PORT` (the door's port), `POCKET_GOD_NO_BROWSER=1`,
+`POCKET_GOD_TEST_COMMANDS=1` (away from Windows: its own agent's commands run unlocked, for its checks),
+`POCKET_GOD_FENCE=stand-in` (away from Windows: the fence's stand-in, `fence.md`).

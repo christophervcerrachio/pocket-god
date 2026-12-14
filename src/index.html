@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="color-scheme" content="light dark">
+<title>PocketGod</title>
+<link rel="stylesheet" href="style.css">
+<script src="palettes.js"></script>
+</head>
+<body>
+<svg class="defs" aria-hidden="true">
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.4M12 18.8v2.4M21.2 12h-2.4M5.2 12H2.8M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7M18.5 18.5l-1.7-1.7M7.2 7.2 5.5 5.5"/><circle cx="12" cy="12" r="6.4"/></symbol>
+  <symbol id="i-compose" viewBox="0 0 24 24"><path d="M11 4H6.5A2.5 2.5 0 0 0 4 6.5v11A2.5 2.5 0 0 0 6.5 20h11a2.5 2.5 0 0 0 2.5-2.5V13"/><path d="M17.6 3.6a1.9 1.9 0 0 1 2.8 2.8L12 14.8 8.6 15.4l.6-3.4z"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 4.5 7.5 12l7.5 7.5"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="m9.5 5.5 6.5 6.5-6.5 6.5"/></symbol>
+  <symbol id="i-clip" viewBox="0 0 24 24"><path d="M16.5 7.5 9.4 14.6a1.9 1.9 0 0 0 2.7 2.7l7.1-7.1a3.8 3.8 0 0 0-5.4-5.4L6.6 11.9a5.7 5.7 0 0 0 8.1 8.1l5.8-5.8"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.2 5 6v5.4c0 4.4 2.9 8 7 9.4 4.1-1.4 7-5 7-9.4V6z"/><path d="m9.2 12.2 2 2 3.8-4"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7.2A1.7 1.7 0 0 1 5.2 5.5h4.1l2 2.1h7.5a1.7 1.7 0 0 1 1.7 1.7v8.5a1.7 1.7 0 0 1-1.7 1.7H5.2a1.7 1.7 0 0 1-1.7-1.7z"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2.2l1.6-2.2h5.4L16.3 7h2.2A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/><circle cx="12" cy="12.8" r="3.4"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 18.5V6M6.5 11.5 12 6l5.5 5.5"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5.5V18M6.5 12.5 12 18l5.5-5.5"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7.5" y="7.5" width="9" height="9" rx="1.6" class="solid"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5.5 12.5 4.2 4.2 8.8-9.4"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M7 7l10 10M17 7 7 17"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5.5v13M5.5 12h13"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2.2"/><path d="M15.5 8.5V6.2a1.7 1.7 0 0 0-1.7-1.7H6.2a1.7 1.7 0 0 0-1.7 1.7v7.6a1.7 1.7 0 0 0 1.7 1.7h2.3"/></symbol>
+  <symbol id="i-retry" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.05-4.95"/><path d="M19.5 4.5v4h-4"/></symbol>
+</svg>
+
+<canvas id="scene" aria-hidden="true"></canvas>
+<div id="stack">
+  <!-- Connecting: the computer's address (the first time the app opens), then its phone key -->
+  <section id="setup" class="screen grouped connect" hidden aria-label="Connect">
+    <div class="scroll">
+      <div class="hero">
+        <h1 class="large">PocketGod</h1>
+        <p class="lede">Your computer's models and agents, on your phone.</p>
+      </div>
+      <ol class="connect-steps" aria-label="Connect">
+        <li id="step-address" class="cstep">
+          <div class="cstep-head"><span class="num">1</span><span class="cstep-name">Your computer</span><span class="cstep-state" id="address-state" role="status"></span></div>
+          <div class="group" id="address-group"><label class="field full"><input id="setup-address" type="url" inputmode="url" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="computer.tailnet.ts.net" aria-label="Your computer's address"></label></div>
+          <p class="foot" id="address-foot">Its name in the Tailscale app, with Tailscale Serve sharing PocketGod there.</p>
+          <div class="cstep-acts" id="address-acts" hidden></div>
+        </li>
+        <li id="step-key" class="cstep">
+          <div class="cstep-head"><span class="num">2</span><span class="cstep-name">Phone key</span><span class="cstep-state" id="key-state" role="status"></span></div>
+          <div class="group" id="key-group"><label class="field full"><input id="setup-key" type="text" inputmode="text" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="xxxx-xxxx-xxxx-xxxx" aria-label="Phone key" maxlength="19"><button id="paste-key" class="pill quiet" type="button">Paste</button></label></div>
+          <p class="foot" id="key-foot">PocketGod's window on your computer shows it.</p>
+        </li>
+      </ol>
+      <button id="setup-go" class="wide" type="button"><span class="spinner" aria-hidden="true"></span><span class="label">Connect</span></button>
+      <p id="setup-note" class="foot" role="status"></p>
+    </div>
+  </section>
+
+  <!-- Your chats -->
+  <section id="chats" class="screen" aria-label="Chats">
+    <header class="bar">
+      <button id="open-settings" class="icon" type="button" aria-label="Settings"><svg aria-hidden="true"><use href="#i-gear"/></svg></button>
+      <h1 class="small-title">Chats</h1>
+      <button id="new-chat" class="icon" type="button" aria-label="New chat"><svg aria-hidden="true"><use href="#i-compose"/></svg></button>
+    </header>
+    <div class="scroll" id="chats-scroll">
+      <div class="pulled" id="pulled">
+        <div id="pull" class="pull" aria-hidden="true"><svg class="ring" viewBox="0 0 24 24"><circle class="o" cx="12" cy="12" r="8.6"/><circle class="c" cx="12" cy="12" r="3.4"/></svg></div>
+        <h1 class="large">Chats</h1>
+        <div id="status" class="status-card" hidden aria-live="polite">
+          <span class="light-slot"></span>
+          <span class="st-text"><span class="st-name"></span><span class="st-line"></span></span>
+          <span class="st-act"></span>
+          <span class="st-bar" aria-hidden="true"></span>
+        </div>
+        <div id="chat-list" class="list" role="list"></div>
+        <div id="chats-empty" class="empty" hidden></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- One chat -->
+  <section id="chat" class="screen" hidden aria-label="Chat">
+    <header class="bar">
+      <button class="back" type="button" data-back><svg aria-hidden="true"><use href="#i-back"/></svg><span>Chats</span></button>
+      <button id="chat-head" class="head" type="button" aria-label="This chat: its name, agent and model">
+        <span id="title">New chat</span><span id="subtitle"></span>
+      </button>
+      <button id="chat-new" class="icon" type="button" aria-label="New chat"><svg aria-hidden="true"><use href="#i-compose"/></svg></button>
+    </header>
+    <div class="notice" id="notice" hidden></div>
+    <main id="scroll" class="scroll">
+      <div id="messages" aria-live="polite"></div>
+      <div id="empty" class="empty">
+        <div class="say"><p class="big" id="empty-title">Ask anything.</p><p id="empty-hint"></p></div>
+      </div>
+    </main>
+    <button id="jump" class="jump" type="button" hidden aria-label="Go to the newest"><svg aria-hidden="true"><use href="#i-down"/></svg><span>New</span></button>
+    <div id="skills" class="pop" hidden role="listbox" aria-label="Your skills"></div>
+    <form id="composer" autocomplete="off">
+      <div id="photos" hidden></div>
+      <div class="row">
+        <button id="add-photo" type="button" class="icon quiet" aria-label="Add a photo or a file"><svg aria-hidden="true"><use href="#i-clip"/></svg></button>
+        <input id="photo-input" type="file" multiple hidden>
+        <textarea id="box" rows="1" placeholder="Message" aria-label="Your message"></textarea>
+        <button id="send" type="submit" aria-label="Send" disabled><span class="dot-button"><svg aria-hidden="true" class="up"><use href="#i-up"/></svg><svg aria-hidden="true" class="sq"><use href="#i-stop"/></svg></span></button>
+      </div>
+    </form>
+  </section>
+
+  <!-- Settings -->
+  <section id="settings" class="screen grouped" hidden aria-label="Settings">
+    <header class="bar">
+      <button class="back" type="button" data-back><svg aria-hidden="true"><use href="#i-back"/></svg><span>Chats</span></button>
+      <h1 class="small-title">Settings</h1>
+      <span class="icon"></span>
+    </header>
+    <div class="scroll">
+      <h1 class="large">Settings</h1>
+      <h2 class="section">Your computer</h2>
+      <div class="group">
+        <div class="row status-row" id="computer-row"><span class="light-slot"></span><span class="st-text"><span class="st-name" id="computer-state"></span><span class="st-line" id="computer-line"></span></span><button id="computer-retry" class="pill quiet" type="button" hidden>Try again</button></div>
+        <div class="row"><span>Address</span><span id="address" class="value"></span></div>
+        <button id="change-address" class="row link" type="button" hidden>Change address</button>
+        <button id="fence-row" class="row" type="button" hidden><svg aria-hidden="true" class="row-icon"><use href="#i-shield"/></svg><span class="st-text"><span class="st-name" id="fence-state"></span><span class="st-line" id="fence-line"></span></span><svg aria-hidden="true" class="chev"><use href="#i-next"/></svg></button>
+      </div>
+      <div class="group" id="address-edit" hidden>
+        <label class="field full"><input id="new-address" type="url" inputmode="url" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="computer.tailnet.ts.net" aria-label="Your computer's new address"></label>
+        <button id="save-address" class="row link" type="button">Open PocketGod there</button>
+      </div>
+      <div class="group">
+        <label class="field"><span>Phone key</span><input id="key" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="xxxx-xxxx-xxxx-xxxx" maxlength="19"></label>
+        <button id="save-key" class="row link" type="button"><span class="spinner" aria-hidden="true"></span><span class="label">Save key</span></button>
+      </div>
+      <p id="key-note" class="foot" role="status"></p>
+      <div class="group" id="models-group" hidden>
+        <button id="go-models" class="row" type="button"><span>Models</span><span class="value" id="models-count"></span><svg aria-hidden="true" class="chev"><use href="#i-next"/></svg></button>
+      </div>
+      <h2 class="section">Colors<span class="section-value" id="palettes-now"></span></h2>
+      <div class="group" id="palettes" role="radiogroup" aria-label="Colors"></div>
+      <p class="foot">A palette colors all of PocketGod: the sky and the ring behind, the glass, the buttons, your messages. Light or dark follows your phone.</p>
+      <h2 class="section">This phone's files</h2>
+      <div class="group" id="phone-files"></div>
+      <p class="foot" id="phone-files-foot"></p>
+      <h2 class="section">Advanced</h2>
+      <div class="group">
+        <button id="go-endpoints" class="row" type="button"><span>Endpoints</span><span class="value" id="endpoints-count"></span><svg aria-hidden="true" class="chev"><use href="#i-next"/></svg></button>
+      </div>
+      <p class="foot">PocketGod on your computer passes on what it shares by itself. Add a model's server or one of your agents here only if it isn't one of those.</p>
+      <h2 class="section">About</h2>
+      <div class="group">
+        <div class="row"><span>PocketGod</span><span id="version" class="value">%VERSION%</span></div>
+        <div class="row"><span>On your computer</span><span id="desk-version" class="value">-</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Endpoints: what your computer shares, and any added here -->
+  <section id="endpoints" class="screen grouped" hidden aria-label="Endpoints">
+    <header class="bar">
+      <button class="back" type="button" data-back><svg aria-hidden="true"><use href="#i-back"/></svg><span>Settings</span></button>
+      <h1 class="small-title">Endpoints</h1>
+      <button id="add-endpoint" class="icon" type="button" aria-label="Add an endpoint"><svg aria-hidden="true"><use href="#i-plus"/></svg></button>
+    </header>
+    <div class="scroll">
+      <h1 class="large">Endpoints</h1>
+      <div class="group" id="endpoint-list"></div>
+      <p class="foot" id="endpoints-foot">A model's server (OpenAI-compatible) or one of your agents (with chats and runs) that your computer shares through Tailscale.</p>
+    </div>
+  </section>
+
+  <!-- One endpoint: added on the phone, or shown from the computer -->
+  <section id="endpoint" class="screen grouped" hidden aria-label="Endpoint">
+    <header class="bar">
+      <button class="back" type="button" data-back><svg aria-hidden="true"><use href="#i-back"/></svg><span>Endpoints</span></button>
+      <h1 class="small-title" id="endpoint-title">Endpoint</h1>
+      <button id="ep-save" class="text-button" type="button">Save</button>
+    </header>
+    <div class="scroll">
+      <h1 class="large" id="endpoint-large">Endpoint</h1>
+      <div class="group" id="ep-fields">
+        <label class="field"><span>Name</span><input id="ep-name" type="text" maxlength="40" placeholder="My model"></label>
+        <label class="field"><span>Address</span><input id="ep-address" type="url" inputmode="url" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="/agent"></label>
+        <label class="field"><span>Key</span><input id="ep-key" type="password" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="If it asks for one"></label>
+      </div>
+      <p class="foot" id="ep-help">A path on your computer's address, as Tailscale Serve shares it (like /agent), or a whole https address. The key goes with each request.</p>
+      <div class="group" id="ep-check-group"><button id="ep-check" class="row link" type="button"><span class="spinner" aria-hidden="true"></span><span class="label">Check it</span></button></div>
+      <p id="ep-found" class="foot" role="status"></p>
+      <div class="group" id="ep-start-group" hidden><button id="ep-start" class="row link" type="button">Start a model</button></div>
+      <div class="group" id="ep-model-group" hidden>
+        <label class="row"><span>Model</span><select id="ep-model" aria-label="Model"></select></label>
+      </div>
+      <div class="group" id="ep-delete-group"><button id="ep-delete" class="row danger" type="button">Delete endpoint</button></div>
+    </div>
+  </section>
+</div>
+
+<!-- Sheets -->
+<section id="model-sheet" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="model-sheet-title">
+  <div class="grabber"></div>
+  <header class="sheet-bar"><span></span><h2 id="model-sheet-title">Model</h2><button class="text-button" type="button" data-close>Done</button></header>
+  <div class="sheet-body">
+    <p id="model-state" class="foot lead" role="status"></p>
+    <div class="group" id="model-list" role="radiogroup" aria-label="The models on your computer"></div>
+    <ol id="model-steps" class="steps" hidden aria-label="Starting the model" aria-live="polite"></ol>
+    <p id="model-note" class="foot" role="status"></p>
+  </div>
+  <div class="sheet-foot">
+    <button id="model-start" class="wide" type="button"><span class="spinner" aria-hidden="true"></span><span class="label">Start</span></button>
+    <button id="model-stop" class="wide quiet danger" type="button"><span class="spinner" aria-hidden="true"></span><span class="label">Stop the model</span></button>
+  </div>
+</section>
+
+<section id="fence-sheet" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="fence-sheet-title">
+  <div class="grabber"></div>
+  <header class="sheet-bar"><span></span><h2 id="fence-sheet-title">The fence</h2><button class="text-button" type="button" data-close>Done</button></header>
+  <div class="sheet-body">
+    <p id="fence-lead" class="foot lead" role="status"></p>
+    <div id="fence-admin" class="group" hidden></div>
+    <h3 class="sheet-section" id="fence-tests-title">What it tried, from inside</h3>
+    <ol id="fence-tests" class="checks" aria-label="What the fence tried"></ol>
+    <h3 class="sheet-section" id="fence-cmds-title">What runs inside</h3>
+    <ol id="fence-cmds" class="checks" aria-label="What runs inside the fence"></ol>
+  </div>
+</section>
+
+<section id="chat-sheet" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="chat-sheet-title">
+  <div class="grabber"></div>
+  <header class="sheet-bar"><span></span><h2 id="chat-sheet-title">This chat</h2><button class="text-button" type="button" data-close>Done</button></header>
+  <div class="sheet-body">
+    <div class="group">
+      <div class="row"><span id="cs-endpoint-label">Agent</span><span id="cs-endpoint" class="value"></span></div>
+      <div class="row"><span>Model</span><span id="cs-model-name" class="value"></span></div>
+      <label class="row" id="cs-model-row" hidden><span>Model</span><select id="cs-model" aria-label="Model"></select></label>
+      <button id="cs-models" class="row link" type="button" hidden>Choose the model</button>
+    </div>
+    <div class="group" id="cs-rename-group">
+      <label class="field"><span>Name</span><input id="rename" type="text" maxlength="80"></label>
+      <button id="save-rename" class="row link" type="button"><span class="spinner" aria-hidden="true"></span><span class="label">Rename</span></button>
+    </div>
+    <p id="rename-note" class="foot" role="status" hidden></p>
+    <div class="group" id="cs-delete-group"><button id="delete-chat" class="row danger" type="button">Delete chat</button></div>
+    <p id="delete-note" class="foot" role="status" hidden></p>
+  </div>
+</section>
+
+<section id="pick-sheet" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="pick-sheet-title">
+  <div class="grabber"></div>
+  <header class="sheet-bar"><button class="text-button quiet" type="button" data-close>Cancel</button><h2 id="pick-sheet-title">New chat</h2><span></span></header>
+  <div class="sheet-body">
+    <h3 class="section" id="pick-agents-head">Agent</h3>
+    <div class="group" id="pick-agents" role="radiogroup" aria-labelledby="pick-agents-head"></div>
+    <h3 class="section" id="pick-models-head">Model</h3>
+    <div class="group" id="pick-models" role="radiogroup" aria-labelledby="pick-models-head"></div>
+    <p id="pick-note" class="foot" role="status"></p>
+  </div>
+  <div class="sheet-foot">
+    <button id="pick-go" class="wide" type="button"><span class="spinner" aria-hidden="true"></span><span class="label">Start chat</span></button>
+  </div>
+</section>
+
+<div id="shade" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

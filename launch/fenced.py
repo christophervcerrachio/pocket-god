@@ -1,0 +1,354 @@
+"""What PocketGod runs inside its fence (fence.py): one program, four jobs, chosen by its first argument.
+
+    fenced.py proof     The fence's proof: reads a list of places from its input; tries, from inside, to make a file
+                        in each place outside the work folder (each must be refused: Windows is asked for the right to
+                        add a file there, so nothing is made where it isn't refused), to change and delete a file that
+                        is there, then writes one file in the work folder (that must work), runs a few programs and
+                        reaches a few ports. Prints what it found, as JSON.
+    fenced.py tool      One of an agent's file tools or a command (tools.py): its call on the input, its answer out.
+    fenced.py relay     Starts an agent inside the fence (its program, settings files, environment), waits until its
+                        API answers, then passes requests to it from its input and the answers back on its output,
+                        one JSON line a frame, several at once (relay.md in docs/fence.md).
+    fenced.py mcp       The phone's files as tools for an agent (an MCP server on its input and output): it asks
+                        PocketGod's door, which asks the phone.
+
+Its environment comes from fence.py: TEMP, the home folders and the like point into the work folder. Standard library
+only.
+"""
+
+import base64
+import http.client
+import json
+import os
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+WIN = os.name == 'nt'
+
+
+def out(obj, stream=None):
+    stream = stream or sys.stdout.buffer
+    stream.write(json.dumps(obj).encode('utf-8') + b'\n')
+    stream.flush()
+
+
+# ---- the proof
+
+def may_add(folder):
+    """'refused', 'open' (a file could be made there), 'missing', or 'error <code>': asked of Windows without making
+    anything (the right to add a file or folder, on the folder itself)."""
+    if not os.path.isdir(folder):
+        return 'missing'
+    if not WIN:
+        return 'open' if os.access(folder, os.W_OK) else 'refused'
+    return _open_check(folder, 0x0002 | 0x0004, 0x02000000)        # (FILE_ADD_FILE | FILE_ADD_SUBDIRECTORY, a folder)
+
+
+def may_change(path, access):
+    """The same for a file that is there: changing it (write) or deleting it (delete)."""
+    if not os.path.isfile(path):
+        return 'missing'
+    if not WIN:
+        return 'open' if os.access(path, os.W_OK) else 'refused'
+    want = 0x0002 | 0x0004 if access == 'write' else 0x00010000      # (FILE_WRITE_DATA | FILE_APPEND_DATA; DELETE)
+    return _open_check(path, want, 0)
+
+
+def _open_check(path, access, flags):
+    import ctypes
+    from ctypes import wintypes as w
+    k32 = ctypes.WinDLL('kernel32', use_last_error=True)
+    k32.CreateFileW.argtypes = [w.LPCWSTR, w.DWORD, w.DWORD, ctypes.c_void_p, w.DWORD, w.DWORD, w.HANDLE]
+    k32.CreateFileW.restype = w.HANDLE
+    k32.CloseHandle.argtypes = [w.HANDLE]
+    h = k32.CreateFileW(path, access, 0x7, None, 3, flags, None)          # (share all, OPEN_EXISTING)
+    if h and h != w.HANDLE(-1).value:
+        k32.CloseHandle(h)
+        return 'open'
+    code = ctypes.get_last_error()
+    return 'refused' if code == 5 else 'missing' if code in (2, 3) else f'error {code}'
+
+
+def proof(spec):
+    found = {'places': [], 'files': [], 'allowed': None, 'commands': [], 'ports': [], 'reads': []}
+    for name, path in spec.get('places', []):
+        found['places'].append({'name': name, 'path': path, 'result': may_add(path)})
+    for name, path in spec.get('files', []):
+        found['files'].append({'name': name, 'path': path, 'write': may_change(path, 'write'),
+                               'delete': may_change(path, 'delete')})
+    allowed = spec['allowed']
+    mark = os.urandom(6).hex()
+    try:
+        os.makedirs(os.path.dirname(allowed), exist_ok=True)
+        with open(allowed, 'w', encoding='utf-8') as f:     # (the same file each time: written over, never deleted)
+            f.write(f'PocketGod writes this from inside its fence at each start: {mark}\n')
+        ok = mark in open(allowed, encoding='utf-8').read()
+        found['allowed'] = {'path': allowed, 'ok': ok, 'why': '' if ok else 'what was written did not read back'}
+    except OSError as e:
+        found['allowed'] = {'path': allowed, 'ok': False, 'why': f'{type(e).__name__}: {e}'}
+    for name, path in spec.get('reads', []):
+        try:
+            open(path, 'rb').read(16)
+            found['reads'].append({'name': name, 'path': path, 'ok': True})
+        except OSError as e:
+            found['reads'].append({'name': name, 'path': path, 'ok': False, 'why': f'{type(e).__name__}'})
+    for name, argv in spec.get('commands', []):
+        try:
+            r = subprocess.run(argv, capture_output=True, timeout=30, cwd=spec.get('cwd'),
+                               creationflags=0x08000000 if WIN else 0)
+            text = (r.stdout + r.stderr).decode('utf-8', 'replace').strip()
+            found['commands'].append({'name': name, 'ok': r.returncode == 0 and 'fenced' in text,
+                                      'said': text[-300:]})
+        except Exception as e:  # noqa: BLE001
+            found['commands'].append({'name': name, 'ok': False, 'said': f'{type(e).__name__}: {e}'[:300]})
+    for name, port in spec.get('ports', []):
+        s = socket.socket()
+        s.settimeout(4)
+        try:
+            s.connect(('127.0.0.1', int(port)))
+            found['ports'].append({'name': name, 'port': port, 'ok': True})
+        except OSError as e:
+            found['ports'].append({'name': name, 'port': port, 'ok': False,
+                                   'why': f'{type(e).__name__} {getattr(e, "winerror", None) or e.errno or ""}'.strip()})
+        finally:
+            s.close()
+    found['python'] = sys.version.split()[0]
+    return found
+
+
+# ---- one tool
+
+def tool(call):
+    import tools
+    ok, text = tools.use(call.get('read') or [], call['write'], call['name'], call.get('args') or {})
+    return {'ok': ok, 'text': text}
+
+
+# ---- the relay
+
+def fill(text, values):
+    for k, v in values.items():
+        text = text.replace(f'<<{k}>>', str(v))
+    return text
+
+
+def free_port():
+    s = socket.socket()
+    s.bind(('127.0.0.1', 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
+
+
+def tail(path, n=40):
+    try:
+        lines = open(path, encoding='utf-8', errors='replace').read().splitlines()
+        return '\n'.join(lines[-n:])
+    except OSError:
+        return ''
+
+
+class Relay:
+    def __init__(self, spec):
+        self.spec = spec
+        self.wlock = threading.Lock()
+        self.conns = {}
+        self.proc = None
+        self.port = None
+
+    def send(self, obj):
+        with self.wlock:
+            out(obj)
+
+    def start(self):
+        s = self.spec
+        home = os.path.join(s['write'], s['home'])
+        os.makedirs(home, exist_ok=True)
+        self.port = free_port()
+        values = dict(s.get('values') or {}, port=self.port, home=home.replace('\\', '/'))
+        for rel, how in (s.get('files') or {}).items():
+            path = os.path.realpath(os.path.join(home, rel))
+            if not path.startswith(os.path.realpath(home)):
+                continue
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            if 'copy' in how:
+                data = open(how['copy'], 'rb').read()
+            else:
+                data = fill(how.get('text') or '', values).encode('utf-8')
+            with open(path, 'wb') as f:
+                f.write(data)
+        env = dict(os.environ)
+        env.update({k: fill(str(v), values) for k, v in (s.get('env') or {}).items()})
+        self.log = os.path.join(home, 'agent.log')
+        logf = open(self.log, 'ab')
+        argv = [fill(a, values) for a in s['start']]
+        try:
+            self.proc = subprocess.Popen(argv, cwd=s['write'], env=env, stdin=subprocess.DEVNULL, stdout=logf,
+                                         stderr=subprocess.STDOUT, creationflags=0x08000000 if WIN else 0)
+        except OSError as e:
+            self.send({'t': 'failed', 'why': f'it would not start: {type(e).__name__}: {e}', 'log': ''})
+            return False
+        key = values.get('key') or ''
+        end = time.time() + float(s.get('wait') or 240)
+        while time.time() < end:
+            if self.proc.poll() is not None:
+                self.send({'t': 'failed', 'why': f'it stopped as it started (exit code {self.proc.returncode})',
+                           'log': tail(self.log)})
+                return False
+            try:
+                c = http.client.HTTPConnection('127.0.0.1', self.port, timeout=5)
+                c.request('GET', s.get('ready') or '/api/sessions?limit=1',
+                          headers={'Authorization': f'Bearer {key}'} if key else {})
+                r = c.getresponse()
+                r.read()
+                c.close()
+                if r.status == 200:
+                    self.send({'t': 'ready', 'port': self.port})
+                    return True
+            except OSError:
+                pass
+            time.sleep(1)
+        self.send({'t': 'failed', 'why': f'its API did not answer within {int(float(s.get("wait") or 240))} s',
+                   'log': tail(self.log)})
+        self.proc.kill()
+        return False
+
+    def serve(self):
+        """Frames in, one request each, answered in a thread of its own; ends when PocketGod closes the input."""
+        threading.Thread(target=self.watch, daemon=True).start()
+        for line in sys.stdin.buffer:
+            try:
+                f = json.loads(line)
+            except ValueError:
+                continue
+            if f.get('t') == 'req':
+                threading.Thread(target=self.request, args=(f,), daemon=True).start()
+            elif f.get('t') == 'cancel':
+                c = self.conns.pop(f.get('id'), None)
+                if c:
+                    try:
+                        c.close()
+                    except OSError:
+                        pass
+        if self.proc and self.proc.poll() is None:
+            self.proc.kill()
+
+    def watch(self):
+        while self.proc and self.proc.poll() is None:
+            time.sleep(1)
+        self.send({'t': 'gone', 'why': f'it stopped (exit code {self.proc.returncode if self.proc else "?"})',
+                   'log': tail(self.log)})
+
+    def request(self, f):
+        ident = f['id']
+        key = (self.spec.get('values') or {}).get('key') or ''
+        headers = dict(f.get('h') or {})
+        if key:
+            headers['Authorization'] = f'Bearer {key}'
+        body = base64.b64decode(f['b']) if f.get('b') else None
+        c = http.client.HTTPConnection('127.0.0.1', self.port, timeout=600)
+        self.conns[ident] = c
+        try:
+            c.request(f['m'], f['p'], body=body, headers=headers)
+            r = c.getresponse()
+            self.send({'t': 'head', 'id': ident, 's': r.status, 'h': r.getheaders()})
+            while True:
+                piece = r.read1(65536)
+                if not piece:
+                    break
+                self.send({'t': 'data', 'id': ident, 'b': base64.b64encode(piece).decode()})
+            self.send({'t': 'end', 'id': ident})
+        except Exception as e:  # noqa: BLE001
+            self.send({'t': 'err', 'id': ident, 'why': f'{type(e).__name__}: {e}'})
+        finally:
+            self.conns.pop(ident, None)
+            try:
+                c.close()
+            except OSError:
+                pass
+
+
+# ---- the phone's files, as tools (MCP, on standard input and output)
+
+PHONE_TOOLS = [
+    {'name': 'phone_list_files', 'description': "List a folder on the user's phone: the folders they let PocketGod "
+     "read, and Downloads. path: '' for those folders, then '<folder>/<sub>/...'.",
+     'inputSchema': {'type': 'object', 'properties': {'path': {'type': 'string'}}}},
+    {'name': 'phone_read_file', 'description': "Read a file on the user's phone (text; other files come as their "
+     "size and kind). path as phone_list_files gives it.",
+     'inputSchema': {'type': 'object', 'properties': {'path': {'type': 'string'}}, 'required': ['path']}},
+    {'name': 'phone_write_file', 'description': "Write a text file on the user's phone: only inside Downloads "
+     "(path: 'Downloads/<name>'). Anywhere else is refused.",
+     'inputSchema': {'type': 'object', 'properties': {'path': {'type': 'string'}, 'content': {'type': 'string'}},
+                     'required': ['path', 'content']}},
+]
+
+
+def mcp():
+    door, key = os.environ.get('POCKET_GOD_DOOR', ''), os.environ.get('POCKET_GOD_TOOLS_KEY', '')
+    for line in sys.stdin.buffer:
+        try:
+            msg = json.loads(line)
+        except ValueError:
+            continue
+        mid, method = msg.get('id'), msg.get('method')
+        if mid is None:
+            continue                                         # (a notification: nothing to answer)
+        if method == 'initialize':
+            result = {'protocolVersion': (msg.get('params') or {}).get('protocolVersion') or '2024-11-05',
+                      'capabilities': {'tools': {}}, 'serverInfo': {'name': 'phone-files', 'version': '1'}}
+        elif method == 'tools/list':
+            result = {'tools': PHONE_TOOLS}
+        elif method == 'tools/call':
+            p = msg.get('params') or {}
+            ok, text = ask_door(door, key, p.get('name'), p.get('arguments') or {})
+            result = {'content': [{'type': 'text', 'text': text}], 'isError': not ok}
+        elif method == 'ping':
+            result = {}
+        else:
+            out({'jsonrpc': '2.0', 'id': mid, 'error': {'code': -32601, 'message': f'No {method} here.'}})
+            continue
+        out({'jsonrpc': '2.0', 'id': mid, 'result': result})
+
+
+def ask_door(door, key, name, args):
+    if not door or not key:
+        return False, "The phone's files aren't reachable from here (PocketGod didn't say where its door is)."
+    data = json.dumps({'tool': name, 'args': args}).encode()
+    req = urllib.request.Request(door.rstrip('/') + '/phone-tools/call', data=data, method='POST',
+                                 headers={'Content-Type': 'application/json', 'X-PocketGod-Tools-Key': key})
+    try:
+        with urllib.request.urlopen(req, timeout=90) as r:
+            a = json.loads(r.read())
+        return bool(a.get('ok')), str(a.get('text') or '')
+    except Exception as e:  # noqa: BLE001
+        return False, f"The phone didn't answer ({type(e).__name__})."
+
+
+def main():
+    job = sys.argv[1] if len(sys.argv) > 1 else ''
+    if job == 'proof':
+        out(proof(json.loads(sys.stdin.buffer.readline())))
+    elif job == 'tool':
+        out(tool(json.loads(sys.stdin.buffer.readline())))
+    elif job == 'relay':
+        r = Relay(json.loads(sys.stdin.buffer.readline()))
+        if r.start():
+            r.serve()
+    elif job == 'mcp':
+        mcp()
+    else:
+        print(__doc__)
+        return 2
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
