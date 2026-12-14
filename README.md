@@ -16,8 +16,8 @@
 ![100% local](https://img.shields.io/badge/100%25-local-8a3d04)
 ![No account](https://img.shields.io/badge/no-account-555555)
 
-<img src="docs/assets/ring.webp" height="480" alt="The app's ring, spinning the way the phone was turned">&nbsp;&nbsp;
-<img src="docs/assets/palettes.webp" height="480" alt="Settings, Colors: palettes changing the whole app">
+<img src="docs/assets/ring.webp" width="300" alt="The app's ring, spinning the way the phone was turned">&nbsp;&nbsp;
+<img src="docs/assets/palettes.webp" width="300" alt="Settings, Colors: palettes changing the whole app">
 
 </div>
 
