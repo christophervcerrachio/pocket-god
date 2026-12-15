@@ -171,11 +171,33 @@ own notice, and with no crash or memory report on the phone. Nothing the page us
 - **The paperclip**: a photo (4 at most, as before) or a text file (6 at most, 300 kB each, UTF-8) with a message; a
   file goes in the message as `[File: <name>]` and its text in a fenced block. Other files are named as not added.
 
+## In 0.0.15: what was said twice
+
+An awkwardness check of every screen and every state they show (the chats, a chat, New chat, the sheets, Settings,
+the endpoints, the setup, the start notice; the model loading, none running, the fence failed, the computer out of
+reach, no chats yet), focused on what is said twice (the owner, 15 Dec 16:05). Each screen was pictured and its
+words listed (the screen on top only), and each decision is kept by a check that fails on 0.0.14's page. One fact in
+one place, one way to each action:
+
+- Settings: "Connected" with no line under it (PocketGod's version is under About, its models a row of their own);
+  the models' row in the computer's group, naming the one running; the palette's name no longer over the swatch
+  marked; what endpoints are, said once, on their screen; one way to add one (the + in the bar is gone).
+- New chat: "Fenced" only where some agents aren't (every agent the phone uses is fenced, as a rule).
+- A chat: the box says "Message" (the bar names who it is with). Its sheet: the model one row to tap, Rename only
+  once the name is changed.
+- The model sheet: no line saying what the running model's row says.
+- The chats: whose each chat is, only when they aren't all one endpoint's, and as "<name> ·", not "<name>:" (which
+  read as if that agent had said the line after it).
+- No line saying to tap what is a button or a row already ("Tap for what it found"), nor what a button says ("Start
+  one to chat" beside Start). The fence's sheet never says its state twice (its lead under the headline's line).
+- The scene: never greyed (`design.md`).
+
 ## Screens
 
 - **Chats** (the first screen): Settings and New chat at the top; the status card (below: the one thing to know
   now, or the model, with Start when none runs; a tap opens the model sheet); every chat, newest first, from every
-  endpoint, each with its name, when, and "endpoint: how it began" (shimmering rows while they come). Pull the list
+  endpoint, each with its name, when, and how it began, after "<endpoint> ·" only when the chats are more than one
+  endpoint's (shimmering rows while they come). Pull the list
   down to look again. Swipe a row left for Rename and Delete (Delete asks once more, "Sure?", then the row folds
   away); the row's words get narrower rather than covered.
 - **A chat**: back (or swipe from the left edge), the chat's name and who it is with ("<agent> · <model>", the
@@ -189,7 +211,8 @@ own notice, and with no crash or memory report on the phone. Nothing the page us
   Deny; it glows until answered); a note when a run stops or fails. New, at the foot, when more came below where you
   scrolled to. The box: the camera (up to 4 photos), the message, Send, which is Stop while an answer comes. `/` at
   the start lists the skills; typing narrows them; a tap writes one in. What you were writing (or waiting) is kept
-  when you leave the chat, and back in the box when you return.
+  when you leave the chat, and back in the box when you return. The box says "Message" (0.0.15: the bar names who
+  it is with, so the box doesn't again).
 - **New chat**: one agent and one model, as radios in two sections. Agent: the agents
   your computer shares or you added (PocketGod's own among them when it is on); "None" (the model alone) only when
   there is no agent at all. Model: the models PocketGod starts, by their launchers' names, the one running saying so;
@@ -198,20 +221,26 @@ own notice, and with no crash or memory report on the phone. Nothing the page us
   isn't running (then it asks "Switch anyway?" while the running one is busy). Then the chat opens at once, as soon
   as the computer says it got it: the strip shows the model coming up, and a message written meanwhile waits for it.
   The last picks are picked again.
-- **The chat's sheet**: its agent ("None" for the model alone) and its model; for a model's server with several
-  models, which one; Choose the model (the model sheet) when the model is one PocketGod starts; rename; delete (a
-  second tap; a chat with your agent is deleted there too).
+- **The chat's sheet**: its agent ("None" for the model alone) and its model, one row that opens the model sheet when
+  the model is one PocketGod starts (0.0.15: no "Choose the model" row under it); for a model's server with several
+  models, which one; its name, with Rename once it is changed (Return renames too); delete (a second tap; a chat
+  with your agent is deleted there too).
 - **The model sheet**: the launchers PocketGod on the computer may start (by their window titles), each a row with a
   radio: the radio is your pick, and the one running says so on the right ("Running", "Loading", "Resting",
   "Stopping", "Failed"). Start or Switch to your pick (Switch anyway while it is busy); Stop the model, shown only while
-  one runs; both at the sheet's foot. A start or stop asked from here shows its steps, each ticked off as the
-  computer says it is done (`A start, step by step`, below). It is looked at every 2 s while open, every second
+  one runs; both at the sheet's foot. A line over the models says only what their rows can't (loading, stopping,
+  failed, resting, a note): not "is ready" when the running one's row says Running (0.0.15). A start or stop asked
+  from here shows its steps, each ticked off as the computer says it is done (`A start, step by step`, below). It is looked at every 2 s while open, every second
   while a start goes on.
-- **Settings**: your computer: how it is (Connected, with PocketGod's version, its models and skills; or what is
-  wrong, with Try again), its address (Change), the phone key (Save checks it and says so); Models (the model sheet);
-  under Advanced, Endpoints; the app's version and PocketGod's on the computer.
+- **Settings**: your computer: how it is ("Connected" alone; or what is wrong, with Try again), its address
+  (Change), the fence's row, and Models (the model sheet; the one running by name, else how many); the phone key
+  (Save key once a new one is typed; it checks it and says so); Colors (the swatch picked is marked: its name isn't
+  over them again); this phone's files; under Advanced, Endpoints; the app's version and PocketGod's on the computer.
+  0.0.15 took out what Settings said twice: the version and the models' count under Connected, the palette's name, a
+  second explanation of endpoints.
 - **Endpoints**: those PocketGod on the computer shares (its own agent among them) and those added here, each lit as
-  it answers: a tap opens one; + or Add an endpoint adds one. The models' own server is not among them: you choose
+  it answers: a tap opens one; Add an endpoint, at the end of the list, adds one (0.0.15: the one way; the + in the
+  bar is gone). Under them, what an endpoint is, said once. The models' own server is not among them: you choose
   the model, in the model sheet (`endpoints.md`).
 - **An endpoint** (added on the phone): a name, an address (a path the computer's Serve shares, like `/agent`, or a
   whole `https://` address), a key if it asks for one (sent as `Authorization: Bearer`), Check (what it is: an

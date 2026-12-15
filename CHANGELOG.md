@@ -2,6 +2,50 @@
 
 Each version: what changed for you. Installing and updating: the [README](README.md).
 
+## 0.0.15
+
+- **One setup for every computer: `setup.cmd`.** Double-click it. With no Python, it offers to install one first. It
+  asks only what you alone can answer and finds the rest. It installs what is missing only when you say yes, keeps
+  your answers in PocketGod's settings, and writes what it found and did to `setup-report.md` beside them (never a
+  key). Its steps:
+  1. The folder agents may read, and which of its folders they see.
+  2. What agents must never read. Each path is labelled as PocketGod's keys are, so nothing at low trust can read it,
+     and PocketGod never opens, reads, lists or copies it.
+  3. The one folder agents may write in.
+  4. Models: your own launchers kept, or model files found, or fetched from a Hugging Face link.
+  5. The engine that runs them: llama.cpp's model server, found, or installed for your graphics card.
+  6. The model gate, through which alone models start: yours, or PocketGod's own (`launch/gate.py`), with a launcher
+     for each model.
+  7. Python, agents (by recipe: `recipes/README.md`), Tailscale and its Serve, pairing the phone, and the fence with
+     its proof.
+
+  `setup.cmd --check` finds and reports only. `setup.cmd --answers my.json` takes the answers from a file
+  (`docs/setup.md` in the project).
+- **Agents are told the names at the top of their folder** at each start, less what is off limits: in `FOLDERS.md` in
+  the work folder, and in what each agent is told. The fence no longer sets its "list" line on that folder; the
+  folders in it keep theirs.
+- **When Windows refuses a permission, the window says so, and why**: icacls' own code and words, or Windows' error
+  and what it means.
+- **What agents never read is left out of everything they are told**: a rule naming it, a deny list's pattern for it.
+  The phone is never shown a picture from there either.
+- **Every world is drawn at one size and one frame rate, at all times**: one pixel for each of the screen's points,
+  two rays where the ring is, at most 60 frames a second. That holds while the ring moves, at rest and between
+  worlds. No world draws smaller when it is heavy, nor sharper at rest.
+  - The heaviest worlds were made lighter to fit, with no change you can see: nothing is worked out where no pixel
+    shows it (a sky's details below the horizon, or above its hills), and the skies' noise has three octaves.
+  - A check measures every world, present and future, against a plain one.
+- **The worlds always look alive.** Nothing greys when no model runs, or when the computer is out of reach.
+- **Less said twice.** Every screen and state was checked for what it says twice:
+  - Settings: "Connected" stands alone (the version is under About), and the models' row sits with the computer,
+    naming the one running. The palette's name is no longer over the swatches. What endpoints are is said once, on
+    their own screen, and there is one way to add one.
+  - A chat: the box says "Message" (the bar names who it is with). In its sheet, the model is one row to tap, and
+    Rename shows only once the name is changed.
+  - The model's sheet: no "is ready" line over the model whose row says Running.
+  - The chats: whose each chat is shows only when they aren't all one agent's, as its name and a dot, no longer with a
+    colon (it read as if that agent had said the line after it).
+  - New chat: no "Fenced" on every agent, only where some aren't. No line tells you to tap what is a button already.
+
 ## 0.0.14
 
 - **Every palette is a world of its own.** Before, each one tinted the same scene. Now each has its own sky, floor,

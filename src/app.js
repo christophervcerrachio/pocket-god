@@ -27,14 +27,12 @@ const say = (text) => { try { if (BOOT.log) BOOT.log(text); } catch { /* (only w
 const SAFE = BOOT.safe === 'no-scene';
 const IOS = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.pocketgod);
 // The phone the app was built for, as the iPhone or Android app tells it before the page runs (devices.json, at the
-// build): {model, system, tier}. Shown in Settings; the 3D scene starts smaller on an older chip.
+// build): {model, system, tier}. Shown in Settings (the 3D scene is drawn the same way on every phone: DRAW).
 const DEVICE = window.PG_DEVICE || null;
 // The palettes (palettes.js), or, should they not have come, Gilded's scene alone.
 const PAL = window.PG_PALETTES || {
-  list: [], get: () => null, current: () => 'gilded', apply: () => 'gilded', swatch: () => ({}), scene: () => null,
-  scene: () => ({ skyN: [0.012, 0.02, 0.07, 0.10, 0.07, 0.26, 1.10, 0.42, 0.12], skyD: [0.22, 0.42, 0.80, 0.55, 0.68, 0.90, 1.00, 0.70, 0.40],
-    floorN: [0.03, 0.04, 0.10, 0.80, 0.74, 0.64], floorD: [0.12, 0.16, 0.30, 0.95, 0.92, 0.84], metal: [1.0, 0.70, 0.22],
-    heart: [1.0, 0.58, 0.20], sun: [1.0, 0.75, 0.45], wake: [1.0, 0.835, 0.571] }),
+  list: [], get: () => null, current: () => 'gilded', apply: () => 'gilded', swatch: () => ({}),
+  scene: () => null,                              // (no world: the scene turns itself off, and says why)
 };
 const $ = (id) => document.getElementById(id);
 
@@ -152,15 +150,15 @@ function baseOf(address) {
 
 /* The ring and its heart over a floor under a night sky: each palette a world of its own, its particles moving over it
    (scene.js draws them; palettes.js says each world). How it is drawn:
-   - The ray tracer draws into a picture (a texture), and only when something in it changes: while the ring turns, a
-     world gives way to another, the heart glows or the ring greys. Every frame, the picture is put on the screen,
-     stretched smoothly to the phone's own pixels, and the world's particles are drawn over it at full resolution.
-   - While the ring moves, its picture is drawn at a size that keeps up (LADDER: from one and a half times the screen's
-     points, four rays a pixel where the ring is, down to half of them, one ray): smaller while frames come late
-     (slower than about 51 a second, over 20 frames in a row), larger again once they have come quickly for a few
-     seconds, never back to a size that was too slow before.
-   - When it comes to rest, it is drawn again sharper (twice the screen's points, the phone's own pixels at most, four
-     rays a pixel where the ring is), a band at a time over a few frames, so nothing stalls; then that picture stays.
+   - Every world is drawn the same way at all times (DRAW, as the owner asked on 15 Dec at 16:05: all themes the same
+     resolution and frame rate, at all times): its picture one pixel for each of the screen's points, two rays a pixel
+     where the ring or the heart is (or is reflected), at most 60 frames a second, while the ring moves, at rest,
+     between two worlds, whatever the model is doing. No world draws smaller or larger, or sharper at rest. A world
+     too heavy for that is made lighter instead: check_scene_0_0_15.py measures every world, present and future,
+     against a plain one (docs/design.md, "One size and one frame rate").
+   - The ray tracer draws into that picture (a texture), and only when something in it changes: while the ring turns,
+     a world gives way to another, or the heart glows. Every frame (60 a second at most), the picture is put on the
+     screen, stretched smoothly to the phone's own pixels, and the world's particles are drawn over it there.
    - Between two worlds, the new one grows from the centre over the old in a soft-edged circle (1.1 s), their
      particles crossing over.
    Only the phone's tilt turns the ring (TILT): held tilted from where it was when reading began (the app opening, or
@@ -173,9 +171,9 @@ function baseOf(address) {
    orientation to affect the ring's rotation/speed"). Gravity comes from the iPhone app at each frame (pgMotion:
    CoreMotion's); in Safari, from the page's own reading of the motion (after a first tap, as iOS asks). The glass over
    the scene catches its light as the phone tilts (--sheen-x, --sheen-y, moved at most eight times a second). With
-   Reduce Motion the ring holds still and no particles move. The ring greys while no model can answer, its heart glows
-   while one is starting or working, and it flares once when one is ready. Where WebGL is missing, a still gradient
-   stands in. */
+   Reduce Motion the ring holds still and no particles move. The world always looks alive: nothing greys when no model
+   runs or the computer is out of reach (the owner, 15 Dec 16:05); its heart glows while a model is starting or
+   working, and it flares once when one is ready. Where WebGL is missing, a still gradient stands in. */
 const MOTION = { latest: null, take: null };       // (readings that came before the scene was made: the newest one)
 window.pgMotion = (...r) => { MOTION.latest = r; if (MOTION.take) MOTION.take(); };
 const TILT = {
@@ -188,12 +186,9 @@ const TILT = {
   coast: 1.0,            // seconds: slowing once level (its momentum)
   friction: 0.25,        // radians a second, each second: and a little more, so that it does come to a stop
 };
-// The sizes the moving picture is drawn at (s: its pixels for each of the screen's points; n: rays a pixel where the
-// ring is), from the sharpest down. A recent chip starts at the screen's points with two rays (START), and climbs
-// while it keeps up.
-const LADDER = [{ s: 1.5, n: 4 }, { s: 1.25, n: 4 }, { s: 1.0, n: 4 }, { s: 1.0, n: 2 }, { s: 0.85, n: 2 }, { s: 0.85, n: 1 },
-  { s: 0.7, n: 1 }, { s: 0.6, n: 1 }, { s: 0.5, n: 1 }];
-const START = { high: 3, middle: 5, low: 7 };
+// The one way every world is drawn, at all times: the picture's pixels for each of the screen's points, the rays a
+// pixel where the ring or the heart is, the most frames a second.
+const DRAW = Object.freeze({ scale: 1, rays: 2, fps: 60 });
 const scene = (() => {
   const none = { state() {}, wake() {}, palette() {}, look() { return {}; } };
   const off = (why) => { document.documentElement.classList.add('no-scene'); say(`3D scene off${why ? ': ' + why : ''}`); if (why) BOOT.errors.push(why); return none; };
@@ -324,29 +319,20 @@ const scene = (() => {
       spin = d.map((v, i) => v * a2 + across[i] * ea);
     }
 
-    // What it shows besides: grey (no model can answer), the heart's glow (starting, working), a flare (ready).
+    // What it shows besides: the heart's glow (a model starting, working), a flare (one ready). Never grey.
     let mood = 'idle';
-    let gray = 0;
     let heart = 0;
     let wake = 0;
-    const GREY = { idle: 0, stopped: 0.65, starting: 0.3, working: 0 };
     function glowNow(t) {
       if (mood === 'working') return 0.45 + 0.4 * Math.sin(t / 1000 * Math.PI / 0.7) ** 2;
       if (mood === 'starting') return 0.2 + 0.35 * Math.sin(t / 1000 * Math.PI / 1.2) ** 2;
       return 0;
     }
 
-    // Sizes. The canvas: the screen's own pixels (at most three for each point; two on an older chip). The moving
-    // picture: a rung of LADDER; the still one: twice the points (at most the screen's own pixels), four rays where the
-    // ring is, drawn a band at a time.
-    const tier = DEVICE && DEVICE.tier;
-    const dprMost = tier === 'low' || tier === 'middle' ? 2 : 3;
-    let rung = START[tier] === undefined ? START.high : START[tier];
-    let ceiling = 0;                              // (the sharpest rung that kept up, as far as is known)
-    const BANDS = tier === 'low' ? 8 : tier === 'middle' ? 6 : 4;
+    // Sizes. The canvas: the screen's own pixels (at most three for each point). The picture: DRAW's, always.
     let cw = 1, ch = 1, dpr = 1;
     function size() {
-      dpr = Math.min(window.devicePixelRatio || 1, dprMost);
+      dpr = Math.min(window.devicePixelRatio || 1, 3);
       const w = Math.max(1, Math.round(window.innerWidth * dpr)), h = Math.max(1, Math.round(window.innerHeight * dpr));
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
       cw = w; ch = h;
@@ -360,17 +346,14 @@ const scene = (() => {
 
     // Drawing.
     let asked = false, last = 0, broken = false;
-    let liveDirty = true;                         // (the moving picture is out of date)
-    let still = { done: false, band: 0, key: '' };
-    let shown = null;                             // (the picture last drawn: live or still)
+    let dirty = true;                             // (the picture is out of date)
     let firstShown = false;
-    let pace = 16.7, paced = 0, quick = 0, coolUntil = 0;
+    let drawn = 0, gaps = [];                     // (frames shown, and the last 60 gaps between them: look())
     const clock0 = performance.now();
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); broken = true; off('The phone took the 3D scene\'s WebGL away.'); });
-    function frameState(kind, rungNow) {
-      const L = kind === 'still' ? { s: Math.min(dpr, 2), n: 4 } : LADDER[rungNow];
-      const [w, h] = pictureSize(L.s);
-      return { id, from, k: fadeK, w, h, ring, omega: apply(VIEW, spin), gray, heart, wake, samples: L.n, bands: kind === 'still' ? BANDS : 1, band: 0 };
+    function frameState() {
+      const [w, h] = pictureSize(DRAW.scale);
+      return { id, from, k: fadeK, w, h, ring, omega: apply(VIEW, spin), heart, wake, samples: DRAW.rays };
     }
     function particlesOn() {
       if (reduced.matches) return false;
@@ -380,8 +363,10 @@ const scene = (() => {
     function frame(now) {
       asked = false;
       if (broken || document.visibilityState !== 'visible') return;
+      // (at most DRAW.fps a second: on a screen that asks for more, every other one is let go by)
+      if (last && now - last < 1000 / DRAW.fps - 2) { asked = true; requestAnimationFrame(frame); return; }
       const dt = last ? Math.min(0.1, (now - last) / 1000) : 0;
-      const gap = last ? now - last : 0;
+      if (last) { gaps.push(now - last); if (gaps.length > 60) gaps.shift(); }
       last = now;
       size();
       // It spins as the phone's tilt asks, with its momentum.
@@ -390,10 +375,7 @@ const scene = (() => {
       let r = Math.hypot(...spin);
       if (r < 1e-4 && Math.hypot(...want) < 1e-4) { spin = [0, 0, 0]; r = 0; }
       if (r > 0 && dt > 0) ring = square(mul(turnBy(apply(VIEW, spin.map((v) => v / r)), r * dt), ring));   // (about the phone's axis, as the view has it)
-      const goal = GREY[mood] || 0;
-      const g0 = gray, h0 = heart;
-      gray += (goal - gray) * Math.min(1, dt * 3);
-      if (Math.abs(goal - gray) < 0.003) gray = goal;
+      const h0 = heart;
       const glow = reduced.matches ? (mood === 'working' || mood === 'starting' ? 0.4 : 0) : glowNow(now);
       heart += (glow - heart) * Math.min(1, dt * 6);
       if (Math.abs(glow - heart) < 0.002) heart = glow;
@@ -402,42 +384,19 @@ const scene = (() => {
         fadeK = ease(Math.min(1, (now - fadeAt) / FADE));
         if (fadeK >= 1) { from = null; fadeK = 1; }
       }
-      const changing = r > 0 || Math.hypot(...want) > 0 || !!from || gray !== g0 || heart !== h0 || wake > 0 || liveDirty;
+      const changing = r > 0 || Math.hypot(...want) > 0 || !!from || heart !== h0 || wake > 0 || dirty;
       try {
-        if (changing) {
-          // The moving picture: drawn now, at the rung that keeps up.
-          if (gap > 0 && gap < 70 && shown === 'live') {
-            pace = pace * 0.9 + gap * 0.1;
-            paced++;
-            if (pace > 19.5 && paced > 20 && rung < LADDER.length - 1 && now > coolUntil) {
-              ceiling = Math.max(ceiling, rung + 1);
-              rung++; paced = 0; pace = 16.7; coolUntil = now + 1000;
-            } else if (pace < 17.2) {
-              if (++quick > 180 && rung > ceiling && now > coolUntil) { rung--; quick = 0; paced = 0; coolUntil = now + 1500; }
-            } else quick = 0;
-          }
-          R.trace('live', frameState('live', rung));
-          shown = 'live';
-          liveDirty = false;
-          still = { done: false, band: 0 };
-        } else if (!still.done) {
-          // At rest: the sharp picture, a band a frame (the moving one on the screen meanwhile).
-          const f = frameState('still');
-          f.band = still.band;
-          R.trace('still', f);
-          still.band++;
-          if (still.band >= f.bands) { still.done = true; shown = 'still'; }
-        }
-        const pic = R.pics[shown] || R.pics.live;
-        if (pic) R.show(pic, frameState(shown === 'still' ? 'still' : 'live', rung), particlesOn() ? (now - clock0) / 1000 : 0, cw, ch);
+        const f = frameState();
+        if (changing) { R.trace('live', f); dirty = false; }      // (the picture: drawn again only when it changes)
+        if (R.pics.live) { R.show(R.pics.live, f, particlesOn() ? (now - clock0) / 1000 : 0, cw, ch); drawn++; }
       } catch (e) { broken = true; off(`The 3D scene stopped drawing: ${(e && e.message) || e}`); return; }
       if (!firstShown) { firstShown = true; say(`3D scene: first frame, ${cw} x ${ch} on the screen`); }
-      if (changing || !still.done || particlesOn()) { asked = true; requestAnimationFrame(frame); }
+      if (changing || particlesOn()) { asked = true; requestAnimationFrame(frame); }
     }
     function go() { if (!asked) { asked = true; requestAnimationFrame(frame); } }
-    document.addEventListener('visibilitychange', () => { last = 0; liveDirty = true; go(); });
-    window.addEventListener('resize', () => { liveDirty = true; go(); });
-    reduced.addEventListener('change', () => { liveDirty = true; go(); });
+    document.addEventListener('visibilitychange', () => { last = 0; dirty = true; go(); });
+    window.addEventListener('resize', () => { dirty = true; go(); });
+    reduced.addEventListener('change', () => { dirty = true; go(); });
     if (MOTION.latest) took();
     go();
     return {
@@ -448,13 +407,15 @@ const scene = (() => {
         try { R.world(next, PAL.scene(next)); } catch (e) { say(`3D scene: ${next} wouldn't build: ${(e && e.message) || e}`); return; }
         if (reduced.matches) { from = null; fadeK = 1; } else { from = id; fadeAt = performance.now(); fadeK = 0; }
         id = next;
-        liveDirty = true;
+        dirty = true;
         go();
       },
       look() {                                      // (for the checks)
         const w = PAL.scene(id) || {};
-        return { spin: spin.slice(), want: want.slice(), tilt, held: tilt, axis: axis.slice(), ring: ring.slice(), rung, scale: LADDER[rung].s,
-          samples: LADDER[rung].n, world: id, from, still: still.done, shown, canvas: [cw, ch], metal: (w.ringA || []).slice(),
+        const f = frameState(), p = R.pics.live;
+        return { spin: spin.slice(), want: want.slice(), tilt, held: tilt, axis: axis.slice(), ring: ring.slice(), world: id, from,
+          mood, heart, draw: DRAW, picture: p ? [p.w, p.h] : null, asked: [f.w, f.h], samples: f.samples, canvas: [cw, ch],
+          points: [window.innerWidth, window.innerHeight], drawn, gaps: gaps.slice(), metal: (w.ringA || []).slice(),
           parts: particlesOn() ? w.parts.count : 0 };
       },
     };
@@ -1091,13 +1052,13 @@ function statusLook() {
   if (!looked) return { state: 'checking', name: 'Your computer', line: 'Checking', going: true };
   const f = fenceOn();
   if (f && f.state === 'failed' && f.script) return { state: 'off', name: 'The fence needs you once', line: 'On your computer: double-click fence-admin.cmd and say Yes.', act: 'How', go: openFence, bad: true };
-  if (f && f.state === 'failed') return { state: 'off', name: 'The fence didn\'t hold', line: 'Agents are off on your computer. Tap for what it found.', act: 'Details', go: openFence, bad: true };
+  if (f && f.state === 'failed') return { state: 'off', name: 'The fence didn\'t hold', line: 'Agents are off on your computer.', act: 'Details', go: openFence, bad: true };
   if (f && f.state === 'checking') return { state: 'checking', name: 'The fence', line: 'Being set up and proven on your computer', going: true, go: openFence };
   const s = swLine();
   if (s) return Object.assign(s, { go: openModels });
   const look = modelLook();
   if (!look) return null;
-  if (look.state === 'stopped') return { state: 'stopped', name: 'No model running', line: 'Start one to chat', act: 'Start', go: openModels };
+  if (look.state === 'stopped') return { state: 'stopped', name: 'No model running', line: '', act: 'Start', go: openModels };
   return { state: look.state, name: look.name, line: look.line, go: openModels, going: ['starting', 'stopping'].includes(look.state), bad: look.state === 'failed' };
 }
 pressable($('status'));
@@ -1117,6 +1078,7 @@ function setLine(node, s) {
   node.dataset.key = key;
   node.innerHTML = (s.got ? icon('check') : '') + `<span>${esc(s.line)}</span>` + (s.since ? ` <span class="dotsep">·</span> ${since(s.since)}` : '');
   node.classList.toggle('got', !!s.got);
+  node.hidden = !s.line && !s.since && !s.got;           // (nothing to add under the name: no empty line)
   enter(node, 0);
 }
 function drawStatus() {
@@ -1141,7 +1103,7 @@ function drawStatus() {
     if (b) { b.onclick = (ev) => { ev.stopPropagation(); s.go(ev); }; busy(b, retrying && s.go === retry); }
   }
   box.onclick = () => (s.act && s.go !== openModels ? s.go() : openModels());
-  box.setAttribute('aria-label', `${s.name}: ${s.line}`);
+  box.setAttribute('aria-label', s.line ? `${s.name}: ${s.line}` : s.name);
 }
 
 /* The strip under a chat's bar: the one thing in the way of this chat, or its model on the way up. */
@@ -1203,8 +1165,7 @@ let seenState = null;
 function sceneMood() {
   const look = modelLook();
   const starting = (sw && !sw.end) || (look && ['starting', 'stopping'].includes(look.state));
-  const down = reach === 'none' || (look && ['stopped', 'failed'].includes(look.state));
-  scene.state(running ? 'working' : starting ? 'starting' : down ? 'stopped' : 'idle');
+  scene.state(running ? 'working' : starting ? 'starting' : 'idle');      // (no model, or no computer: alive all the same)
   const now = look ? look.state : null;
   if (now === 'ready' && ['starting', 'stopped', 'failed'].includes(seenState) && !(sw && sw.end)) { scene.wake(); buzz('success'); }   // (ready, started from elsewhere)
   seenState = now;
@@ -1218,7 +1179,7 @@ function paint() {
     drawNotice($('notice'), noticeFor(cur.ep));
     drawSubtitle();
     $('empty-title').textContent = `Ask ${nameIn(cur.ep)} anything.`;
-    $('box').placeholder = `Message ${nameIn(cur.ep)}`;
+    $('box').placeholder = 'Message';             // (the bar names who it is with)
   }
   if (sheet === 'model-sheet') drawModels();
   if (sheet === 'pick-sheet') drawPick();
@@ -1248,7 +1209,6 @@ function drawSubtitle() {
 // ---- the chats: a moment of shimmering rows while they come, then each row rising in; swipe one for Rename and
 // Delete; pull the list down to look again
 
-let rowsCache = [];
 let listing = 0;
 function skeleton() {
   const list = $('chat-list');
@@ -1278,11 +1238,10 @@ async function drawChats() {
   }
   if (asked !== listing) return;
   rows.sort((a, b) => b.at - a.at);
-  rowsCache = rows;
   const before = new Set([...list.querySelectorAll('.chat-row:not(.skeleton)')].map((r) => r.dataset.key));
   const wasOpen = (list.querySelector('.chat-row[data-open]') || {}).dataset;
   list.innerHTML = '';
-  const many = eps.length > 1;
+  const many = new Set(rows.map((x) => x.ep)).size > 1;     // (whose each is: only when they aren't all one's)
   let fresh = 0;
   for (const row of rows) {
     const r = chatRow(row, many);
@@ -1329,7 +1288,7 @@ function chatRow(row, many) {
   ren.type = del.type = 'button';
   acts.append(ren, del);
   const open = pressable(el('div', 'chat-open'));
-  const who = many && ep ? `<span class="who">${esc(row.who || ep.name)}:</span> ` : '';
+  const who = many && ep ? `<span class="who">${esc(row.who || ep.name)}</span> · ` : '';
   open.innerHTML = `<span class="chat-top"><span class="chat-title">${esc(row.title)}</span><span class="chat-when">${esc(when(row.at))}</span></span>`
     + `<span class="chat-prev">${who}${esc(plain(row.preview, 140))}</span>`;
   open.onclick = () => { if (wrap.dataset.open) { closeRow(wrap); return; } openChat(row.ep, row.chat, row.title); };
@@ -1487,14 +1446,17 @@ function modelChoices(agentId) {
 }
 function agentChoices() {
   const out = endpoints().filter((e) => e.kind === 'runs').map((e) => {
-    if (unfenced(e)) return { key: e.id, name: e.name, tag: 'Not fenced', cls: 'unfenced', off: true,
+    if (unfenced(e)) return { key: e.id, name: e.name, tag: 'Not fenced', cls: 'unfenced', off: true, fenced: false,
       why: `${e.name} isn't inside PocketGod's fence on your computer, so the phone doesn't use it.` };
     if (e.fenced && e.state === 'starting') return { key: e.id, name: e.name, tag: 'Starting', cls: 'starting', off: true,
       why: `${e.name} is starting in the fence on your computer.` };
     if (e.fenced && e.state === 'off') return { key: e.id, name: e.name, tag: 'Didn\'t start', cls: 'failed', off: true,
       why: `${e.name} didn't start in the fence: ${e.why || 'its window on your computer says why'}.` };
-    return { key: e.id, name: e.name, tag: e.fenced ? 'Fenced' : '', cls: e.fenced ? 'fenced' : '' };
+    return { key: e.id, name: e.name, fenced: !!e.fenced, plain: true };
   });
+  // (every agent the phone uses is fenced, as a rule: "Fenced" on each would say nothing; only beside one that isn't)
+  const mixed = out.some((a) => a.fenced === false);
+  for (const a of out) if (a.plain) { a.tag = mixed && a.fenced ? 'Fenced' : ''; a.cls = mixed && a.fenced ? 'fenced' : ''; }
   if (!out.some((a) => !a.off) && modelChoices('').length) out.push({ key: '', name: 'None', tag: 'Just the model' });
   return out;
 }
@@ -1617,7 +1579,7 @@ function emptyShown() {
   if (!cur) return;
   $('empty-title').textContent = `Ask ${nameIn(cur.ep)} anything.`;
   $('empty-hint').textContent = helper.state === 'ok' && helper.skills ? 'Type / for your skills.' : '';
-  $('box').placeholder = `Message ${nameIn(cur.ep)}`;
+  $('box').placeholder = 'Message';               // (the bar names who it is with: not said again in the box)
 }
 function canSend() { $('send').disabled = !running && !$('box').value.trim() && !photos.length && !files.length; }
 function setRunning(on) {
@@ -2527,15 +2489,17 @@ async function openChatSheet(row, focusName) {
   const name = !ep ? '' : ch && ch.kind === 'server' ? ch.name : byLaunchers ? runningName() || 'None running' : ep.kind === 'runs' ? 'Its own' : ep.name;
   $('cs-model-name').innerHTML = (look ? `<span class="light-slot mini"></span>` : '') + `<span>${esc(name)}</span>`;
   if (look) drawLight($('cs-model-name').querySelector('.light-slot'), look.state);
-  $('cs-models').textContent = 'Choose the model';
+  $('cs-model-btn').disabled = !byLaunchers;
+  $('cs-model-chev').style.display = byLaunchers ? '' : 'none';
   $('rename').value = row.title || '';
+  $('rename').dataset.was = row.title || '';
+  $('save-rename').hidden = true;
   $('rename-note').hidden = true;
   $('delete-note').hidden = true;
   $('delete-chat').textContent = 'Delete chat';
   delete $('delete-chat').dataset.sure;
   $('cs-rename-group').hidden = !row.chat;
   $('cs-delete-group').hidden = !row.chat;
-  $('cs-models').hidden = !byLaunchers;
   const pick = $('cs-model');
   $('cs-model-row').hidden = true;
   openSheet('chat-sheet');
@@ -2550,7 +2514,10 @@ async function openChatSheet(row, focusName) {
     }
   }
 }
-$('cs-models').onclick = () => openModels();
+$('cs-model-btn').onclick = () => { if (!$('cs-model-btn').disabled) openModels(); };
+// (Rename shows once the name is changed, as Save key does for a new key; Return renames too)
+$('rename').addEventListener('input', () => { const r = $('rename'); $('save-rename').hidden = !r.value.trim() || r.value.trim() === r.dataset.was; });
+$('rename').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !$('save-rename').hidden) { e.preventDefault(); $('save-rename').click(); } });
 $('save-rename').onclick = async () => {
   const title = $('rename').value.trim();
   const row = sheetRow;
@@ -2643,9 +2610,12 @@ function drawModels() {
     return;
   }
   const look = modelLook();
-  state.innerHTML = look ? `<span class="light-slot mini"></span><span>${esc(look.sentence)}</span>` : '';
-  if (look) drawLight(state.querySelector('.light-slot'), sw && !sw.end ? 'starting' : look.state);
   const launchers = m.launchers || [];
+  // (the line over the models only for what their rows can't say: ready, it is the running one's "Running")
+  const said = look && look.state === 'ready' && !look.note && !(sw && !sw.end) && launchers.some((x) => x.id === m.running);
+  state.innerHTML = look && !said ? `<span class="light-slot mini"></span><span>${esc(look.sentence)}</span>` : '';
+  state.hidden = !state.innerHTML;
+  if (look && !said) drawLight(state.querySelector('.light-slot'), sw && !sw.end ? 'starting' : look.state);
   if (!picked || !launchers.some((x) => x.id === picked)) picked = m.running && m.running !== 'other' ? m.running : (launchers[0] || {}).id;
   radios(list, launchers.map((x) => {
     const isRun = x.id === m.running;                  // (the radio is your pick; the word on the right, what runs)
@@ -2766,8 +2736,6 @@ function drawPalettes() {
     b.classList.toggle('on', on);
     b.setAttribute('aria-checked', String(on));
   }
-  const p = PAL.get(now);
-  $('palettes-now').textContent = p ? p.name : '';
 }
 function pickPalette(id) {
   if (id === PAL.current()) return;
@@ -2779,7 +2747,7 @@ function pickPalette(id) {
 function computerLook() {
   if (reach === 'none') return { state: 'off', name: 'Can\'t reach it', line: 'Is Tailscale on, here and there?', retry: true };
   return {
-    ok: { state: 'ready', name: 'Connected', line: [helper.version ? `PocketGod ${helper.version}` : 'PocketGod', helper.launchers ? `${helper.launchers} model${helper.launchers === 1 ? '' : 's'}` : '', helper.skills ? 'your skills' : ''].filter(Boolean).join(' · ') },
+    ok: { state: 'ready', name: 'Connected', line: '' },    // (its version is under About, its models a row of their own)
     key: { state: 'off', name: 'The phone key is wrong', line: 'Type the one PocketGod\'s window shows.' },
     nokey: { state: '', name: 'Needs the phone key', line: 'PocketGod\'s window on your computer shows it.' },
     off: { state: 'off', name: 'PocketGod isn\'t running', line: 'Open it on your computer.', retry: true },
@@ -2797,8 +2765,8 @@ function drawSettingsStates() {
   const note = $('key-note');
   if (!note.dataset.hold) note.textContent = '';
   const n = launchersNow().length;
-  $('models-group').hidden = !n;
-  $('models-count').textContent = n ? `${n} on your computer` : '';
+  $('go-models').hidden = !n;
+  $('models-count').textContent = n ? (runningName() || `${n} on your computer`) : '';
   const listed = endpoints().filter((e) => !e.models).length;
   $('endpoints-count').textContent = String(listed);
   const f = fenceLook();
@@ -2879,7 +2847,6 @@ function drawEndpoints() {
   add.onclick = () => editEndpoint(null);
   list.append(add);
 }
-$('add-endpoint').onclick = () => editEndpoint(null);
 
 // ---- one endpoint: add, change, check, delete
 
@@ -3159,12 +3126,12 @@ function fenceLook() {
   if (!f) return null;
   const at = f.at ? new Date(f.at * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
   const folder = String(f.write || '').split(/[\\/]/).filter(Boolean).pop() || 'its work folder';
-  if (f.state === 'failed' && f.script) return { bad: true, name: 'The fence needs you once', line: 'On your computer: double-click fence-admin.cmd. Tap for more.' };
+  if (f.state === 'failed' && f.script) return { bad: true, name: 'The fence needs you once', line: 'On your computer: double-click fence-admin.cmd.' };
   return {
     proven: { ok: true, name: 'Fenced', line: `Agents write only to ${folder}` + (at ? ` · proven ${at}` : '') },
     'stand-in': { ok: true, name: 'Fenced (a stand-in)', line: 'For tests only: nothing is really fenced' },
     checking: { name: 'The fence', line: 'Being set up and proven…' },
-    failed: { bad: true, name: 'The fence didn\'t hold', line: 'Agents are off. Tap for what it found.' },
+    failed: { bad: true, name: 'The fence didn\'t hold', line: 'Agents are off.' },
     unsupported: { bad: true, name: 'No fence', line: 'It needs Windows: agents there aren\'t fenced.' },
     off: { name: 'No fence', line: 'Its settings have none.' },
   }[f.state] || { name: 'The fence', line: f.why || '' };
@@ -3219,17 +3186,16 @@ function drawFence(opening) {
   hero.className = 'fence-hero' + (look.bad ? ' bad' : look.ok ? ' ok' : '');
   $('fence-headline').textContent = look.name;
   $('fence-sub').textContent = f.state === 'proven' ? [at && `Proven at ${at}`, refused && `${refused} tries refused`].filter(Boolean).join(' · ')
-    : f.state === 'failed' && f.script ? 'Agents are off until then'
-      : f.state === 'failed' ? 'Agents are off' : look.line;
-  // What it means, in a sentence or two.
+    : f.state === 'failed' ? 'Agents are off' : look.line;
+  // What it means, in a sentence or two: never the line over it again.
   const extra = (f.writes || []).length;          // (paths outside it the settings let agents change: fence.agents[].writes)
   const lead = $('fence-lead');
   lead.className = 'foot fence-lead' + (look.bad ? ' bad' : '');
   lead.textContent = f.state === 'proven'
-    ? 'Everything your agents run on your computer is held at low trust. It reads as you do, and Windows refuses it every change outside one folder: making, writing, deleting, renaming. PocketGod tries all of that from inside at each start, and keeps agents off unless every try is refused.'
+    ? 'Everything your agents run on your computer is held at low trust: it reads as you do, and Windows refuses it every change outside one folder (making, writing, deleting, renaming). At each start PocketGod tries, from inside, and keeps agents off unless every try is refused.'
     : f.state === 'failed' && f.script ? `Windows needs an administrator to finish setting it up: ${f.why}`
-      : f.state === 'failed' ? `It didn't hold, so PocketGod keeps every agent off: ${f.why}`
-        : look.line;
+      : f.state === 'failed' ? `It didn't hold: ${f.why}` : '';
+  lead.hidden = !lead.textContent;
   // The one folder agents change: its name, its whole path, a copy.
   const folder = $('fence-folder');
   folder.innerHTML = '';

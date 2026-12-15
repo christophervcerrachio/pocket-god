@@ -20,8 +20,12 @@
  *     elsewhere one, with every pattern filtered over the pixel's footprint (how much of the world one pixel covers,
  *     from how far the ray has come), so nothing shimmers far off;
  *   - Reinhard's tone curve and a gamma of 2 (the look the scene has always had), the flare when a model is ready
- *     (uWake), grey while none can answer (uGray), and between two worlds a soft-edged circle growing from the centre
- *     (uWipe: the new world drawn over the old, each discarding what is the other's).
+ *     (uWake), and between two worlds a soft-edged circle growing from the centre (uWipe: the new world drawn over the
+ *     old, each discarding what is the other's). Never grey: a world always looks alive (the owner, 15 Dec 16:05);
+ *   - what no pixel can show is never worked out: a sky's details below the horizon (the fog on the floor looks there)
+ *     or above its highest hill, clouds' light where there is no cloud, the ring's halo far from it. Every world is
+ *     drawn at one size and one frame rate (app.js, DRAW), so each must fit in it: check_scene_0_0_15.py measures
+ *     them all against a plain one.
  *
  * The world's values come as 16 vec4 uniforms (uT0..uT15, below: THEME), made by theme() from palettes.js. The scene
  * is always by night, in light mode too (the owner's choice: "i like night"); no uniform arrays (iOS 16's WebGL is uneasy with them; the build refuses them).
@@ -46,7 +50,6 @@ uniform vec2 uRes;            // the drawing buffer, pixels
 uniform mat3 uRing;           // the scene's axes into the ring's own
 uniform mat3 uRingT;          // and back (its transpose: GLSL ES 1.0 has none)
 uniform vec3 uSun;            // towards the sun (the moon by night)
-uniform float uGray;          // greyed: no model can answer
 uniform float uHeart;         // the heart's glow: a model starting or working
 uniform float uWake;          // the flare when one is ready (1, fading to 0)
 uniform vec3 uWakeC;
@@ -112,6 +115,12 @@ float noise(vec2 x) {          // smooth value noise from the texture (its own b
   return texture2D(uNoise, (p + f + 0.5) / 256.0).x;
 }
 float fbm(vec2 p) { return 0.5 * noise(p) + 0.25 * noise(p * 2.03 + 17.0) + 0.125 * noise(p * 4.07 + 31.0) + 0.0625 * noise(p * 8.11 + 47.0); }
+// Three octaves, for the skies: their fourth would be finer than a pixel of the scene's picture there (and is as near
+// in sum: 0.875 + 0.0625 of the four's 0.9375 at most).
+float fbm3(vec2 p) { return 0.5 * noise(p) + 0.25 * noise(p * 2.03 + 17.0) + 0.125 * noise(p * 4.07 + 31.0) + 0.03125; }
+// Two, for what varies only broadly: a nebula's colours. (Clouds keep four: their light is the slope between two
+// samples of the same layers, which fewer layers in one would turn to noise.)
+float fbm2(vec2 p) { return 0.5 * noise(p) + 0.25 * noise(p * 2.03 + 17.0) + 0.09375; }
 // Distance to the nearest edge between cells of a Voronoi pattern (half the gap between the nearest two sites):
 // small on a crack. And which cell (its random value).
 vec2 cells(vec2 x) {
@@ -260,10 +269,14 @@ vec3 sky(vec3 d, float fw) {
   float mr = 0.028 + SKY_P * 0.05;                  // (its radius, radians)
   float disc = 1.0 - smoothstep(mr - fw, mr + fw, acos(s));
   vec2 mp = (d.xz - uSun.xz) * 12.0 / mr;
-  float seas = 0.78 + 0.22 * noise(mp * 0.5 + 9.0);
+  float seas = disc > 0.0 ? 0.78 + 0.22 * noise(mp * 0.5 + 9.0) : 1.0;   // (its seas only where it is)
   c = mix(c, SUN_COL * (1.4 * seas), disc);
   c += SUN_COL * (pow(s, 60.0) * 0.25 + pow(s, 8.0) * 0.06 * (1.0 - SKY_Q));
   c += stars(d, STARS, fw);
+#endif
+#if SKY != 10
+  // Below the horizon (the fog on the floor, a reflection looking down) no world's details show: none is drawn there.
+  if (d.y < -0.1) return c;
 #endif
 #if SKY == 2
   // Aurora: three curtains above the horizon, rays running up them, green at their foot and violet above.
@@ -274,7 +287,9 @@ vec3 sky(vec3 d, float fw) {
       float fi = float(i);
       float foot = 0.10 + 0.06 * fi + 0.07 * (noise(vec2(az * 1.7 + fi * 4.3, fi * 2.1)) - 0.5);
       float up = d.y - foot;
+      if (up < -0.012) continue;                       // (below this curtain's foot: none of it)
       float body = smoothstep(-0.012, 0.004, up) * exp(-max(up, 0.0) / (0.10 + 0.05 * fi));
+      if (body < 0.001) continue;                      // (far above it: as good as none)
       float rays = 0.45 + 0.55 * noise(vec2(az * (38.0 + 9.0 * fi) + fi * 13.0, 0.5));
       float swing = 0.5 + 0.5 * sin(az * (2.0 + fi) + fi * 2.0);
       a += body * mix(0.35, 1.0, rays) * mix(0.4, 1.0, swing) * (1.0 - 0.25 * fi);
@@ -322,9 +337,11 @@ vec3 sky(vec3 d, float fw) {
     vec2 uv = d.xz / (d.y + 0.08) * 0.9 + 4.0;
     float n = fbm(uv * 0.8);
     float cover = smoothstep(0.42 - SKY_P * 0.2, 0.74, n) * smoothstep(0.0, 0.2, d.y);
-    float lit = clamp(0.55 + 0.9 * (fbm(uv * 0.8 + uSun.xz * 0.06) - n) * -6.0, 0.0, 1.0);
-    vec3 cc = mix(ACC_B, ACC_A, lit) + SUN_COL * pow(s, 6.0) * 0.4;
-    c = mix(c, cc, cover * ACC_AMT);
+    if (cover > 0.0) {                                 // (their light only where there are clouds)
+      float lit = clamp(0.55 + 0.9 * (fbm(uv * 0.8 + uSun.xz * 0.06) - n) * -6.0, 0.0, 1.0);   // (as n: a slope)
+      vec3 cc = mix(ACC_B, ACC_A, lit) + SUN_COL * pow(s, 6.0) * 0.4;
+      c = mix(c, cc, cover * ACC_AMT);
+    }
   }
 #endif
 #if SKY == 6
@@ -333,6 +350,7 @@ vec3 sky(vec3 d, float fw) {
     float az = atan(d.x, -d.z);
     for (int i = 0; i < 3; i++) {
       float fi = float(i);
+      if (d.y > 0.020 + 0.018 * fi + (0.05 + 0.025 * fi) * 0.94 + fw || d.y < -0.05) continue;   // (above its highest)
       float hgt = 0.020 + 0.018 * fi + (0.05 + 0.025 * fi) * fbm(vec2(az * (2.2 + 1.3 * fi) + fi * 11.0, fi * 5.0));
       float m = 1.0 - smoothstep(hgt - fw, hgt + fw, d.y);
       vec3 hill = mix(SKY_HOR, ACC_A, 0.35 + 0.3 * fi);
@@ -346,16 +364,17 @@ vec3 sky(vec3 d, float fw) {
   // Nebula: clouds of two colours across the stars.
   if (d.y > -0.05) {
     vec2 uv = d.xz / (d.y + 0.45) * 1.6;
-    float n = fbm(uv + 2.0);
-    float neb = smoothstep(0.38, 0.82, n) * (0.6 + 0.4 * noise(uv * 5.0));
-    c += mix(ACC_A, ACC_B, fbm(uv * 1.7 + 9.0)) * neb * ACC_AMT;
+    float n = fbm3(uv + 2.0);
+    float neb = smoothstep(0.38, 0.82, n);
+    if (neb > 0.0) c += mix(ACC_A, ACC_B, fbm2(uv * 1.7 + 9.0)) * neb * (0.6 + 0.4 * noise(uv * 5.0)) * ACC_AMT;
   }
 #endif
 #if SKY == 8
   // Smoke: dark drifts over the glow of the fires below the horizon (the sparks are particles, rising).
   if (d.y > -0.05) {
     float az = atan(d.x, -d.z);
-    float sm = fbm(vec2(az * 3.0, d.y * 7.0) + vec2(0.0, fbm(vec2(az * 1.5, d.y * 3.0)) * 2.0));
+    float warp = 0.5 * noise(vec2(az * 1.5, d.y * 3.0)) + 0.25 * noise(vec2(az * 3.03, d.y * 6.06) + 17.0) + 0.0625;
+    float sm = fbm3(vec2(az * 3.0, d.y * 7.0) + vec2(0.0, warp * 2.0));
     c = mix(c, ACC_B, smoothstep(0.35, 0.75, sm) * 0.75 * smoothstep(0.0, 0.25, d.y + 0.03));
     c += ACC_A * 0.25 * smoothstep(0.55, 0.95, sm) * smoothstep(0.35, 0.0, d.y);
   }
@@ -500,10 +519,12 @@ vec3 floorAt(vec2 p, float fw, out vec3 n, out float gloss, out vec3 glow) {
   glow = FLOOR_C * ca * 0.6;
   return mix(FLOOR_A, FLOOR_B, wav);
 #elif FLOOR == 10
-  // Cooling lava: dark crust in plates, the molten rock glowing through the cracks between them.
+  // Cooling lava: dark crust in plates, the molten rock glowing through the cracks between them. Far off, where a
+  // pixel covers more than a plate's crack and its own colour, their average (the plates there would only shimmer).
+  float near = 1.0 - smoothstep(0.08, 0.4, w);
+  if (near <= 0.0) { glow = FLOOR_C * 0.05; return mix(FLOOR_A, FLOOR_B, 0.35); }
   vec2 qw = q + 0.45 * vec2(noise(q * 1.3), noise(q * 1.3 + 7.0));
   vec2 cr = cells(qw);
-  float near = 1.0 - smoothstep(0.08, 0.4, w);
   float vary = 0.35 + 0.65 * noise(qw * 2.2 + 3.0);
   float hot = (1.0 - smoothstep(0.006, 0.016 + w * 0.5, cr.x)) * near * vary;
   float heat = exp(-cr.x * 16.0) * vary;
@@ -752,8 +773,8 @@ vec3 render(vec3 ro, vec3 rd, inout float near) {
     if (tr > 0.0 && tr < t) { t = tr; m = 1.0; }
     if (th > 0.0 && th < t) { t = th; m = 2.0; }
 #if GLOW
-    if (b == 0) {                                     // (how near the first ray passes the ring: its halo)
-      vec3 lo = uRing * ro, ld = uRing * rd;
+    if (b == 0 && length(cross(ro, rd)) < TOR.x + TOR.y + 1.1) {   // (how near the first ray passes the ring: its
+      vec3 lo = uRing * ro, ld = uRing * rd;                         //  halo; none shows from further off)
       float tc = max(-dot(lo, ld), 0.0);
       for (int i = 0; i < 4; i++) { float s = (float(i) - 1.5) * 0.35; halo = min(halo, sdTorus(lo + ld * (tc + s))); }
     }
@@ -837,7 +858,6 @@ void main() {
   col = col / (1.0 + col);
   col = pow(col, vec3(0.5)) * 1.18;
   col += uWake * 0.10 * uWakeC;
-  col = mix(col, vec3(dot(col, vec3(0.3, 0.59, 0.11))), uGray);
 #if GRAIN
   vec2 vq = (fc - 0.5 * uRes) / uRes;               // (a vignette; the grain is laid on as it is shown)
   col *= 1.0 - 0.35 * dot(vq, vq);
@@ -1120,7 +1140,6 @@ void main() {
 precision mediump float;
 varying vec4 vCol;
 varying vec4 vShape;
-uniform float uGray;
 void main() {
   vec2 p = gl_PointCoord * 2.0 - 1.0;
   float r = length(p);
@@ -1167,7 +1186,6 @@ void main() {
   }
 #endif
   vec3 c3 = vCol.rgb * m;
-  c3 = mix(c3, vec3(dot(c3, vec3(0.3, 0.59, 0.11))), uGray);
   gl_FragColor = vec4(c3, vCol.a * m);
 }
 `;
@@ -1241,10 +1259,10 @@ void main() {
   // ---- the renderer: what app.js (and the checks' lab) draw with.
   //
   // r = renderer(gl): r.world(id, world) gets a world ready (its shaders built once, then kept); r.trace(pic, f)
-  // ray-traces the scene into a picture (a texture: 'live' while the ring moves, 'still' when it rests, drawn sharper,
-  // a band at a time: f.band, f.bands); r.show(pic, f, time) puts a picture on the screen with the world's particles
+  // ray-traces the scene into a picture (a texture, named: app.js draws one, 'live', at one size for every world, at
+  // all times); r.show(pic, f, time) puts a picture on the screen with the world's particles
   // over it. f: {w, h (the picture's size), ring (its axes, row by row), omega (its spin: radians a second about the
-  // scene's axes), gray, heart, wake, samples, from, k (between two worlds: the old one's id and how far the new one
+  // scene's axes), heart, wake, samples, from, k (between two worlds: the old one's id and how far the new one
   // has come, 0..1)}.
   const MAXP = 640;
   function renderer(gl) {
@@ -1269,9 +1287,9 @@ void main() {
       for (const n of names) u[n] = gl.getUniformLocation(prog, n);
       return { prog, u };
     }
-    const TRACE_U = ['uRes', 'uRing', 'uRingT', 'uSun', 'uGray', 'uHeart', 'uWake', 'uWakeC', 'uWipe', 'uSamples', 'uNoise']
+    const TRACE_U = ['uRes', 'uRing', 'uRingT', 'uSun', 'uHeart', 'uWake', 'uWakeC', 'uWipe', 'uSamples', 'uNoise']
       .concat(Array.from({ length: 16 }, (_, i) => 'uT' + i));
-    const PART_U = ['uTime', 'uRes', 'uRing', 'uRingT', 'uTor', 'uHeartR', 'uPA', 'uPB', 'uFade', 'uGray'];
+    const PART_U = ['uTime', 'uRes', 'uRing', 'uRingT', 'uTor', 'uHeartR', 'uPA', 'uPB', 'uFade'];
     // The full-screen triangle; the particles' random numbers (the same every time).
     const tri = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, tri);
@@ -1374,7 +1392,6 @@ void main() {
       gl.uniformMatrix3fv(u.uRing, false, byColumn(tr(f.ring)));
       gl.uniformMatrix3fv(u.uRingT, false, byColumn(f.ring));
       gl.uniform3fv(u.uSun, b.sun);
-      gl.uniform1f(u.uGray, f.gray || 0);
       gl.uniform1f(u.uHeart, f.heart || 0);
       gl.uniform1f(u.uWake, f.wake || 0);
       const m = b.w.ringA || [1, 0.7, 0.2];
@@ -1385,16 +1402,11 @@ void main() {
       for (let i = 0; i < 16; i++) gl.uniform4fv(u['uT' + i], b.theme.subarray(i * 4, i * 4 + 4));
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
-    // Ray-trace into a picture: the whole of it, or one band (f.band of f.bands, from the bottom).
+    // Ray-trace into a picture, the whole of it.
     function trace(name, f) {
       const p = pic(name, f.w, f.h);
       gl.bindFramebuffer(gl.FRAMEBUFFER, p.fb);
       gl.viewport(0, 0, f.w, f.h);
-      if (f.bands > 1) {
-        const y0 = Math.floor(f.h * f.band / f.bands), y1 = Math.floor(f.h * (f.band + 1) / f.bands);
-        gl.enable(gl.SCISSOR_TEST);
-        gl.scissor(0, y0, f.w, y1 - y0);
-      }
       const now = built[f.id];
       if (f.from && built[f.from] && f.k < 1) {
         // Between two worlds: the old where the new hasn't reached yet, the new over it with a soft edge.
@@ -1407,7 +1419,6 @@ void main() {
       } else {
         drawTrace(now, f, [0, 0.1, 0, 0]);
       }
-      gl.disable(gl.SCISSOR_TEST);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       return p;
     }
@@ -1430,7 +1441,6 @@ void main() {
       gl.uniform4f(u.uPA, a[0], a[1], a[2], ps.size || 0.02);
       gl.uniform4f(u.uPB, c[0], c[1], c[2], ps.speed || 1);
       gl.uniform1f(u.uFade, fade);
-      gl.uniform1f(u.uGray, f.gray || 0);
       if (ps.kind === 'embers') fly(b, f, time * (ps.speed || 1), ps.speed || 1);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);          // (premultiplied: light added, petals laid over)
@@ -1453,7 +1463,7 @@ void main() {
       gl.uniform1i(comp.u.uPic, 0);
       const now = built[f.id];
       const grain = (now ? now.grain : 0) * (f.from && f.k < 1 ? f.k : 1) + (f.from && f.k < 1 && built[f.from] ? built[f.from].grain * (1 - f.k) : 0);
-      gl.uniform1f(comp.u.uGrain, f.still ? grain : grain);
+      gl.uniform1f(comp.u.uGrain, grain);
       gl.uniform1f(comp.u.uSeed, Math.floor(time * 24) % 997);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       if (f.from && f.k < 1) particles(built[f.from], f, time, 1 - f.k, cw, ch);

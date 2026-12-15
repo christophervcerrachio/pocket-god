@@ -30,19 +30,21 @@ install) that is your phone's only way in. It works with any model server that s
 servers do, and with any agent that keeps chats and runs. Nothing in it is tied to one model or one agent.
 
 > [!NOTE]
-> PocketGod is young (version 0.0.14): built first for one person's computer and phones, then shared. Expect rough
+> PocketGod is young (version 0.0.15): built first for one person's computer and phones, then shared. Expect rough
 > edges, and say what you find in an issue.
 
-### 🆕 New in 0.0.14
+### 🆕 New in 0.0.15
 
-- **Sixteen worlds.** Each palette is now a 3D world of its own behind the app, not a tint: its own sky and floor,
-  its own ring (lava, ice, jade, a cut gem, neon, red lacquer with gold leaf) and what moves through it (embers,
-  snow, petals, bubbles, fireflies), ray-traced live on your phone. [See them](#-make-it-yours)
-- **Smoother and sharper.** The ring is found exactly instead of stepped toward, its edges are antialiased, and the
-  scene is drawn again only when something in it changes.
-- **The tilt has weight.** A few degrees do nothing, a larger tilt starts the ring gently, and level again it coasts
-  to a stop.
-- **More agents run in the fence**, including those that bring their own Python. Always dark, always night.
+- **One setup for any computer.** `setup.cmd` (or `setup.sh`) asks only what you alone can answer, finds the rest,
+  installs what's missing only with your yes (Python, a model and its engine, Tailscale and its Serve), and writes a
+  report. [How](docs/setup.md)
+- **Paths agents never read.** Name your keys and secrets once: they are labelled so nothing in the fence can read
+  them, and PocketGod never opens them or mentions them to agents.
+- **Every world at one size and one frame rate**, all the time: no world draws smaller or slower than another. The
+  heaviest were made lighter to fit, with no visible change. They always look alive, model or not.
+- **Less said twice**, on every screen: cleaner Settings, a simpler chat sheet, one way to each thing.
+
+Sixteen worlds behind the app since 0.0.14, each its own sky, floor, ring and particles. [See them](#-make-it-yours)
 
 All changes: [CHANGELOG.md](CHANGELOG.md).
 
@@ -71,15 +73,21 @@ All changes: [CHANGELOG.md](CHANGELOG.md).
 
 | For | File | How |
 | --- | --- | --- |
-| iPhone, iOS 16.6 or newer | [`PocketGod-0.0.14.ipa`](dist/PocketGod-0.0.14.ipa) | Unsigned: [sideload it](#iphone). For an older iPhone (from iOS 16.0), [build it for your phone](#-built-for-your-phone) |
-| Android 10 or newer | [`PocketGod-0.0.14.apk`](dist/PocketGod-0.0.14.apk) | Open it on the phone: [install it](#android) |
+| iPhone, iOS 16.6 or newer | [`PocketGod-0.0.15.ipa`](dist/PocketGod-0.0.15.ipa) | Unsigned: [sideload it](#iphone). For an older iPhone (from iOS 16.0), [build it for your phone](#-built-for-your-phone) |
+| Android 10 or newer | [`PocketGod-0.0.15.apk`](dist/PocketGod-0.0.15.apk) | Open it on the phone: [install it](#android) |
 | Your computer: Windows, macOS or Linux | This repository ([zip](https://github.com/christophervcerrachio/pocket-god/archive/refs/heads/main.zip), or `git clone`) | Python 3.10 or newer; nothing to install |
 
 ## 🚀 Quick start
 
 > [!TIP]
-> In a hurry? Give any agent on your computer the [prompt below](#-set-it-up-with-your-agent): it does steps 2 to 4 and
-> checks each one.
+> **The quick way: run the setup.** Download this repository and open its folder. On Windows, double-click
+> `setup.cmd`; on macOS or Linux, run `sh setup.sh`. It asks only what you alone can answer: which folder agents may
+> read, what they must never read, and the one folder they may write in. It finds the rest, and installs what's missing
+> only when you say yes: Python, a model and the engine that runs it, Tailscale and its Serve. Then it shows your phone
+> key and writes a report of what it found and did. Run it again any time. Details:
+> [docs/setup.md](docs/setup.md). Or give any agent on your computer the [prompt below](#-set-it-up-with-your-agent).
+
+By hand:
 
 1. **Tailscale on both.** Install [Tailscale](https://tailscale.com/download) on your computer and on your phone, and
    sign in to the same account on both. In Tailscale's admin console, under **DNS**, turn on **MagicDNS** and **HTTPS
@@ -126,7 +134,8 @@ with a shell on your computer this prompt:
 
 ```text
 Read docs/setup-for-agents.md in this repository and set PocketGod up on this computer.
-Check each step as the guide says, and ask me before anything that needs an administrator.
+Run its setup (setup.cmd --check first), check each step as the guide says,
+and ask me before anything that needs an administrator or installs something.
 ```
 
 ## 📱 Install the app
@@ -141,7 +150,7 @@ names). Either:
 
 ### Android
 
-1. Copy `PocketGod-0.0.14.apk` to the phone (a cable, a cloud drive, or the phone's browser).
+1. Copy `PocketGod-0.0.15.apk` to the phone (a cable, a cloud drive, or the phone's browser).
 2. Open it. Android asks once to let that app (Files, or the browser) install apps: allow it.
 3. Install, and open **PocketGod**.
 
@@ -189,11 +198,15 @@ read PocketGod's keys.
   many. ([More](docs/fence.md))
 - **On the phone**, the fence's sheet puts its status first, then the one folder agents can change, then every try
   from inside, in groups.
+- **What agents never read.** Paths you name (keys, signing files, recovery codes) are labelled so nothing at low
+  trust can read them. PocketGod itself never opens, lists or copies them, and leaves them out of everything agents are
+  told. Agents are told the names at the top of the folder they may read at each start, so they need not list it.
 
 ```json
 "fence": {
   "write": "C:/agents/pocket-god-work",
   "read": ["C:/agents"],
+  "off_limits": ["C:/agents/keys"],
   "agents": [{
     "name": "My agent",
     "start": ["C:/path/to/agent.exe", "serve"],

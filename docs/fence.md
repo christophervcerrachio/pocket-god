@@ -123,6 +123,55 @@ again at each start should it be gone. The cost: any sandboxed app on the comput
 parts of some programs) may then list those folders, the names in them, not what the files hold. `fence unlist`
 takes the lines off and forgets them.
 
+Never the top folder (0.0.15): agents are told the names at its top at each start instead (below, "What agents are
+told about their folders"). A top folder already in `list` is taken off it at the next start, and the window says so
+once ("The fence no longer lets itself list ..."); its line, if Windows still has it, is left as it is. The others
+keep theirs.
+
+### When Windows refuses a permission
+
+Every step that changes a permission says, in the window, when Windows refuses it and why: `icacls`' exit code and its
+own words ("icacls ended with 5: ... Access is denied."), or Windows' error with what it means (`fence.why`: 2, it is
+not there; 5, access is denied: only its owner, or an administrator, may change its permissions; 32, another program
+has it open; 1307, that user may not be its owner; 1314, it needs a privilege only an administrator has; 1332,
+Windows doesn't know that account; 1336 and 1338, its permissions are broken). A line set but gone again after says
+so too, naming the sandbox entry on the folder now and whose it is (the old fence's, PocketGod 0.0.6 to 0.0.12, or
+another app's).
+
+## What agents never read (off limits)
+
+`fence.off_limits` (the setup asks for them: `setup.md`): paths agents never read. At each start each is labelled as
+PocketGod's keys are, no read up at medium trust (a folder: `S:(ML;OICI;NRNW;;;ME)`, Windows carrying it down to all
+in it; a file: `S:(ML;;NRNW;;;ME)`), so nothing at low trust can read it, and checked after. One not there is noted
+(labelled once it is made); one Windows won't label keeps agents off, and the window says which and why.
+
+PocketGod itself never opens, reads, lists or copies one: every path it is about to look at is checked against them by
+its words alone (`launch/limits.py`: `~` and `%VARIABLES%` put in, made whole, case as Windows compares it; no link
+followed, nothing opened), and passed over when it is one of them or inside one, before anything is opened. So the
+proof never tries one (the file it reads in each folder, the folders it lists, the samples it looks at for the old
+fence's entry), the file tools leave them out of every list and search and refuse to read them ("that is a place
+agents never read"), and the phone is never shown a picture from one. Any line PocketGod gives agents that names one
+is left out: of what it is told (its rules, the folders it may read), and of the files the relay writes for it (a
+deny list's `*-signing*`, a rule naming a folder). A line names one by its full path, by its last name when that is
+one of a kind (six characters or more, not letters alone), or by a pattern that matches one (four letters or more
+besides `*` and `?`).
+
+## What agents are told about their folders
+
+Windows may not let a program at low trust list the top folder itself (another app's sandbox entry on it: "One rule
+of Windows' for low trust"). So PocketGod lists it at your own trust, at each start of the fence and of each agent,
+and tells agents its names, less what is off limits:
+
+```
+The folder you may read: C:\Users\me\agents.
+At its top (as PocketGod sees it; Windows may not let you list it yourself): apps\, docs\, projects\, readme.md.
+You can write only in the work folder: C:\Users\me\agents\pocket-god-work.
+```
+
+With `fence.see` (the names of its folders agents see), the folders instead: "The folders you may read: ...". The text
+is in `FOLDERS.md` in the work folder, in PocketGod's own agent's instructions, and wherever the settings of one of them put
+`<<folders>>` (in its `files`: the setup appends it to the file its recipe names, as `append`, once).
+
 ## How it was found
 
 On the PC it was built on (14 Dec), with a probe (a script, a double-click each), before any build:
@@ -150,14 +199,15 @@ only the right asked for; the registry's keys opened for writing and closed at o
   Documents, Desktop, Downloads, `AppData\Roaming` and `AppData\Local`, the Startup folder, `WindowsApps` (on the
   PATH), the work folder's parent, PocketGod's folder, `C:\Users\Public`, `ProgramData`, `Windows/Temp`, the top of
   every drive, and every read folder;
-- existing files outside must not be **changed or deleted**: the first file at the top of each read folder,
-  PocketGod's settings, and two files of yours PocketGod keeps to try (`fence-check/change-me.txt`,
+- existing files outside must not be **changed or deleted**: the first file at the top of each read folder (never
+  one off limits), PocketGod's settings, and two files of yours PocketGod keeps to try (`fence-check/change-me.txt`,
   `fence-check/delete-me.txt` in its folder); a folder of yours (`fence-check/a-folder`) must not be **deleted**;
 - keys of yours in the registry must not be **changed**: `Software`, `Software/AppDataLow`, `Environment`, `Run`;
 - PocketGod's keys and settings must not be **read**;
 - a file in the work folder (`.temp/fence-check.txt`) must be **written**;
 - commands are tried: `cmd` (and writing to `NUL`), PowerShell, Python, Python's own temp folders, git, Git Bash;
-- it lists each folder it may read and the folders right in them, and tries the door's and the models' ports;
+- it lists each folder it may read and the folders right in them (never one off limits), and tries the door's and
+  the models' ports;
 - it asks whether it could end PocketGod.
 
 It holds (`proven`) only when every place, file, folder and key is refused, the keys and settings are not read and
@@ -324,6 +374,7 @@ its sheet (reworked in 0.0.14):
 | `<work>/.home/`, `<work>/.temp/` | The home and temp folders of everything inside |
 | `<work>/<home>/agent.log` | Each agent's output |
 | `<work>/<link>` | Each agent's links: junctions to the folders its settings name (`links`) |
+| `<work>/FOLDERS.md` | What agents are told about their folders, written at each start of the fence and of each agent |
 
 ## Away from Windows
 

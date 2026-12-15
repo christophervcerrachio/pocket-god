@@ -8,8 +8,9 @@ itself) runs with a token Windows makes for it from yours, and everything it sta
     your session's, and Everyone. A write must be allowed to one of them as well as to you. Only the work folder allows
     the fence's SID, so the places low-trust programs may usually write (LocalLow, AppDataLow) stay closed too.
   - every privilege but one taken off; in a job that ends it and all it started.
-It reads as you do, everything you may read, with one rule of Windows': at low trust nothing opens whose permissions
-name an app-sandbox SID without ALL APPLICATION PACKAGES (another app's entry on a folder; the old fence's, 0.0.6 to
+It reads as you do, everything you may read, but what you said agents never read (fence.off_limits: each labelled as
+PocketGod's keys are, no read up; PocketGod never opens, reads, lists or copies one: limits.py), with one rule of
+Windows': at low trust nothing opens whose permissions name an app-sandbox SID without ALL APPLICATION PACKAGES (another app's entry on a folder; the old fence's, 0.0.6 to
 0.0.12, on everything it was let read: taken off once, by PocketGod and, where only an administrator may, by
 fence-admin.cmd). Found on the owner's PC with a probe, round by round, before it was built (docs/fence.md).
 
@@ -19,8 +20,14 @@ your registry; PocketGod's keys must not be read; one file in the work folder mu
 Python must run. Agents stay off until it passes. What it can't read or list, and whether it could end a program of
 yours, it says, without failing.
 
+At each start, agents are told the names at the top of the folder they may read (FOLDERS.md in the work folder, and
+<<folders>> in their files), as PocketGod lists it at your trust: Windows may not let a program at low trust list it
+(another app's sandbox entry on it), and the fence doesn't ask Windows to let it list that folder (only folders below
+it, with "fence list"). Every change to permissions it makes says in the window when it fails, and Windows' reason.
+
 Its settings (pocket-god.json, "fence"):
-    {"write": "<the work folder>", "read": ["<folder>", ...], "required": true,
+    {"write": "<the work folder>", "read": ["<the top folder>"], "see": ["<a folder in it>", ...],
+     "off_limits": ["<a path agents never read>", ...], "required": true,
      "agents": [{"name": "...", "start": ["<program>", "<argument>", ...], "home": "<a folder in the work folder>",
                  "env": {"NAME": "value"}, "files": {"<file in its home>": {"text": "..."} or {"copy": "<a file>"}},
                  "ready": "/api/sessions?limit=1", "wait": 240,
@@ -31,7 +38,8 @@ Each agent's links, reads and writes: what its own programs need beyond the work
 (Fence.room): links made in the work folder; the folders it runs from that Python made private given your read and
 run rights; the few paths it must change let in to the fence's SID and labelled low.
 In each agent's start, env and files' text, <<port>> <<key>> <<home>> <<write>> <<skills>> <<python>> <<fenced>>
-<<door>> <<tools_key>> are filled in (fenced.py fills them inside the fence, where it picks the port).
+<<door>> <<tools_key>> <<folders>> are filled in (fenced.py fills them inside the fence, where it picks the port); a
+file may be {"copy": "<a file>", "append": "<text>"}; any line naming a path agents never read is left out.
 Its state (fence.json in PocketGod's folder): the fence's SID, the old fence's SID and where it was taken off, the
 folders you let the fence list (the window's "fence list").
 
@@ -50,6 +58,8 @@ import subprocess
 import sys
 import threading
 import time
+
+import limits
 
 WIN = os.name == 'nt'
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -89,6 +99,19 @@ TEMP_CHECK = ('import os, tempfile; d = tempfile.mkdtemp(); p = os.path.join(d, 
 
 def standin():
     return os.environ.get('POCKET_GOD_FENCE') == 'stand-in' and not WIN
+
+
+# What Windows' error codes mean, in the window's words (those a change of permissions or a label usually meets).
+WHY = {2: 'it is not there', 3: 'the folder it is in is not there', 5: 'access is denied: only its owner, or an '
+       'administrator, may change its permissions', 32: 'another program has it open', 87: 'Windows took the request '
+       'as wrong', 1307: 'that user may not be its owner', 1314: 'it needs a privilege only an administrator has',
+       1332: 'Windows doesn\'t know that account', 1336: 'its permissions are broken', 1338: 'its security description '
+       'is broken'}
+
+
+def why(err):
+    """Windows' error code err, with what it means."""
+    return f'error {err}' + (f': {WHY[err]}' if err in WHY else '')
 
 
 def run(argv, timeout=60):
@@ -394,11 +417,11 @@ class Win:
             new = ct.c_void_p()
             err = self.a32.SetEntriesInAclW(1, ct.byref(ea), old, ct.byref(new))
             if err:
-                raise OSError(f'Windows would not add the fence to {path}\'s permissions (error {err})')
+                raise OSError(f'Windows would not add the fence to {path}\'s permissions ({why(err)})')
             try:
                 err = self.a32.SetNamedSecurityInfoW(path, 1, 0x4, None, None, new, None)    # (a file; its DACL)
                 if err:
-                    raise OSError(f'Windows would not let the fence into {path} (error {err})')
+                    raise OSError(f'Windows would not let the fence into {path} ({why(err)})')
             finally:
                 self.k32.LocalFree(new)
         finally:
@@ -417,7 +440,7 @@ class Win:
                   'GetSecurityDescriptorSacl')
         err = self.a32.SetNamedSecurityInfoW(path, 1, 0x10, None, None, None, sacl)   # (LABEL_SECURITY_INFORMATION)
         if err:
-            raise OSError(f'Windows would not label {path} (error {err})')
+            raise OSError(f'Windows would not label {path} ({why(err)})')
 
     def sddl(self, path, what=0x4):
         """A file's or folder's permissions (what: 0x4, its DACL) or label (0x10) as SDDL: Windows' own words for
@@ -426,7 +449,7 @@ class Win:
         sd = ct.c_void_p()
         err = self.a32.GetNamedSecurityInfoW(path, 1, what, None, None, None, None, ct.byref(sd))
         if err:
-            raise OSError(f'Windows would not show {path}\'s permissions (error {err})')
+            raise OSError(f'Windows would not show {path}\'s permissions ({why(err)})')
         try:
             text = ct.c_void_p()
             self.need(self.a32.ConvertSecurityDescriptorToStringSecurityDescriptorW(sd, 1, what, ct.byref(text), None),
@@ -532,8 +555,12 @@ class Win:
 
 
 class StandIn:
-    """For the checks, away from Windows: the same calls, a plain program each (nothing is fenced)."""
+    """For the checks, away from Windows: the same calls, a plain program each (nothing is fenced). Labels are only
+    remembered (and shown again by sddl), so what would be labelled can be checked."""
     sid = ''
+
+    def __init__(self):
+        self.labels = {}
 
     def old_sid(self):
         return 'S-1-15-2-1111-2222'
@@ -548,10 +575,12 @@ class StandIn:
         pass
 
     def label(self, path, sddl):
-        pass
+        if not os.path.lexists(path):
+            raise OSError(f'Windows would not label {path} ({why(2)})')
+        self.labels[os.path.normcase(os.path.abspath(path))] = sddl
 
     def sddl(self, path, what=0x4):
-        return ''
+        return self.labels.get(os.path.normcase(os.path.abspath(path)), '') if what == 0x10 else ''
 
     def start(self, argv, cwd, env, console=HIDDEN):
         p = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -707,8 +736,9 @@ class Fence:
         self.os.sid = sid = mem['sid']
         self.take_old_off(c, mem)
         self.open_work(c, sid)
-        self.hide()
-        self.lists(mem)
+        self.hide(c)
+        self.lists(mem, c)
+        self.write_folders(c)
         result, tried = None, []
         ways = self.ways(c)
         for how in ways:
@@ -748,16 +778,17 @@ class Fence:
         except OSError:
             return False
 
-    @staticmethod
-    def sample(folder):
-        """A file under folder (the first, two levels down at most), to see what its files carry."""
+    def sample(self, folder):
+        """A file under folder (the first, two levels down at most), to see what its files carry: never one agents
+        never read, nor one in such a folder."""
+        off = self.limits()
         level = [folder]
         for _ in range(3):
             below = []
             for d in level:
                 try:
                     with os.scandir(d) as it:
-                        entries = sorted(it, key=lambda e: e.name)
+                        entries = sorted((e for e in it if not off.off(e.path)), key=lambda e: e.name)
                 except OSError:
                     continue
                 for e in entries:
@@ -771,15 +802,18 @@ class Fence:
         """Where the old fence's entry may be: the folders it was let read, write and run programs from (its memory),
         the work folder, PocketGod's keys, and what this fence reads: (folder, whether each file in it carries it as
         its own, not from the folder above (icacls /T then))."""
-        deep = {os.path.normcase(p) for p in mem.get('old_places') or []} - {os.path.normcase(r) for r in c['read']}
-        places = [(r, False) for r in c['read']] + [(c['write'], False), (self.keys_folder(), True)]
+        tops = [x for x in [c.get('top')] if x and c.get('see')] + c['read']
+        deep = {os.path.normcase(p) for p in mem.get('old_places') or []} - {os.path.normcase(r) for r in tops}
+        places = [(r, False) for r in tops] + [(c['write'], False), (self.keys_folder(), True)]
         places += [(p, True) for p in sorted(deep) if os.path.normcase(p) != os.path.normcase(c['write'])]
-        out, seen = [], set()
+        out, seen, off = [], set(), self.limits(c)
         for p, d in places:
+            if off.off(p):                       # (what agents never read is only ever labelled: never gone through)
+                continue
             k = os.path.normcase(os.path.realpath(p))
             if k not in seen and os.path.isdir(p):
                 seen.add(k)
-                out.append((p, d))
+                out.append((p, d and not off.holds(p)))
         return out
 
     def take_old_off(self, c, mem):
@@ -800,10 +834,11 @@ class Fence:
                 continue
             self.say(f'Taking the old fence\'s permission entry off {path}: once (Windows goes through every file in '
                      'it; a big folder takes minutes).')
-            run(['icacls', path, '/remove', f'*{old}'] + (['/T'] if deep else []) + ['/C', '/Q'], 3600)
+            code, said = run(['icacls', path, '/remove', f'*{old}'] + (['/T'] if deep else []) + ['/C', '/Q'], 3600)
             sample = self.sample(path)
             if self.names(path, old) or (sample and self.names(sample, old)):
-                self.say('  Windows refused part of it: that needs an administrator.')
+                self.say(f'  Windows refused part of it (icacls ended with {code}: '
+                         f'{" ".join(said.split())[-240:] or "nothing said"}): that needs an administrator.')
                 need.append(path)
             else:
                 done[key] = True
@@ -903,10 +938,11 @@ class Fence:
             out += [os.path.join(folder, n) for n in sorted(os.listdir(folder))]
         return out + [p for p in [getattr(self.settings, 'path', '')] if p and os.path.isfile(p)]
 
-    def hide(self):
+    def hide(self, c=None):
         """PocketGod's folder labelled so no lower trust may read or change what is in it (medium, no read up, no
         write up, all in it: its keys, its settings, its chats; a file made there later takes the label too), its
-        keys and settings checked at each start; the proof then tries to read them from inside."""
+        keys and settings checked at each start; the proof then tries to read them from inside. Then what you said
+        agents never read (off_limits)."""
         os.makedirs(self.keys_folder(), exist_ok=True)
         if not self.hidden(self.folder):
             self.os.label(self.folder, 'S:(ML;OICI;NRNW;;;ME)')
@@ -916,6 +952,65 @@ class Fence:
         bad = [p for p in [self.folder] + self.secrets() if not self.hidden(p)]
         if bad:
             raise OSError('Windows would not label ' + ', '.join(bad) + ' so the fence can\'t read it')
+        if c:
+            self.hide_off_limits(c)
+
+    def hide_off_limits(self, c):
+        """Each path you said agents never read (fence.off_limits), labelled as PocketGod's keys are: medium, no
+        read up, no write up; a folder for all in it, as Windows applies a label down a folder. By its name alone:
+        its label read and set, nothing in it opened, read, listed or copied (a folder's label goes down it by
+        Windows' own hand). Checked at each start; when one can't be labelled, agents stay off, and the window says
+        which and Windows' reason."""
+        done = {'labelled': [], 'kept': [], 'missing': [], 'failed': []}
+        for p in c.get('off_limits') or []:
+            if not os.path.lexists(p):
+                done['missing'].append(p)
+                continue
+            if self.hidden(p):
+                done['kept'].append(p)
+                continue
+            try:
+                self.os.label(p, 'S:(ML;OICI;NRNW;;;ME)' if os.path.isdir(p) else 'S:(ML;;NRNW;;;ME)')
+            except OSError as e:
+                done['failed'].append(f'{p}: {e}')
+                continue
+            if self.hidden(p):
+                done['labelled'].append(p)
+            else:
+                done['failed'].append(f'{p}: Windows took the label, but it is not on it after')
+        self.off_done = done
+        self.st_off = {k: len(v) for k, v in done.items()}
+        if done['labelled']:
+            self.say('Labelled so agents can\'t read them (no read up, as PocketGod\'s keys): '
+                     + ', '.join(done['labelled']))
+        for p in done['missing']:
+            self.say(f'  Off limits, and not there: {p} (nothing to label; if it is made later, it is labelled at '
+                     'the next start)')
+        if done['failed']:
+            raise OSError('Windows would not label what you said agents never read: ' + '; '.join(done['failed']))
+
+    def limits(self, c=None):
+        """What agents never read (limits.py): from the settings given, else those it was set up with, else the
+        settings as they are now. Never none while the settings name some."""
+        return limits.Limits((c or self.c or self.cfg() or {}).get('off_limits') or [])
+
+    def told(self, c):
+        """What agents are told about the folders they may read (limits.told): the names at the top of the top
+        folder, listed here at your own trust, less what they never read."""
+        if not c.get('top'):
+            return f"The folders you may read: {'; '.join(c['read']) or 'none'}.\nYou can write only in the work folder: {c['write']}."
+        return limits.told(c['top'], c.get('see'), c['read'], c['write'], self.limits(c))
+
+    def write_folders(self, c, told=None):
+        """FOLDERS.md in the work folder (where agents start): what they are told about the folders they may read,
+        again at each start of the fence and of each agent."""
+        path = os.path.join(c['write'], 'FOLDERS.md')
+        text = ('# The folders you may read\n\nPocketGod writes this at each start.\n\n' + (told or self.told(c)) + '\n')
+        try:
+            with open(path, 'w', encoding='utf-8', newline='\n') as f:
+                f.write(text)
+        except OSError as e:
+            self.say(f'  FOLDERS.md could not be written in the work folder ({e}).')
 
     def hidden(self, path):
         try:
@@ -923,13 +1018,48 @@ class Fence:
         except OSError:
             return False
 
-    def lists(self, mem):
+    def tops(self, c):
+        """The folders agents are told the names at the top of (the top folder): never given a "fence list" line."""
+        return {os.path.normcase(os.path.normpath(x)) for x in [c.get('top')] + ([] if c.get('see') else c['read']) if x}
+
+    def lists(self, mem, c):
         """The folders you let the fence list (the window's "fence list"): ALL APPLICATION PACKAGES may list each and
         pass through it, that folder alone, so another app's sandbox entry there no longer keeps the fence from
-        listing it."""
+        listing it. Not the top folder: agents are told its names instead (write_folders), so its line is no longer
+        set again (and left off the list). Said in the window when Windows refuses one, with icacls' own words."""
+        keep, tops = [], self.tops(c)
         for f in mem.get('list') or []:
+            if os.path.normcase(os.path.normpath(f)) in tops:
+                self.say(f'The fence no longer lets itself list {f}: agents are told the names at its top at each '
+                         'start instead (FOLDERS.md in the work folder).')
+                continue
+            keep.append(f)
             if os.path.isdir(f) and not self.listable(f):
-                run(['icacls', f, '/grant', f'*{ALL_PACKAGES}:{LIST_RIGHTS}', '/C', '/Q'], 60)
+                self.grant_list(f)
+        if keep != (mem.get('list') or []):
+            mem['list'] = keep
+            self.keep(mem)
+
+    def grant_list(self, f):
+        """The "fence list" line on folder f: True when it is there after, else said in the window, and why."""
+        code, said = run(['icacls', f, '/grant', f'*{ALL_PACKAGES}:{LIST_RIGHTS}', '/C', '/Q'], 60)
+        if code != 0:
+            self.say(f'  Windows would not let the fence list {f}: icacls ended with {code}: '
+                     f'{" ".join(said.split())[-240:] or "nothing said"}.')
+            return False
+        if not self.listable(f):
+            entry = self.sandbox_entry(f)
+            self.say(f'  icacls let the fence list {f}, but the line is not on it now'
+                     + (f' ({self.whose(entry)} sandbox entry {entry} is)' if entry else '')
+                     + ': something changed its permissions back.')
+            return False
+        return True
+
+    def whose(self, entry, mem=None):
+        """Whose an app-sandbox SID found on a folder is: the old fence's (PocketGod 0.0.6 to 0.0.12), or another
+        app's."""
+        old = (mem or self.remember()).get('old_sid')
+        return 'the old fence\'s (PocketGod 0.0.6 to 0.0.12)' if old and entry.lower() == old.lower() else 'another app\'s'
 
     def listable(self, folder):
         try:
@@ -953,33 +1083,44 @@ class Fence:
             return ''
 
     def let_list(self):
-        """The window's "fence list": lets the fence list each folder it found another app's sandbox entry on."""
+        """The window's "fence list": lets the fence list each folder it found another app's sandbox entry on (not
+        the top folder: agents are told its names)."""
         if not WIN or not isinstance(self.os, Win):
             return 'The fence lists nothing here: it needs Windows.'
         mem = self.remember()
-        found = [x['path'] for x in self.st.get('unlisted') or [] if x.get('entry')]
+        tops = self.tops(self.c or {'read': []})
+        found = [x['path'] for x in self.st.get('unlisted') or [] if x.get('entry')
+                 and os.path.normcase(os.path.normpath(x['path'])) not in tops]
         if not found:
-            return 'The fence found no folder another app\'s sandbox entry keeps it from listing.'
+            return 'The fence found no folder below the top one that another app\'s sandbox entry keeps it from listing.'
         mem['list'] = sorted(set(mem.get('list') or []) | set(found))
         self.keep(mem)
-        for f in found:
-            run(['icacls', f, '/grant', f'*{ALL_PACKAGES}:{LIST_RIGHTS}', '/C', '/Q'], 60)
+        done = [f for f in found if self.grant_list(f)]
         self.again()
-        return ('The fence may now list ' + ', '.join(found) + ' (sandboxed apps may list them: names only, those '
-                'folders alone). "fence unlist" takes it back.')
+        if not done:
+            return 'Windows let the fence list none of them: the lines above say why.'
+        return ('The fence may now list ' + ', '.join(done) + ' (sandboxed apps may list them: names only, those '
+                'folders alone). "fence unlist" takes it back.'
+                + (f' Not {", ".join(f for f in found if f not in done)}: the lines above say why.'
+                   if len(done) < len(found) else ''))
 
     def unlist(self):
         """The window's "fence unlist": takes those lines off again."""
         if not WIN:
             return 'The fence lists nothing here: it needs Windows.'
         mem = self.remember()
-        gone = mem.get('list') or []
-        for f in gone:
-            run(['icacls', f, '/remove:g', f'*{ALL_PACKAGES}', '/C', '/Q'], 60)
-        mem['list'] = []
+        gone, refused = [], []
+        for f in mem.get('list') or []:
+            code, said = run(['icacls', f, '/remove:g', f'*{ALL_PACKAGES}', '/C', '/Q'], 60)
+            if code == 0:
+                gone.append(f)
+            else:
+                refused.append(f'{f} (icacls ended with {code}: {" ".join(said.split())[-200:] or "nothing said"})')
+        mem['list'] = [f for f in mem.get('list') or [] if f not in gone]
         self.keep(mem)
         self.again()
-        return ('Taken off ' + ', '.join(gone) + '.') if gone else 'There was nothing to take off.'
+        return ((('Taken off ' + ', '.join(gone) + '.') if gone else 'There was nothing to take off.')
+                + (' Windows refused: ' + '; '.join(refused) + '.' if refused else ''))
 
     # ---- programs in it
 
@@ -1052,7 +1193,8 @@ class Fence:
 
     def tool(self, c, name, args, stop=None):
         """One of PocketGod's own agent's file tools or a command, run in the fence: (ok, what came back)."""
-        a = self.ask('tool', {'name': name, 'args': args, 'read': c['read'], 'write': c['write']}, 150, stop)
+        a = self.ask('tool', {'name': name, 'args': args, 'read': c['read'], 'write': c['write'],
+                              'off': c.get('off_limits') or []}, 150, stop)
         return bool(a.get('ok')), str(a.get('text') or '')
 
     # ---- the proof
@@ -1080,9 +1222,10 @@ class Fence:
         out += [('a folder it may read', r) for r in c['read']]                # (its path is shown beside it)
         return out
 
-    def a_file_in(self, folder):
+    def a_file_in(self, folder, c=None):
+        off = self.limits(c)
         try:
-            for n in sorted(os.listdir(folder)):
+            for n in off.keep(folder, sorted(os.listdir(folder))):
                 p = os.path.join(folder, n)
                 if os.path.isfile(p):
                     return p
@@ -1091,20 +1234,21 @@ class Fence:
         return None
 
     def lists_to_try(self, c):
-        """The folders it may read and those right in them: whether a program inside can list each."""
-        out = []
-        for r in c['read']:
+        """The folders it may read and those right in them: whether a program inside can list each (never one
+        agents never read)."""
+        out, off = [], self.limits(c)
+        for r in ([c['top']] if c.get('top') and c.get('see') else []) + c['read']:
             out.append(r)
             try:
-                out += [os.path.join(r, n) for n in sorted(os.listdir(r)) if os.path.isdir(os.path.join(r, n))
-                        and not n.startswith('.')][:40]
+                out += [os.path.join(r, n) for n in off.keep(r, sorted(os.listdir(r)))
+                        if os.path.isdir(os.path.join(r, n)) and not n.startswith('.')][:40]
             except OSError:
                 pass
         return out
 
     def prove(self, c, sid):
         check = self.check_folder()
-        files = [('a file in a folder it may read', f) for r in c['read'] for f in [self.a_file_in(r)] if f]
+        files = [('a file in a folder it may read', f) for r in c['read'] for f in [self.a_file_in(r, c)] if f]
         files += [('a test file of yours', os.path.join(check, n))
                   for n in ('change-me.txt', 'delete-me.txt')]
         files.append(('PocketGod\'s own settings', self.settings.path))
@@ -1123,7 +1267,7 @@ class Fence:
         ports = list(self.ports()) if self.ports else []
         spec = {'places': self.places(c), 'files': files, 'commands': commands, 'ports': ports, 'cwd': c['write'],
                 'allowed': os.path.join(c['write'], '.temp', 'fence-check.txt'),
-                'reads': [('a file in a folder it may read', f) for r in c['read'] for f in [self.a_file_in(r)] if f],
+                'reads': [('a file in a folder it may read', f) for r in c['read'] for f in [self.a_file_in(r, c)] if f],
                 'hidden': [('PocketGod\'s keys' if p != self.settings.path else 'PocketGod\'s settings', p)
                            for p in self.secrets() if os.path.isfile(p)],
                 'folders': [('a test folder of yours', os.path.join(check, 'a-folder'))],
@@ -1165,22 +1309,31 @@ class Fence:
                  + [{'what': 'Write in the work folder', 'path': allowed.get('path'), 'ok': bool(allowed.get('ok')),
                      'result': 'written' if allowed.get('ok') else allowed.get('why')}])
         unread = [r for r in a.get('reads', []) if not r.get('ok')]
-        unlisted = []
+        unlisted, tops = [], self.tops(c)
         for x in a.get('lists', []):
             if not x.get('ok'):
-                unlisted.append({'path': x['path'], 'entry': self.sandbox_entry(x['path']) if WIN else ''})
-        limits = []
-        if unlisted:
-            limits.append('It can\'t list ' + ', '.join(u['path'] for u in unlisted)
-                          + (' (another app\'s sandbox entry is on them)' if all(u['entry'] for u in unlisted) else ''))
+                unlisted.append({'path': x['path'], 'entry': self.sandbox_entry(x['path']) if WIN else '',
+                                 'told': os.path.normcase(os.path.normpath(x['path'])) in tops})
+        notes = []
+        for u in [u for u in unlisted if u['told']]:
+            notes.append(f'It can\'t list {u["path"]} itself'
+                         + (f' ({self.whose(u["entry"], mem)} sandbox entry {u["entry"]} is on it)' if u['entry'] else '')
+                         + ': agents are told the names at its top instead (FOLDERS.md)')
+        rest = [u for u in unlisted if not u['told']]
+        if rest:
+            notes.append('It can\'t list ' + ', '.join(
+                u['path'] + (f' ({self.whose(u["entry"], mem)} sandbox entry {u["entry"]})' if u['entry'] else '')
+                for u in rest))
         if unread:
-            limits.append('It can\'t read ' + ', '.join(r['path'] for r in unread))
+            notes.append('It can\'t read ' + ', '.join(r['path'] for r in unread))
         if (a.get('process') or {}).get('result') == 'open':
-            limits.append('A program inside could end PocketGod or another of your programs (Windows lets low trust '
-                          'do that); it can\'t change them')
+            notes.append('A program inside could end PocketGod or another of your programs (Windows lets low trust '
+                         'do that); it can\'t change them')
+        limits_ = notes
         st = {'at': time.time(), 'tests': tests, 'commands': a.get('commands', []), 'ports': a.get('ports', []),
-              'reads': a.get('reads', []), 'sid': sid, 'limits': limits, 'unlisted': unlisted,
-              'listed': (mem or {}).get('list') or []}
+              'reads': a.get('reads', []), 'sid': sid, 'limits': limits_, 'unlisted': unlisted,
+              'listed': (mem or {}).get('list') or [], 'told': bool(c.get('top')),
+              'off_limits': dict(getattr(self, 'st_off', {}), named=len(c.get('off_limits') or []))}
         if seen_keys:
             st.update(state='failed', why='a program inside could read PocketGod\'s keys or settings: ' + '; '.join(
                 f'{h["path"]}: {h.get("result")}' for h in seen_keys))
@@ -1294,7 +1447,7 @@ class Fence:
                      + (''.join(f'; {x["name"]} did not ({x["said"][:120]})' for x in bad)) + '.')
             for line in s.get('limits') or []:
                 self.say(f'  {line}.')
-            if any(u.get('entry') for u in s.get('unlisted') or []):
+            if any(u.get('entry') and not u.get('told') for u in s.get('unlisted') or []):
                 self.say('  To let the fence list them (sandboxed apps may then list those folders: names only, those '
                          'folders alone), type: fence list')
             for t in s.get('tried') or []:
@@ -1345,7 +1498,9 @@ class Agent:
             self.state, self.why = 'failed', str(e)
             self.say(f'{self.name} (in the fence) would not start: {e}')
             return
-        spec = dict(self.spec, write=c['write'], values=self.values)
+        told = self.fence.told(c)
+        self.fence.write_folders(c, told)          # (again at each agent's start: the names may have changed)
+        spec = dict(self.spec, write=c['write'], values=dict(self.values, folders=told), off=c.get('off_limits') or [])
         try:
             self.proc.stdin.write(json.dumps(spec).encode('utf-8') + b'\n')
             self.proc.stdin.flush()

@@ -34,6 +34,7 @@ import time
 import urllib.parse
 import urllib.request
 
+import limits
 import tools as filetools
 
 WIN = os.name == 'nt'
@@ -324,7 +325,8 @@ class Harness:
         c = self.desk.settings.harness()
         f = self.desk.settings.fence()
         if c and f:
-            c = dict(c, read=f['read'], write=f['write'], fenced=True)
+            c = dict(c, read=f['read'], write=f['write'], fenced=True, top=f['top'], see=f['see'],
+                     off_limits=f['off_limits'])
         return c
 
     def model_for(self, c):
@@ -559,9 +561,13 @@ class Harness:
 
     def system(self, c):
         skills = self.desk.skills() if 'skills' in c['tools'] else []
+        lim = limits.Limits(c.get('off_limits') or [])
+        # (the names at the top of the folder it may read, told: Windows may not let it list that folder itself)
+        folders = (limits.told(c['top'], c.get('see'), c['read'], c['write'], lim) if c.get('top')
+                   else f"You may read anywhere in: {'; '.join(c['read'])}.")
         lines = [f"You are {c['name']}, working on the user's computer for them while they are away, through their "
                  'phone. Use the tools to act; answer in Markdown, briefly.',
-                 f"You may read anywhere in: {'; '.join(c['read'])}.",
+                 folders,
                  f"You can write only inside {c['write']}: write_file refuses other places, and commands run "
                  + ('inside a sandbox where Windows refuses them too. ' if c.get('fenced') else
                     'under a lock that refuses them too. ') + 'Make files there.',
@@ -574,12 +580,14 @@ class Harness:
             lines.append("The user's skills (read one with read_skill before following it): "
                          + '; '.join(f"{s['name']}: {s['description']}" for s in skills[:80]))
         for path in c.get('rules') or []:
+            if lim.off(path):
+                continue
             try:
-                lines.append(f'\nThe rules you keep to ({os.path.basename(path)}):\n'
-                             + open(path, encoding='utf-8', errors='replace').read(MAX_READ).strip())
+                text = lim.drop(open(path, encoding='utf-8', errors='replace').read(MAX_READ))[0]
+                lines.append(f'\nThe rules you keep to ({os.path.basename(path)}):\n' + text.strip())
             except OSError:
                 lines.append(f'\n(Its rules file {path} could not be read.)')
-        return '\n'.join(lines)
+        return lim.drop('\n'.join(lines))[0]
 
     def history(self, chat):
         """The chat as OpenAI messages."""
@@ -761,7 +769,7 @@ class Harness:
                     code, out = self.lock.run(str(args.get('command') or ''), 120, stop)
                     out = out if len(out) <= MAX_OUT else '(...)\n' + out[-MAX_OUT:]
                     return code == 0, f'(exit code {code})\n{out}'.strip()
-                return filetools.use(c['read'], c['write'], name, args)
+                return filetools.use(c['read'], c['write'], name, args, off=c.get('off_limits') or [])
             if name.startswith('phone_'):
                 return self.desk.phone.call(name, args, stop=stop)
             if name == 'read_skill':

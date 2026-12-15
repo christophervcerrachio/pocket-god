@@ -602,7 +602,10 @@ button.row:active, .model:active { background: var(--fill2); }
 #endpoint-list .ep-name { flex: 1; min-width: 0; }
 #endpoint-list .row .value { margin-left: 12px; }
 #endpoint-list .chev { margin-left: 8px; }
-#models-group .row .value, #go-endpoints .value { margin-left: auto; margin-right: 6px; }
+#go-models .value, #go-endpoints .value, #cs-model-btn .value { margin-left: auto; margin-right: 6px; }
+#cs-model-btn .value { display: inline-flex; align-items: center; gap: 6px; }
+#cs-model-btn:disabled { opacity: 1; cursor: default; }          /* (a chat whose model isn't chosen here: a plain row) */
+#cs-model-btn:disabled .value { margin-right: 0; }
 #go-models, #go-endpoints { justify-content: flex-start; }
 .lead .light-slot.mini { vertical-align: -0.25em; }
 .lead { display: flex; align-items: center; }
@@ -700,7 +703,6 @@ button.row:active, .model:active { background: var(--fill2); }
 
 /* ---- Colors: the palettes, each a little scene of its own (its sky, its floor, its ring and heart, glowing), the one
    picked ringed in the tint. They fill the row: four on a phone, more on a wider screen. */
-.section-value { float: right; font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--label2); }
 #palettes { display: grid; grid-template-columns: repeat(auto-fill, minmax(4.25rem, 1fr)); gap: 16px 12px; padding: 14px 14px 12px; }
 .swatch { display: grid; gap: 7px; justify-items: center; align-content: start; min-height: 44px; border-radius: var(--r-l); }
 .sw-art { position: relative; display: block; width: 100%; aspect-ratio: 1; border-radius: var(--r-l); overflow: hidden;

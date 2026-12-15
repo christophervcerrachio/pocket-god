@@ -5,8 +5,10 @@ only), that a build's `play.cmd` runs in a window that stays open while the phon
 this computer over Tailscale, and only that (0.0.9: no page on this computer, no browser tab; the app carries the
 page). Closing the window stops it. Its parts: `serve.py` (the door and the window), `settings.py` (its settings),
 `keys.py` (the keys), `models.py` (the launchers), `harness.py` (its own agent: `harness.md`), `discover.py` (what it
-finds on the computer, and Tailscale), `fence.py`, `fenced.py` and `tools.py` (the fence: `fence.md`), `phone.py`
-(the phone's files: `phone-files.md`). Setting it up on a new computer, step by step: `setup-for-agents.md`.
+finds on the computer, and Tailscale), `fence.py`, `fenced.py`, `tools.py` and `limits.py` (the fence, and what agents
+never read: `fence.md`), `phone.py` (the phone's files: `phone-files.md`), `setup.py` (the setup, `setup.cmd`:
+`setup.md`) and `gate.py` (its own model gate, for a computer with none: `setup.md`). Setting it up on a computer: run
+`setup.cmd` (`setup.md`); by hand, step by step: `setup-for-agents.md`.
 
 ## What it does
 
@@ -26,7 +28,7 @@ finds on the computer, and Tailscale), `fence.py`, `fenced.py` and `tools.py` (t
 | `POST /models/start {"model", "force"}` | Start one, or switch to it: `202` and it starts; `200 {"already": true}`; `409 busy` while the model answers (unless `force`); `409 switching`; `404 no_model` |
 | `POST /models/stop {"force"}` | Stop the one running, the same answers |
 | `GET /skills` | `{"skills": [{"name", "description"}]}` from each `<name>/SKILL.md` in the skills folder |
-| `GET /media?path=<path>` | A picture an answer named: only a picture (png, jpg, gif, webp), only from inside the pictures folders, else 404 |
+| `GET /media?path=<path>` | A picture an answer named: only a picture (png, jpg, gif, webp), only from inside the pictures folders, never from a place agents never read (`fence.off_limits`, checked by its words first), else 404 |
 | `/e/<agent>/<path>` | Any agent PocketGod started in the fence, through its relay (`fence.md`) |
 | `GET /phone/next`, `POST /phone/answer {"id", "ok", "text"}` | The phone takes the agents' requests for its files, one at a time (held 25 s when there is none), and answers (`phone-files.md`) |
 | `POST /phone-tools/call {"tool", "args"}` | (the agents' tools key, `X-PocketGod-Tools-Key`, not the phone's) agents in the fence ask for the phone's files: the phone's answer comes back |
@@ -118,9 +120,17 @@ found and what it added; the settings stay yours to change.
     "name": "PocketGod", "model": "my-model", "read": ["C:/agents"], "write": "C:/agents/pocket-god-work",
     "tools": ["files", "write", "skills", "web", "commands"], "ask": ["commands", "web"], "steps": 40,
     "rules": ["C:/agents/rules.md"]
-  }
+  },
+  "fence": {
+    "write": "C:/agents/pocket-god-work", "read": ["C:/agents"], "see": ["notes", "projects"],
+    "off_limits": ["C:/agents/projects/signing", "C:/agents/recovery-codes.txt"], "required": true, "agents": []
+  },
+  "setup": {"home": "D:/pocket-god-files", "engine": "D:/pocket-god-files/engines/llama.cpp/b9999-vulkan/llama-server.exe",
+            "recipes": ["C:/agents/my-recipes"]}
 }
 ```
+
+Most of it the setup writes (`setup.cmd`: `setup.md`): it asks what only you can answer and finds the rest.
 
 Made fresh, it holds the model servers found on this computer (above), no launchers, and
 `"harness": {"read": ["~"], "write": "~/pocket-god-work"}`: its own agent, thinking with the first model's server
@@ -144,7 +154,8 @@ Every part may be left out; a part it can't use is named in the window and skipp
 | `skills` | A folder of skills, `<name>/SKILL.md` each |
 | `pictures` | The folders whose pictures the phone may be shown |
 | `harness` | Its own agent (`harness.md`): `model` (an endpoint's id; when left out, the first model's server), `read`, `write`, `tools`, `ask`, `steps`, `rules` |
-| `fence` | The fence (`fence.md`): `write`, `read`, `required`, `agents` (each with what its own programs need beyond the work folder: `links`, `reads`, `writes`; a `strict` from 0.0.11 is passed over) |
+| `fence` | The fence (`fence.md`): `write`, `read` (its first: the top folder), `see` (which of its folders agents see; all when left out), `off_limits` (paths agents never read: labelled, never opened), `required`, `agents` (each with what its own programs need beyond the work folder: `links`, `reads`, `writes`; its `files`, each `text` or `copy`, with `append` after; a `strict` from 0.0.11 is passed over) |
+| `setup` | What the setup keeps for its next run (`setup.md`): `home` (where it puts what it fetches), `engine` (the model server it found or installed), `recipes` (more folders of agents' recipes) |
 
 ## Starting and stopping models
 

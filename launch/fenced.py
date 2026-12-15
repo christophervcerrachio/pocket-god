@@ -200,7 +200,8 @@ def proof(spec):
 
 def tool(call):
     import tools
-    ok, text = tools.use(call.get('read') or [], call['write'], call['name'], call.get('args') or {})
+    ok, text = tools.use(call.get('read') or [], call['write'], call['name'], call.get('args') or {},
+                         off=call.get('off') or [])
     return {'ok': ok, 'text': text}
 
 
@@ -210,6 +211,20 @@ def fill(text, values):
     for k, v in values.items():
         text = text.replace(f'<<{k}>>', str(v))
     return text
+
+
+def leave_out(data, off):
+    """A file's bytes less every line that names a path agents never read (off: those paths; limits.py: by their
+    words, or a pattern that matches one), when it is text; else as it was."""
+    import limits
+    lim = limits.Limits(off)
+    if not lim:
+        return data
+    try:
+        text = data.decode('utf-8')
+    except UnicodeDecodeError:
+        return data
+    return lim.drop(text)[0].encode('utf-8')
 
 
 def free_port():
@@ -255,6 +270,9 @@ class Relay:
                 data = open(how['copy'], 'rb').read()
             else:
                 data = fill(how.get('text') or '', values).encode('utf-8')
+            if how.get('append'):
+                data += fill(how['append'], values).encode('utf-8')
+            data = leave_out(data, s.get('off') or [])
             with open(path, 'wb') as f:
                 f.write(data)
         env = dict(os.environ)

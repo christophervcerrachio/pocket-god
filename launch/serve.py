@@ -63,6 +63,7 @@ from harness import Harness                                                     
 from fence import Agent, Fence, FENCED                                               # noqa: E402
 from phone import Phone                                                              # noqa: E402
 import discover                                                                      # noqa: E402
+import limits                                                                        # noqa: E402
 
 BUILD = os.path.dirname(HERE)
 PHONE_PORT = int(os.environ.get('POCKET_GOD_PHONE_PORT') or 8095)
@@ -391,8 +392,14 @@ class Desk:
         return h.send_json(404, {'error': {'type': 'not_found', 'message': f'PocketGod has no {method} {path}.'}})
 
     def media(self, h, path):
-        """A picture from this computer, for the app to show: only a picture, and only from the pictures folders."""
-        real = os.path.realpath(path.strip().strip('"\'`')) if path else ''
+        """A picture from this computer, for the app to show: only a picture, only from the pictures folders, never
+        one from a place agents never read (asked by its words first: nothing of it opened)."""
+        f = self.settings.fence() or {}
+        lim = limits.Limits(f.get('off_limits') or [])
+        raw = path.strip().strip('"\'`') if path else ''
+        real = os.path.realpath(raw) if raw and not lim.off(raw) else ''
+        if real and lim.off(real):
+            real = ''
         inside = any(os.path.normcase(real).startswith(os.path.normcase(root) + os.sep)
                      for root in self.settings.pictures())
         kind = PICTURES.get(os.path.splitext(real)[1].lower())

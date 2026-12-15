@@ -1,13 +1,17 @@
 """The file tools PocketGod's own agent uses, kept apart so the same code runs in two places: inside the fence
 (fenced.py tool, the usual way: Windows itself then keeps every write in the work folder) and in PocketGod's own
 process (harness.py, when the settings have no fence). Each takes the folders it may read and the one it may write,
-checks a path against them after its links are followed, and returns (ok, text). Standard library only.
+checks a path against them after its links are followed, and returns (ok, text). What agents never read (off: the
+settings' fence.off_limits, limits.py) is refused by its words before anything is opened, and left out of every list
+and search. Standard library only.
 """
 
 import fnmatch
 import os
 import subprocess
 import time
+
+import limits
 
 WIN = os.name == 'nt'
 MAX_READ = 100_000
@@ -20,8 +24,16 @@ def inside(path, root):
     return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
 
 
-def readable(read, write, path):
-    p = os.path.realpath(os.path.expanduser(str(path or '').strip().strip('"')))
+NONE = limits.Limits()
+
+
+def readable(read, write, path, lim=NONE):
+    raw = os.path.expanduser(str(path or '').strip().strip('"'))
+    if lim.off(raw):                                    # (by its words first: nothing of it opened)
+        raise PermissionError('that is a place agents never read')
+    p = os.path.realpath(raw)
+    if lim.off(p):
+        raise PermissionError('that is a place agents never read')
     if not any(inside(p, r) for r in list(read) + [write]):
         raise PermissionError(f"{p} is outside the folders it may read ({'; '.join(read)})")
     return p
@@ -35,11 +47,11 @@ def writable(write, path):
     return p
 
 
-def list_files(read, write, args):
-    p = readable(read, write, args.get('path'))
+def list_files(read, write, args, lim=NONE):
+    p = readable(read, write, args.get('path'), lim)
     pattern = args.get('pattern') or '*'
     rows = []
-    for n in sorted(os.listdir(p), key=str.lower)[:2000]:
+    for n in lim.keep(p, sorted(os.listdir(p), key=str.lower)[:2000]):
         q = os.path.join(p, n)
         if os.path.isdir(q):
             rows.append(n + ('\\' if WIN else '/'))
@@ -48,8 +60,8 @@ def list_files(read, write, args):
     return True, '\n'.join(rows[:500]) or '(empty)'
 
 
-def read_file(read, write, args):
-    p = readable(read, write, args.get('path'))
+def read_file(read, write, args, lim=NONE):
+    p = readable(read, write, args.get('path'), lim)
     if os.path.getsize(p) > 50_000_000:
         return False, 'That file is too big to read here.'
     data = open(p, 'rb').read(MAX_READ * 20)
@@ -63,14 +75,14 @@ def read_file(read, write, args):
     return True, part + (f'\n(... {len(lines)} lines in all: read on with offset)' if more else '')
 
 
-def search_files(read, write, args):
-    p = readable(read, write, args.get('path'))
+def search_files(read, write, args, lim=NONE):
+    p = readable(read, write, args.get('path'), lim)
     want, pattern, hits = str(args.get('text') or '').lower(), args.get('pattern') or '*', []
     if not want:
         return False, 'Say what text to find.'
     for dp, dn, fn in os.walk(p):
-        dn[:] = [d for d in dn if d not in ('.git', 'node_modules', '__pycache__')]
-        for n in fn:
+        dn[:] = lim.keep(dp, [d for d in dn if d not in ('.git', 'node_modules', '__pycache__')])
+        for n in lim.keep(dp, fn):
             if not fnmatch.fnmatch(n.lower(), pattern.lower()):
                 continue
             q = os.path.join(dp, n)
@@ -90,7 +102,7 @@ def search_files(read, write, args):
     return True, '\n'.join(hits) or 'Not found.'
 
 
-def write_file(read, write, args):
+def write_file(read, write, args, lim=NONE):
     p = writable(write, args.get('path'))
     os.makedirs(os.path.dirname(p), exist_ok=True)
     with open(p, 'w', encoding='utf-8', newline='\n') as f:
@@ -146,11 +158,11 @@ FILE_TOOLS = {'list_files': list_files, 'read_file': read_file, 'search_files': 
               'write_file': write_file}
 
 
-def use(read, write, name, args, stop=None):
-    """(ok, what came back) of one file tool or a command."""
+def use(read, write, name, args, stop=None, off=()):
+    """(ok, what came back) of one file tool or a command. off: the paths agents never read."""
     try:
         if name in FILE_TOOLS:
-            return FILE_TOOLS[name](read, write, args)
+            return FILE_TOOLS[name](read, write, args, limits.Limits(off))
         if name == 'run_command':
             code, out = run_command(write, str(args.get('command') or ''), 120, stop)
             return code == 0, f'(exit code {code})\n{out}'.strip()

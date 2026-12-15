@@ -856,7 +856,10 @@ button.row:active, .model:active { background: var(--fill2); }
 #endpoint-list .ep-name { flex: 1; min-width: 0; }
 #endpoint-list .row .value { margin-left: 12px; }
 #endpoint-list .chev { margin-left: 8px; }
-#models-group .row .value, #go-endpoints .value { margin-left: auto; margin-right: 6px; }
+#go-models .value, #go-endpoints .value, #cs-model-btn .value { margin-left: auto; margin-right: 6px; }
+#cs-model-btn .value { display: inline-flex; align-items: center; gap: 6px; }
+#cs-model-btn:disabled { opacity: 1; cursor: default; }          /* (a chat whose model isn't chosen here: a plain row) */
+#cs-model-btn:disabled .value { margin-right: 0; }
 #go-models, #go-endpoints { justify-content: flex-start; }
 .lead .light-slot.mini { vertical-align: -0.25em; }
 .lead { display: flex; align-items: center; }
@@ -954,7 +957,6 @@ button.row:active, .model:active { background: var(--fill2); }
 
 /* ---- Colors: the palettes, each a little scene of its own (its sky, its floor, its ring and heart, glowing), the one
    picked ringed in the tint. They fill the row: four on a phone, more on a wider screen. */
-.section-value { float: right; font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--label2); }
 #palettes { display: grid; grid-template-columns: repeat(auto-fill, minmax(4.25rem, 1fr)); gap: 16px 12px; padding: 14px 14px 12px; }
 .swatch { display: grid; gap: 7px; justify-items: center; align-content: start; min-height: 44px; border-radius: var(--r-l); }
 .sw-art { position: relative; display: block; width: 100%; aspect-ratio: 1; border-radius: var(--r-l); overflow: hidden;
@@ -1433,6 +1435,7 @@ button.row:active, .model:active { background: var(--fill2); }
         <div class="row"><span>Address</span><span id="address" class="value"></span></div>
         <button id="change-address" class="row link" type="button" hidden>Change address</button>
         <button id="fence-row" class="row" type="button" hidden><svg aria-hidden="true" class="row-icon"><use href="#i-shield"/></svg><span class="st-text"><span class="st-name" id="fence-state"></span><span class="st-line" id="fence-line"></span></span><svg aria-hidden="true" class="chev"><use href="#i-next"/></svg></button>
+        <button id="go-models" class="row" type="button" hidden><span>Models</span><span class="value" id="models-count"></span><svg aria-hidden="true" class="chev"><use href="#i-next"/></svg></button>
       </div>
       <div class="group" id="address-edit" hidden>
         <label class="field full"><input id="new-address" type="url" inputmode="url" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="computer.tailnet.ts.net" aria-label="Your computer's new address"></label>
@@ -1443,10 +1446,7 @@ button.row:active, .model:active { background: var(--fill2); }
         <button id="save-key" class="row link" type="button"><span class="spinner" aria-hidden="true"></span><span class="label">Save key</span></button>
       </div>
       <p id="key-note" class="foot" role="status"></p>
-      <div class="group" id="models-group" hidden>
-        <button id="go-models" class="row" type="button"><span>Models</span><span class="value" id="models-count"></span><svg aria-hidden="true" class="chev"><use href="#i-next"/></svg></button>
-      </div>
-      <h2 class="section">Colors<span class="section-value" id="palettes-now"></span></h2>
+      <h2 class="section">Colors</h2>
       <div class="group" id="palettes" role="radiogroup" aria-label="Colors"></div>
       <p class="foot" id="palettes-foot">Each palette is a world of its own: its sky and floor, its ring, what drifts through it, and the colors of everything over it.</p>
       <div class="group" id="scene-group" hidden>
@@ -1459,10 +1459,9 @@ button.row:active, .model:active { background: var(--fill2); }
       <div class="group">
         <button id="go-endpoints" class="row" type="button"><span>Endpoints</span><span class="value" id="endpoints-count"></span><svg aria-hidden="true" class="chev"><use href="#i-next"/></svg></button>
       </div>
-      <p class="foot">PocketGod on your computer passes on what it shares by itself. Add a model's server or one of your agents here only if it isn't one of those.</p>
       <h2 class="section">About</h2>
       <div class="group">
-        <div class="row"><span>PocketGod</span><span id="version" class="value">0.0.14</span></div>
+        <div class="row"><span>PocketGod</span><span id="version" class="value">0.0.15</span></div>
         <div class="row"><span>On your computer</span><span id="desk-version" class="value">-</span></div>
         <div class="row" id="built-row" hidden><span>Built for</span><span id="built-for" class="value"></span></div>
       </div>
@@ -1474,12 +1473,12 @@ button.row:active, .model:active { background: var(--fill2); }
     <header class="bar">
       <button class="back" type="button" data-back><svg aria-hidden="true"><use href="#i-back"/></svg><span>Settings</span></button>
       <h1 class="small-title">Endpoints</h1>
-      <button id="add-endpoint" class="icon" type="button" aria-label="Add an endpoint"><svg aria-hidden="true"><use href="#i-plus"/></svg></button>
+      <span class="icon"></span>
     </header>
     <div class="scroll">
       <h1 class="large">Endpoints</h1>
       <div class="group" id="endpoint-list"></div>
-      <p class="foot" id="endpoints-foot">A model's server (OpenAI-compatible) or one of your agents (with chats and runs) that your computer shares through Tailscale.</p>
+      <p class="foot" id="endpoints-foot">What PocketGod on your computer shares is here already. Add another only if it isn't: a model's server (OpenAI-compatible) or one of your agents (with chats and runs), shared through Tailscale.</p>
     </div>
   </section>
 
@@ -1551,9 +1550,8 @@ button.row:active, .model:active { background: var(--fill2); }
   <div class="sheet-body">
     <div class="group">
       <div class="row"><span id="cs-endpoint-label">Agent</span><span id="cs-endpoint" class="value"></span></div>
-      <div class="row"><span>Model</span><span id="cs-model-name" class="value"></span></div>
+      <button id="cs-model-btn" class="row" type="button"><span>Model</span><span id="cs-model-name" class="value"></span><svg aria-hidden="true" class="chev" id="cs-model-chev"><use href="#i-next"/></svg></button>
       <label class="row" id="cs-model-row" hidden><span>Model</span><select id="cs-model" aria-label="Model"></select></label>
-      <button id="cs-models" class="row link" type="button" hidden>Choose the model</button>
     </div>
     <div class="group" id="cs-rename-group">
       <label class="field"><span>Name</span><input id="rename" type="text" maxlength="80"></label>
@@ -1627,8 +1625,12 @@ window.PG_SWATCHES = {
  *     elsewhere one, with every pattern filtered over the pixel's footprint (how much of the world one pixel covers,
  *     from how far the ray has come), so nothing shimmers far off;
  *   - Reinhard's tone curve and a gamma of 2 (the look the scene has always had), the flare when a model is ready
- *     (uWake), grey while none can answer (uGray), and between two worlds a soft-edged circle growing from the centre
- *     (uWipe: the new world drawn over the old, each discarding what is the other's).
+ *     (uWake), and between two worlds a soft-edged circle growing from the centre (uWipe: the new world drawn over the
+ *     old, each discarding what is the other's). Never grey: a world always looks alive (the owner, 15 Dec 16:05);
+ *   - what no pixel can show is never worked out: a sky's details below the horizon (the fog on the floor looks there)
+ *     or above its highest hill, clouds' light where there is no cloud, the ring's halo far from it. Every world is
+ *     drawn at one size and one frame rate (app.js, DRAW), so each must fit in it: check_scene_0_0_15.py measures
+ *     them all against a plain one.
  *
  * The world's values come as 16 vec4 uniforms (uT0..uT15, below: THEME), made by theme() from palettes.js. The scene
  * is always by night, in light mode too (the owner's choice: "i like night"); no uniform arrays (iOS 16's WebGL is uneasy with them; the build refuses them).
@@ -1653,7 +1655,6 @@ uniform vec2 uRes;            // the drawing buffer, pixels
 uniform mat3 uRing;           // the scene's axes into the ring's own
 uniform mat3 uRingT;          // and back (its transpose: GLSL ES 1.0 has none)
 uniform vec3 uSun;            // towards the sun (the moon by night)
-uniform float uGray;          // greyed: no model can answer
 uniform float uHeart;         // the heart's glow: a model starting or working
 uniform float uWake;          // the flare when one is ready (1, fading to 0)
 uniform vec3 uWakeC;
@@ -1719,6 +1720,12 @@ float noise(vec2 x) {          // smooth value noise from the texture (its own b
   return texture2D(uNoise, (p + f + 0.5) / 256.0).x;
 }
 float fbm(vec2 p) { return 0.5 * noise(p) + 0.25 * noise(p * 2.03 + 17.0) + 0.125 * noise(p * 4.07 + 31.0) + 0.0625 * noise(p * 8.11 + 47.0); }
+// Three octaves, for the skies: their fourth would be finer than a pixel of the scene's picture there (and is as near
+// in sum: 0.875 + 0.0625 of the four's 0.9375 at most).
+float fbm3(vec2 p) { return 0.5 * noise(p) + 0.25 * noise(p * 2.03 + 17.0) + 0.125 * noise(p * 4.07 + 31.0) + 0.03125; }
+// Two, for what varies only broadly: a nebula's colours. (Clouds keep four: their light is the slope between two
+// samples of the same layers, which fewer layers in one would turn to noise.)
+float fbm2(vec2 p) { return 0.5 * noise(p) + 0.25 * noise(p * 2.03 + 17.0) + 0.09375; }
 // Distance to the nearest edge between cells of a Voronoi pattern (half the gap between the nearest two sites):
 // small on a crack. And which cell (its random value).
 vec2 cells(vec2 x) {
@@ -1867,10 +1874,14 @@ vec3 sky(vec3 d, float fw) {
   float mr = 0.028 + SKY_P * 0.05;                  // (its radius, radians)
   float disc = 1.0 - smoothstep(mr - fw, mr + fw, acos(s));
   vec2 mp = (d.xz - uSun.xz) * 12.0 / mr;
-  float seas = 0.78 + 0.22 * noise(mp * 0.5 + 9.0);
+  float seas = disc > 0.0 ? 0.78 + 0.22 * noise(mp * 0.5 + 9.0) : 1.0;   // (its seas only where it is)
   c = mix(c, SUN_COL * (1.4 * seas), disc);
   c += SUN_COL * (pow(s, 60.0) * 0.25 + pow(s, 8.0) * 0.06 * (1.0 - SKY_Q));
   c += stars(d, STARS, fw);
+#endif
+#if SKY != 10
+  // Below the horizon (the fog on the floor, a reflection looking down) no world's details show: none is drawn there.
+  if (d.y < -0.1) return c;
 #endif
 #if SKY == 2
   // Aurora: three curtains above the horizon, rays running up them, green at their foot and violet above.
@@ -1881,7 +1892,9 @@ vec3 sky(vec3 d, float fw) {
       float fi = float(i);
       float foot = 0.10 + 0.06 * fi + 0.07 * (noise(vec2(az * 1.7 + fi * 4.3, fi * 2.1)) - 0.5);
       float up = d.y - foot;
+      if (up < -0.012) continue;                       // (below this curtain's foot: none of it)
       float body = smoothstep(-0.012, 0.004, up) * exp(-max(up, 0.0) / (0.10 + 0.05 * fi));
+      if (body < 0.001) continue;                      // (far above it: as good as none)
       float rays = 0.45 + 0.55 * noise(vec2(az * (38.0 + 9.0 * fi) + fi * 13.0, 0.5));
       float swing = 0.5 + 0.5 * sin(az * (2.0 + fi) + fi * 2.0);
       a += body * mix(0.35, 1.0, rays) * mix(0.4, 1.0, swing) * (1.0 - 0.25 * fi);
@@ -1929,9 +1942,11 @@ vec3 sky(vec3 d, float fw) {
     vec2 uv = d.xz / (d.y + 0.08) * 0.9 + 4.0;
     float n = fbm(uv * 0.8);
     float cover = smoothstep(0.42 - SKY_P * 0.2, 0.74, n) * smoothstep(0.0, 0.2, d.y);
-    float lit = clamp(0.55 + 0.9 * (fbm(uv * 0.8 + uSun.xz * 0.06) - n) * -6.0, 0.0, 1.0);
-    vec3 cc = mix(ACC_B, ACC_A, lit) + SUN_COL * pow(s, 6.0) * 0.4;
-    c = mix(c, cc, cover * ACC_AMT);
+    if (cover > 0.0) {                                 // (their light only where there are clouds)
+      float lit = clamp(0.55 + 0.9 * (fbm(uv * 0.8 + uSun.xz * 0.06) - n) * -6.0, 0.0, 1.0);   // (as n: a slope)
+      vec3 cc = mix(ACC_B, ACC_A, lit) + SUN_COL * pow(s, 6.0) * 0.4;
+      c = mix(c, cc, cover * ACC_AMT);
+    }
   }
 #endif
 #if SKY == 6
@@ -1940,6 +1955,7 @@ vec3 sky(vec3 d, float fw) {
     float az = atan(d.x, -d.z);
     for (int i = 0; i < 3; i++) {
       float fi = float(i);
+      if (d.y > 0.020 + 0.018 * fi + (0.05 + 0.025 * fi) * 0.94 + fw || d.y < -0.05) continue;   // (above its highest)
       float hgt = 0.020 + 0.018 * fi + (0.05 + 0.025 * fi) * fbm(vec2(az * (2.2 + 1.3 * fi) + fi * 11.0, fi * 5.0));
       float m = 1.0 - smoothstep(hgt - fw, hgt + fw, d.y);
       vec3 hill = mix(SKY_HOR, ACC_A, 0.35 + 0.3 * fi);
@@ -1953,16 +1969,17 @@ vec3 sky(vec3 d, float fw) {
   // Nebula: clouds of two colours across the stars.
   if (d.y > -0.05) {
     vec2 uv = d.xz / (d.y + 0.45) * 1.6;
-    float n = fbm(uv + 2.0);
-    float neb = smoothstep(0.38, 0.82, n) * (0.6 + 0.4 * noise(uv * 5.0));
-    c += mix(ACC_A, ACC_B, fbm(uv * 1.7 + 9.0)) * neb * ACC_AMT;
+    float n = fbm3(uv + 2.0);
+    float neb = smoothstep(0.38, 0.82, n);
+    if (neb > 0.0) c += mix(ACC_A, ACC_B, fbm2(uv * 1.7 + 9.0)) * neb * (0.6 + 0.4 * noise(uv * 5.0)) * ACC_AMT;
   }
 #endif
 #if SKY == 8
   // Smoke: dark drifts over the glow of the fires below the horizon (the sparks are particles, rising).
   if (d.y > -0.05) {
     float az = atan(d.x, -d.z);
-    float sm = fbm(vec2(az * 3.0, d.y * 7.0) + vec2(0.0, fbm(vec2(az * 1.5, d.y * 3.0)) * 2.0));
+    float warp = 0.5 * noise(vec2(az * 1.5, d.y * 3.0)) + 0.25 * noise(vec2(az * 3.03, d.y * 6.06) + 17.0) + 0.0625;
+    float sm = fbm3(vec2(az * 3.0, d.y * 7.0) + vec2(0.0, warp * 2.0));
     c = mix(c, ACC_B, smoothstep(0.35, 0.75, sm) * 0.75 * smoothstep(0.0, 0.25, d.y + 0.03));
     c += ACC_A * 0.25 * smoothstep(0.55, 0.95, sm) * smoothstep(0.35, 0.0, d.y);
   }
@@ -2107,10 +2124,12 @@ vec3 floorAt(vec2 p, float fw, out vec3 n, out float gloss, out vec3 glow) {
   glow = FLOOR_C * ca * 0.6;
   return mix(FLOOR_A, FLOOR_B, wav);
 #elif FLOOR == 10
-  // Cooling lava: dark crust in plates, the molten rock glowing through the cracks between them.
+  // Cooling lava: dark crust in plates, the molten rock glowing through the cracks between them. Far off, where a
+  // pixel covers more than a plate's crack and its own colour, their average (the plates there would only shimmer).
+  float near = 1.0 - smoothstep(0.08, 0.4, w);
+  if (near <= 0.0) { glow = FLOOR_C * 0.05; return mix(FLOOR_A, FLOOR_B, 0.35); }
   vec2 qw = q + 0.45 * vec2(noise(q * 1.3), noise(q * 1.3 + 7.0));
   vec2 cr = cells(qw);
-  float near = 1.0 - smoothstep(0.08, 0.4, w);
   float vary = 0.35 + 0.65 * noise(qw * 2.2 + 3.0);
   float hot = (1.0 - smoothstep(0.006, 0.016 + w * 0.5, cr.x)) * near * vary;
   float heat = exp(-cr.x * 16.0) * vary;
@@ -2359,8 +2378,8 @@ vec3 render(vec3 ro, vec3 rd, inout float near) {
     if (tr > 0.0 && tr < t) { t = tr; m = 1.0; }
     if (th > 0.0 && th < t) { t = th; m = 2.0; }
 #if GLOW
-    if (b == 0) {                                     // (how near the first ray passes the ring: its halo)
-      vec3 lo = uRing * ro, ld = uRing * rd;
+    if (b == 0 && length(cross(ro, rd)) < TOR.x + TOR.y + 1.1) {   // (how near the first ray passes the ring: its
+      vec3 lo = uRing * ro, ld = uRing * rd;                         //  halo; none shows from further off)
       float tc = max(-dot(lo, ld), 0.0);
       for (int i = 0; i < 4; i++) { float s = (float(i) - 1.5) * 0.35; halo = min(halo, sdTorus(lo + ld * (tc + s))); }
     }
@@ -2444,7 +2463,6 @@ void main() {
   col = col / (1.0 + col);
   col = pow(col, vec3(0.5)) * 1.18;
   col += uWake * 0.10 * uWakeC;
-  col = mix(col, vec3(dot(col, vec3(0.3, 0.59, 0.11))), uGray);
 #if GRAIN
   vec2 vq = (fc - 0.5 * uRes) / uRes;               // (a vignette; the grain is laid on as it is shown)
   col *= 1.0 - 0.35 * dot(vq, vq);
@@ -2727,7 +2745,6 @@ void main() {
 precision mediump float;
 varying vec4 vCol;
 varying vec4 vShape;
-uniform float uGray;
 void main() {
   vec2 p = gl_PointCoord * 2.0 - 1.0;
   float r = length(p);
@@ -2774,7 +2791,6 @@ void main() {
   }
 #endif
   vec3 c3 = vCol.rgb * m;
-  c3 = mix(c3, vec3(dot(c3, vec3(0.3, 0.59, 0.11))), uGray);
   gl_FragColor = vec4(c3, vCol.a * m);
 }
 `;
@@ -2848,10 +2864,10 @@ void main() {
   // ---- the renderer: what app.js (and the checks' lab) draw with.
   //
   // r = renderer(gl): r.world(id, world) gets a world ready (its shaders built once, then kept); r.trace(pic, f)
-  // ray-traces the scene into a picture (a texture: 'live' while the ring moves, 'still' when it rests, drawn sharper,
-  // a band at a time: f.band, f.bands); r.show(pic, f, time) puts a picture on the screen with the world's particles
+  // ray-traces the scene into a picture (a texture, named: app.js draws one, 'live', at one size for every world, at
+  // all times); r.show(pic, f, time) puts a picture on the screen with the world's particles
   // over it. f: {w, h (the picture's size), ring (its axes, row by row), omega (its spin: radians a second about the
-  // scene's axes), gray, heart, wake, samples, from, k (between two worlds: the old one's id and how far the new one
+  // scene's axes), heart, wake, samples, from, k (between two worlds: the old one's id and how far the new one
   // has come, 0..1)}.
   const MAXP = 640;
   function renderer(gl) {
@@ -2876,9 +2892,9 @@ void main() {
       for (const n of names) u[n] = gl.getUniformLocation(prog, n);
       return { prog, u };
     }
-    const TRACE_U = ['uRes', 'uRing', 'uRingT', 'uSun', 'uGray', 'uHeart', 'uWake', 'uWakeC', 'uWipe', 'uSamples', 'uNoise']
+    const TRACE_U = ['uRes', 'uRing', 'uRingT', 'uSun', 'uHeart', 'uWake', 'uWakeC', 'uWipe', 'uSamples', 'uNoise']
       .concat(Array.from({ length: 16 }, (_, i) => 'uT' + i));
-    const PART_U = ['uTime', 'uRes', 'uRing', 'uRingT', 'uTor', 'uHeartR', 'uPA', 'uPB', 'uFade', 'uGray'];
+    const PART_U = ['uTime', 'uRes', 'uRing', 'uRingT', 'uTor', 'uHeartR', 'uPA', 'uPB', 'uFade'];
     // The full-screen triangle; the particles' random numbers (the same every time).
     const tri = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, tri);
@@ -2981,7 +2997,6 @@ void main() {
       gl.uniformMatrix3fv(u.uRing, false, byColumn(tr(f.ring)));
       gl.uniformMatrix3fv(u.uRingT, false, byColumn(f.ring));
       gl.uniform3fv(u.uSun, b.sun);
-      gl.uniform1f(u.uGray, f.gray || 0);
       gl.uniform1f(u.uHeart, f.heart || 0);
       gl.uniform1f(u.uWake, f.wake || 0);
       const m = b.w.ringA || [1, 0.7, 0.2];
@@ -2992,16 +3007,11 @@ void main() {
       for (let i = 0; i < 16; i++) gl.uniform4fv(u['uT' + i], b.theme.subarray(i * 4, i * 4 + 4));
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
-    // Ray-trace into a picture: the whole of it, or one band (f.band of f.bands, from the bottom).
+    // Ray-trace into a picture, the whole of it.
     function trace(name, f) {
       const p = pic(name, f.w, f.h);
       gl.bindFramebuffer(gl.FRAMEBUFFER, p.fb);
       gl.viewport(0, 0, f.w, f.h);
-      if (f.bands > 1) {
-        const y0 = Math.floor(f.h * f.band / f.bands), y1 = Math.floor(f.h * (f.band + 1) / f.bands);
-        gl.enable(gl.SCISSOR_TEST);
-        gl.scissor(0, y0, f.w, y1 - y0);
-      }
       const now = built[f.id];
       if (f.from && built[f.from] && f.k < 1) {
         // Between two worlds: the old where the new hasn't reached yet, the new over it with a soft edge.
@@ -3014,7 +3024,6 @@ void main() {
       } else {
         drawTrace(now, f, [0, 0.1, 0, 0]);
       }
-      gl.disable(gl.SCISSOR_TEST);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       return p;
     }
@@ -3037,7 +3046,6 @@ void main() {
       gl.uniform4f(u.uPA, a[0], a[1], a[2], ps.size || 0.02);
       gl.uniform4f(u.uPB, c[0], c[1], c[2], ps.speed || 1);
       gl.uniform1f(u.uFade, fade);
-      gl.uniform1f(u.uGray, f.gray || 0);
       if (ps.kind === 'embers') fly(b, f, time * (ps.speed || 1), ps.speed || 1);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);          // (premultiplied: light added, petals laid over)
@@ -3060,7 +3068,7 @@ void main() {
       gl.uniform1i(comp.u.uPic, 0);
       const now = built[f.id];
       const grain = (now ? now.grain : 0) * (f.from && f.k < 1 ? f.k : 1) + (f.from && f.k < 1 && built[f.from] ? built[f.from].grain * (1 - f.k) : 0);
-      gl.uniform1f(comp.u.uGrain, f.still ? grain : grain);
+      gl.uniform1f(comp.u.uGrain, grain);
       gl.uniform1f(comp.u.uSeed, Math.floor(time * 24) % 997);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       if (f.from && f.k < 1) particles(built[f.from], f, time, 1 - f.k, cw, ch);
@@ -3102,14 +3110,12 @@ const say = (text) => { try { if (BOOT.log) BOOT.log(text); } catch { /* (only w
 const SAFE = BOOT.safe === 'no-scene';
 const IOS = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.pocketgod);
 // The phone the app was built for, as the iPhone or Android app tells it before the page runs (devices.json, at the
-// build): {model, system, tier}. Shown in Settings; the 3D scene starts smaller on an older chip.
+// build): {model, system, tier}. Shown in Settings (the 3D scene is drawn the same way on every phone: DRAW).
 const DEVICE = window.PG_DEVICE || null;
 // The palettes (palettes.js), or, should they not have come, Gilded's scene alone.
 const PAL = window.PG_PALETTES || {
-  list: [], get: () => null, current: () => 'gilded', apply: () => 'gilded', swatch: () => ({}), scene: () => null,
-  scene: () => ({ skyN: [0.012, 0.02, 0.07, 0.10, 0.07, 0.26, 1.10, 0.42, 0.12], skyD: [0.22, 0.42, 0.80, 0.55, 0.68, 0.90, 1.00, 0.70, 0.40],
-    floorN: [0.03, 0.04, 0.10, 0.80, 0.74, 0.64], floorD: [0.12, 0.16, 0.30, 0.95, 0.92, 0.84], metal: [1.0, 0.70, 0.22],
-    heart: [1.0, 0.58, 0.20], sun: [1.0, 0.75, 0.45], wake: [1.0, 0.835, 0.571] }),
+  list: [], get: () => null, current: () => 'gilded', apply: () => 'gilded', swatch: () => ({}),
+  scene: () => null,                              // (no world: the scene turns itself off, and says why)
 };
 const $ = (id) => document.getElementById(id);
 
@@ -3227,15 +3233,15 @@ function baseOf(address) {
 
 /* The ring and its heart over a floor under a night sky: each palette a world of its own, its particles moving over it
    (scene.js draws them; palettes.js says each world). How it is drawn:
-   - The ray tracer draws into a picture (a texture), and only when something in it changes: while the ring turns, a
-     world gives way to another, the heart glows or the ring greys. Every frame, the picture is put on the screen,
-     stretched smoothly to the phone's own pixels, and the world's particles are drawn over it at full resolution.
-   - While the ring moves, its picture is drawn at a size that keeps up (LADDER: from one and a half times the screen's
-     points, four rays a pixel where the ring is, down to half of them, one ray): smaller while frames come late
-     (slower than about 51 a second, over 20 frames in a row), larger again once they have come quickly for a few
-     seconds, never back to a size that was too slow before.
-   - When it comes to rest, it is drawn again sharper (twice the screen's points, the phone's own pixels at most, four
-     rays a pixel where the ring is), a band at a time over a few frames, so nothing stalls; then that picture stays.
+   - Every world is drawn the same way at all times (DRAW, as the owner asked on 15 Dec at 16:05: all themes the same
+     resolution and frame rate, at all times): its picture one pixel for each of the screen's points, two rays a pixel
+     where the ring or the heart is (or is reflected), at most 60 frames a second, while the ring moves, at rest,
+     between two worlds, whatever the model is doing. No world draws smaller or larger, or sharper at rest. A world
+     too heavy for that is made lighter instead: check_scene_0_0_15.py measures every world, present and future,
+     against a plain one (docs/design.md, "One size and one frame rate").
+   - The ray tracer draws into that picture (a texture), and only when something in it changes: while the ring turns,
+     a world gives way to another, or the heart glows. Every frame (60 a second at most), the picture is put on the
+     screen, stretched smoothly to the phone's own pixels, and the world's particles are drawn over it there.
    - Between two worlds, the new one grows from the centre over the old in a soft-edged circle (1.1 s), their
      particles crossing over.
    Only the phone's tilt turns the ring (TILT): held tilted from where it was when reading began (the app opening, or
@@ -3248,9 +3254,9 @@ function baseOf(address) {
    orientation to affect the ring's rotation/speed"). Gravity comes from the iPhone app at each frame (pgMotion:
    CoreMotion's); in Safari, from the page's own reading of the motion (after a first tap, as iOS asks). The glass over
    the scene catches its light as the phone tilts (--sheen-x, --sheen-y, moved at most eight times a second). With
-   Reduce Motion the ring holds still and no particles move. The ring greys while no model can answer, its heart glows
-   while one is starting or working, and it flares once when one is ready. Where WebGL is missing, a still gradient
-   stands in. */
+   Reduce Motion the ring holds still and no particles move. The world always looks alive: nothing greys when no model
+   runs or the computer is out of reach (the owner, 15 Dec 16:05); its heart glows while a model is starting or
+   working, and it flares once when one is ready. Where WebGL is missing, a still gradient stands in. */
 const MOTION = { latest: null, take: null };       // (readings that came before the scene was made: the newest one)
 window.pgMotion = (...r) => { MOTION.latest = r; if (MOTION.take) MOTION.take(); };
 const TILT = {
@@ -3263,12 +3269,9 @@ const TILT = {
   coast: 1.0,            // seconds: slowing once level (its momentum)
   friction: 0.25,        // radians a second, each second: and a little more, so that it does come to a stop
 };
-// The sizes the moving picture is drawn at (s: its pixels for each of the screen's points; n: rays a pixel where the
-// ring is), from the sharpest down. A recent chip starts at the screen's points with two rays (START), and climbs
-// while it keeps up.
-const LADDER = [{ s: 1.5, n: 4 }, { s: 1.25, n: 4 }, { s: 1.0, n: 4 }, { s: 1.0, n: 2 }, { s: 0.85, n: 2 }, { s: 0.85, n: 1 },
-  { s: 0.7, n: 1 }, { s: 0.6, n: 1 }, { s: 0.5, n: 1 }];
-const START = { high: 3, middle: 5, low: 7 };
+// The one way every world is drawn, at all times: the picture's pixels for each of the screen's points, the rays a
+// pixel where the ring or the heart is, the most frames a second.
+const DRAW = Object.freeze({ scale: 1, rays: 2, fps: 60 });
 const scene = (() => {
   const none = { state() {}, wake() {}, palette() {}, look() { return {}; } };
   const off = (why) => { document.documentElement.classList.add('no-scene'); say(`3D scene off${why ? ': ' + why : ''}`); if (why) BOOT.errors.push(why); return none; };
@@ -3399,29 +3402,20 @@ const scene = (() => {
       spin = d.map((v, i) => v * a2 + across[i] * ea);
     }
 
-    // What it shows besides: grey (no model can answer), the heart's glow (starting, working), a flare (ready).
+    // What it shows besides: the heart's glow (a model starting, working), a flare (one ready). Never grey.
     let mood = 'idle';
-    let gray = 0;
     let heart = 0;
     let wake = 0;
-    const GREY = { idle: 0, stopped: 0.65, starting: 0.3, working: 0 };
     function glowNow(t) {
       if (mood === 'working') return 0.45 + 0.4 * Math.sin(t / 1000 * Math.PI / 0.7) ** 2;
       if (mood === 'starting') return 0.2 + 0.35 * Math.sin(t / 1000 * Math.PI / 1.2) ** 2;
       return 0;
     }
 
-    // Sizes. The canvas: the screen's own pixels (at most three for each point; two on an older chip). The moving
-    // picture: a rung of LADDER; the still one: twice the points (at most the screen's own pixels), four rays where the
-    // ring is, drawn a band at a time.
-    const tier = DEVICE && DEVICE.tier;
-    const dprMost = tier === 'low' || tier === 'middle' ? 2 : 3;
-    let rung = START[tier] === undefined ? START.high : START[tier];
-    let ceiling = 0;                              // (the sharpest rung that kept up, as far as is known)
-    const BANDS = tier === 'low' ? 8 : tier === 'middle' ? 6 : 4;
+    // Sizes. The canvas: the screen's own pixels (at most three for each point). The picture: DRAW's, always.
     let cw = 1, ch = 1, dpr = 1;
     function size() {
-      dpr = Math.min(window.devicePixelRatio || 1, dprMost);
+      dpr = Math.min(window.devicePixelRatio || 1, 3);
       const w = Math.max(1, Math.round(window.innerWidth * dpr)), h = Math.max(1, Math.round(window.innerHeight * dpr));
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
       cw = w; ch = h;
@@ -3435,17 +3429,14 @@ const scene = (() => {
 
     // Drawing.
     let asked = false, last = 0, broken = false;
-    let liveDirty = true;                         // (the moving picture is out of date)
-    let still = { done: false, band: 0, key: '' };
-    let shown = null;                             // (the picture last drawn: live or still)
+    let dirty = true;                             // (the picture is out of date)
     let firstShown = false;
-    let pace = 16.7, paced = 0, quick = 0, coolUntil = 0;
+    let drawn = 0, gaps = [];                     // (frames shown, and the last 60 gaps between them: look())
     const clock0 = performance.now();
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); broken = true; off('The phone took the 3D scene\'s WebGL away.'); });
-    function frameState(kind, rungNow) {
-      const L = kind === 'still' ? { s: Math.min(dpr, 2), n: 4 } : LADDER[rungNow];
-      const [w, h] = pictureSize(L.s);
-      return { id, from, k: fadeK, w, h, ring, omega: apply(VIEW, spin), gray, heart, wake, samples: L.n, bands: kind === 'still' ? BANDS : 1, band: 0 };
+    function frameState() {
+      const [w, h] = pictureSize(DRAW.scale);
+      return { id, from, k: fadeK, w, h, ring, omega: apply(VIEW, spin), heart, wake, samples: DRAW.rays };
     }
     function particlesOn() {
       if (reduced.matches) return false;
@@ -3455,8 +3446,10 @@ const scene = (() => {
     function frame(now) {
       asked = false;
       if (broken || document.visibilityState !== 'visible') return;
+      // (at most DRAW.fps a second: on a screen that asks for more, every other one is let go by)
+      if (last && now - last < 1000 / DRAW.fps - 2) { asked = true; requestAnimationFrame(frame); return; }
       const dt = last ? Math.min(0.1, (now - last) / 1000) : 0;
-      const gap = last ? now - last : 0;
+      if (last) { gaps.push(now - last); if (gaps.length > 60) gaps.shift(); }
       last = now;
       size();
       // It spins as the phone's tilt asks, with its momentum.
@@ -3465,10 +3458,7 @@ const scene = (() => {
       let r = Math.hypot(...spin);
       if (r < 1e-4 && Math.hypot(...want) < 1e-4) { spin = [0, 0, 0]; r = 0; }
       if (r > 0 && dt > 0) ring = square(mul(turnBy(apply(VIEW, spin.map((v) => v / r)), r * dt), ring));   // (about the phone's axis, as the view has it)
-      const goal = GREY[mood] || 0;
-      const g0 = gray, h0 = heart;
-      gray += (goal - gray) * Math.min(1, dt * 3);
-      if (Math.abs(goal - gray) < 0.003) gray = goal;
+      const h0 = heart;
       const glow = reduced.matches ? (mood === 'working' || mood === 'starting' ? 0.4 : 0) : glowNow(now);
       heart += (glow - heart) * Math.min(1, dt * 6);
       if (Math.abs(glow - heart) < 0.002) heart = glow;
@@ -3477,42 +3467,19 @@ const scene = (() => {
         fadeK = ease(Math.min(1, (now - fadeAt) / FADE));
         if (fadeK >= 1) { from = null; fadeK = 1; }
       }
-      const changing = r > 0 || Math.hypot(...want) > 0 || !!from || gray !== g0 || heart !== h0 || wake > 0 || liveDirty;
+      const changing = r > 0 || Math.hypot(...want) > 0 || !!from || heart !== h0 || wake > 0 || dirty;
       try {
-        if (changing) {
-          // The moving picture: drawn now, at the rung that keeps up.
-          if (gap > 0 && gap < 70 && shown === 'live') {
-            pace = pace * 0.9 + gap * 0.1;
-            paced++;
-            if (pace > 19.5 && paced > 20 && rung < LADDER.length - 1 && now > coolUntil) {
-              ceiling = Math.max(ceiling, rung + 1);
-              rung++; paced = 0; pace = 16.7; coolUntil = now + 1000;
-            } else if (pace < 17.2) {
-              if (++quick > 180 && rung > ceiling && now > coolUntil) { rung--; quick = 0; paced = 0; coolUntil = now + 1500; }
-            } else quick = 0;
-          }
-          R.trace('live', frameState('live', rung));
-          shown = 'live';
-          liveDirty = false;
-          still = { done: false, band: 0 };
-        } else if (!still.done) {
-          // At rest: the sharp picture, a band a frame (the moving one on the screen meanwhile).
-          const f = frameState('still');
-          f.band = still.band;
-          R.trace('still', f);
-          still.band++;
-          if (still.band >= f.bands) { still.done = true; shown = 'still'; }
-        }
-        const pic = R.pics[shown] || R.pics.live;
-        if (pic) R.show(pic, frameState(shown === 'still' ? 'still' : 'live', rung), particlesOn() ? (now - clock0) / 1000 : 0, cw, ch);
+        const f = frameState();
+        if (changing) { R.trace('live', f); dirty = false; }      // (the picture: drawn again only when it changes)
+        if (R.pics.live) { R.show(R.pics.live, f, particlesOn() ? (now - clock0) / 1000 : 0, cw, ch); drawn++; }
       } catch (e) { broken = true; off(`The 3D scene stopped drawing: ${(e && e.message) || e}`); return; }
       if (!firstShown) { firstShown = true; say(`3D scene: first frame, ${cw} x ${ch} on the screen`); }
-      if (changing || !still.done || particlesOn()) { asked = true; requestAnimationFrame(frame); }
+      if (changing || particlesOn()) { asked = true; requestAnimationFrame(frame); }
     }
     function go() { if (!asked) { asked = true; requestAnimationFrame(frame); } }
-    document.addEventListener('visibilitychange', () => { last = 0; liveDirty = true; go(); });
-    window.addEventListener('resize', () => { liveDirty = true; go(); });
-    reduced.addEventListener('change', () => { liveDirty = true; go(); });
+    document.addEventListener('visibilitychange', () => { last = 0; dirty = true; go(); });
+    window.addEventListener('resize', () => { dirty = true; go(); });
+    reduced.addEventListener('change', () => { dirty = true; go(); });
     if (MOTION.latest) took();
     go();
     return {
@@ -3523,13 +3490,15 @@ const scene = (() => {
         try { R.world(next, PAL.scene(next)); } catch (e) { say(`3D scene: ${next} wouldn't build: ${(e && e.message) || e}`); return; }
         if (reduced.matches) { from = null; fadeK = 1; } else { from = id; fadeAt = performance.now(); fadeK = 0; }
         id = next;
-        liveDirty = true;
+        dirty = true;
         go();
       },
       look() {                                      // (for the checks)
         const w = PAL.scene(id) || {};
-        return { spin: spin.slice(), want: want.slice(), tilt, held: tilt, axis: axis.slice(), ring: ring.slice(), rung, scale: LADDER[rung].s,
-          samples: LADDER[rung].n, world: id, from, still: still.done, shown, canvas: [cw, ch], metal: (w.ringA || []).slice(),
+        const f = frameState(), p = R.pics.live;
+        return { spin: spin.slice(), want: want.slice(), tilt, held: tilt, axis: axis.slice(), ring: ring.slice(), world: id, from,
+          mood, heart, draw: DRAW, picture: p ? [p.w, p.h] : null, asked: [f.w, f.h], samples: f.samples, canvas: [cw, ch],
+          points: [window.innerWidth, window.innerHeight], drawn, gaps: gaps.slice(), metal: (w.ringA || []).slice(),
           parts: particlesOn() ? w.parts.count : 0 };
       },
     };
@@ -4166,13 +4135,13 @@ function statusLook() {
   if (!looked) return { state: 'checking', name: 'Your computer', line: 'Checking', going: true };
   const f = fenceOn();
   if (f && f.state === 'failed' && f.script) return { state: 'off', name: 'The fence needs you once', line: 'On your computer: double-click fence-admin.cmd and say Yes.', act: 'How', go: openFence, bad: true };
-  if (f && f.state === 'failed') return { state: 'off', name: 'The fence didn\'t hold', line: 'Agents are off on your computer. Tap for what it found.', act: 'Details', go: openFence, bad: true };
+  if (f && f.state === 'failed') return { state: 'off', name: 'The fence didn\'t hold', line: 'Agents are off on your computer.', act: 'Details', go: openFence, bad: true };
   if (f && f.state === 'checking') return { state: 'checking', name: 'The fence', line: 'Being set up and proven on your computer', going: true, go: openFence };
   const s = swLine();
   if (s) return Object.assign(s, { go: openModels });
   const look = modelLook();
   if (!look) return null;
-  if (look.state === 'stopped') return { state: 'stopped', name: 'No model running', line: 'Start one to chat', act: 'Start', go: openModels };
+  if (look.state === 'stopped') return { state: 'stopped', name: 'No model running', line: '', act: 'Start', go: openModels };
   return { state: look.state, name: look.name, line: look.line, go: openModels, going: ['starting', 'stopping'].includes(look.state), bad: look.state === 'failed' };
 }
 pressable($('status'));
@@ -4192,6 +4161,7 @@ function setLine(node, s) {
   node.dataset.key = key;
   node.innerHTML = (s.got ? icon('check') : '') + `<span>${esc(s.line)}</span>` + (s.since ? ` <span class="dotsep">·</span> ${since(s.since)}` : '');
   node.classList.toggle('got', !!s.got);
+  node.hidden = !s.line && !s.since && !s.got;           // (nothing to add under the name: no empty line)
   enter(node, 0);
 }
 function drawStatus() {
@@ -4216,7 +4186,7 @@ function drawStatus() {
     if (b) { b.onclick = (ev) => { ev.stopPropagation(); s.go(ev); }; busy(b, retrying && s.go === retry); }
   }
   box.onclick = () => (s.act && s.go !== openModels ? s.go() : openModels());
-  box.setAttribute('aria-label', `${s.name}: ${s.line}`);
+  box.setAttribute('aria-label', s.line ? `${s.name}: ${s.line}` : s.name);
 }
 
 /* The strip under a chat's bar: the one thing in the way of this chat, or its model on the way up. */
@@ -4278,8 +4248,7 @@ let seenState = null;
 function sceneMood() {
   const look = modelLook();
   const starting = (sw && !sw.end) || (look && ['starting', 'stopping'].includes(look.state));
-  const down = reach === 'none' || (look && ['stopped', 'failed'].includes(look.state));
-  scene.state(running ? 'working' : starting ? 'starting' : down ? 'stopped' : 'idle');
+  scene.state(running ? 'working' : starting ? 'starting' : 'idle');      // (no model, or no computer: alive all the same)
   const now = look ? look.state : null;
   if (now === 'ready' && ['starting', 'stopped', 'failed'].includes(seenState) && !(sw && sw.end)) { scene.wake(); buzz('success'); }   // (ready, started from elsewhere)
   seenState = now;
@@ -4293,7 +4262,7 @@ function paint() {
     drawNotice($('notice'), noticeFor(cur.ep));
     drawSubtitle();
     $('empty-title').textContent = `Ask ${nameIn(cur.ep)} anything.`;
-    $('box').placeholder = `Message ${nameIn(cur.ep)}`;
+    $('box').placeholder = 'Message';             // (the bar names who it is with)
   }
   if (sheet === 'model-sheet') drawModels();
   if (sheet === 'pick-sheet') drawPick();
@@ -4323,7 +4292,6 @@ function drawSubtitle() {
 // ---- the chats: a moment of shimmering rows while they come, then each row rising in; swipe one for Rename and
 // Delete; pull the list down to look again
 
-let rowsCache = [];
 let listing = 0;
 function skeleton() {
   const list = $('chat-list');
@@ -4353,11 +4321,10 @@ async function drawChats() {
   }
   if (asked !== listing) return;
   rows.sort((a, b) => b.at - a.at);
-  rowsCache = rows;
   const before = new Set([...list.querySelectorAll('.chat-row:not(.skeleton)')].map((r) => r.dataset.key));
   const wasOpen = (list.querySelector('.chat-row[data-open]') || {}).dataset;
   list.innerHTML = '';
-  const many = eps.length > 1;
+  const many = new Set(rows.map((x) => x.ep)).size > 1;     // (whose each is: only when they aren't all one's)
   let fresh = 0;
   for (const row of rows) {
     const r = chatRow(row, many);
@@ -4404,7 +4371,7 @@ function chatRow(row, many) {
   ren.type = del.type = 'button';
   acts.append(ren, del);
   const open = pressable(el('div', 'chat-open'));
-  const who = many && ep ? `<span class="who">${esc(row.who || ep.name)}:</span> ` : '';
+  const who = many && ep ? `<span class="who">${esc(row.who || ep.name)}</span> · ` : '';
   open.innerHTML = `<span class="chat-top"><span class="chat-title">${esc(row.title)}</span><span class="chat-when">${esc(when(row.at))}</span></span>`
     + `<span class="chat-prev">${who}${esc(plain(row.preview, 140))}</span>`;
   open.onclick = () => { if (wrap.dataset.open) { closeRow(wrap); return; } openChat(row.ep, row.chat, row.title); };
@@ -4562,14 +4529,17 @@ function modelChoices(agentId) {
 }
 function agentChoices() {
   const out = endpoints().filter((e) => e.kind === 'runs').map((e) => {
-    if (unfenced(e)) return { key: e.id, name: e.name, tag: 'Not fenced', cls: 'unfenced', off: true,
+    if (unfenced(e)) return { key: e.id, name: e.name, tag: 'Not fenced', cls: 'unfenced', off: true, fenced: false,
       why: `${e.name} isn't inside PocketGod's fence on your computer, so the phone doesn't use it.` };
     if (e.fenced && e.state === 'starting') return { key: e.id, name: e.name, tag: 'Starting', cls: 'starting', off: true,
       why: `${e.name} is starting in the fence on your computer.` };
     if (e.fenced && e.state === 'off') return { key: e.id, name: e.name, tag: 'Didn\'t start', cls: 'failed', off: true,
       why: `${e.name} didn't start in the fence: ${e.why || 'its window on your computer says why'}.` };
-    return { key: e.id, name: e.name, tag: e.fenced ? 'Fenced' : '', cls: e.fenced ? 'fenced' : '' };
+    return { key: e.id, name: e.name, fenced: !!e.fenced, plain: true };
   });
+  // (every agent the phone uses is fenced, as a rule: "Fenced" on each would say nothing; only beside one that isn't)
+  const mixed = out.some((a) => a.fenced === false);
+  for (const a of out) if (a.plain) { a.tag = mixed && a.fenced ? 'Fenced' : ''; a.cls = mixed && a.fenced ? 'fenced' : ''; }
   if (!out.some((a) => !a.off) && modelChoices('').length) out.push({ key: '', name: 'None', tag: 'Just the model' });
   return out;
 }
@@ -4692,7 +4662,7 @@ function emptyShown() {
   if (!cur) return;
   $('empty-title').textContent = `Ask ${nameIn(cur.ep)} anything.`;
   $('empty-hint').textContent = helper.state === 'ok' && helper.skills ? 'Type / for your skills.' : '';
-  $('box').placeholder = `Message ${nameIn(cur.ep)}`;
+  $('box').placeholder = 'Message';               // (the bar names who it is with: not said again in the box)
 }
 function canSend() { $('send').disabled = !running && !$('box').value.trim() && !photos.length && !files.length; }
 function setRunning(on) {
@@ -5602,15 +5572,17 @@ async function openChatSheet(row, focusName) {
   const name = !ep ? '' : ch && ch.kind === 'server' ? ch.name : byLaunchers ? runningName() || 'None running' : ep.kind === 'runs' ? 'Its own' : ep.name;
   $('cs-model-name').innerHTML = (look ? `<span class="light-slot mini"></span>` : '') + `<span>${esc(name)}</span>`;
   if (look) drawLight($('cs-model-name').querySelector('.light-slot'), look.state);
-  $('cs-models').textContent = 'Choose the model';
+  $('cs-model-btn').disabled = !byLaunchers;
+  $('cs-model-chev').style.display = byLaunchers ? '' : 'none';
   $('rename').value = row.title || '';
+  $('rename').dataset.was = row.title || '';
+  $('save-rename').hidden = true;
   $('rename-note').hidden = true;
   $('delete-note').hidden = true;
   $('delete-chat').textContent = 'Delete chat';
   delete $('delete-chat').dataset.sure;
   $('cs-rename-group').hidden = !row.chat;
   $('cs-delete-group').hidden = !row.chat;
-  $('cs-models').hidden = !byLaunchers;
   const pick = $('cs-model');
   $('cs-model-row').hidden = true;
   openSheet('chat-sheet');
@@ -5625,7 +5597,10 @@ async function openChatSheet(row, focusName) {
     }
   }
 }
-$('cs-models').onclick = () => openModels();
+$('cs-model-btn').onclick = () => { if (!$('cs-model-btn').disabled) openModels(); };
+// (Rename shows once the name is changed, as Save key does for a new key; Return renames too)
+$('rename').addEventListener('input', () => { const r = $('rename'); $('save-rename').hidden = !r.value.trim() || r.value.trim() === r.dataset.was; });
+$('rename').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !$('save-rename').hidden) { e.preventDefault(); $('save-rename').click(); } });
 $('save-rename').onclick = async () => {
   const title = $('rename').value.trim();
   const row = sheetRow;
@@ -5718,9 +5693,12 @@ function drawModels() {
     return;
   }
   const look = modelLook();
-  state.innerHTML = look ? `<span class="light-slot mini"></span><span>${esc(look.sentence)}</span>` : '';
-  if (look) drawLight(state.querySelector('.light-slot'), sw && !sw.end ? 'starting' : look.state);
   const launchers = m.launchers || [];
+  // (the line over the models only for what their rows can't say: ready, it is the running one's "Running")
+  const said = look && look.state === 'ready' && !look.note && !(sw && !sw.end) && launchers.some((x) => x.id === m.running);
+  state.innerHTML = look && !said ? `<span class="light-slot mini"></span><span>${esc(look.sentence)}</span>` : '';
+  state.hidden = !state.innerHTML;
+  if (look && !said) drawLight(state.querySelector('.light-slot'), sw && !sw.end ? 'starting' : look.state);
   if (!picked || !launchers.some((x) => x.id === picked)) picked = m.running && m.running !== 'other' ? m.running : (launchers[0] || {}).id;
   radios(list, launchers.map((x) => {
     const isRun = x.id === m.running;                  // (the radio is your pick; the word on the right, what runs)
@@ -5841,8 +5819,6 @@ function drawPalettes() {
     b.classList.toggle('on', on);
     b.setAttribute('aria-checked', String(on));
   }
-  const p = PAL.get(now);
-  $('palettes-now').textContent = p ? p.name : '';
 }
 function pickPalette(id) {
   if (id === PAL.current()) return;
@@ -5854,7 +5830,7 @@ function pickPalette(id) {
 function computerLook() {
   if (reach === 'none') return { state: 'off', name: 'Can\'t reach it', line: 'Is Tailscale on, here and there?', retry: true };
   return {
-    ok: { state: 'ready', name: 'Connected', line: [helper.version ? `PocketGod ${helper.version}` : 'PocketGod', helper.launchers ? `${helper.launchers} model${helper.launchers === 1 ? '' : 's'}` : '', helper.skills ? 'your skills' : ''].filter(Boolean).join(' · ') },
+    ok: { state: 'ready', name: 'Connected', line: '' },    // (its version is under About, its models a row of their own)
     key: { state: 'off', name: 'The phone key is wrong', line: 'Type the one PocketGod\'s window shows.' },
     nokey: { state: '', name: 'Needs the phone key', line: 'PocketGod\'s window on your computer shows it.' },
     off: { state: 'off', name: 'PocketGod isn\'t running', line: 'Open it on your computer.', retry: true },
@@ -5872,8 +5848,8 @@ function drawSettingsStates() {
   const note = $('key-note');
   if (!note.dataset.hold) note.textContent = '';
   const n = launchersNow().length;
-  $('models-group').hidden = !n;
-  $('models-count').textContent = n ? `${n} on your computer` : '';
+  $('go-models').hidden = !n;
+  $('models-count').textContent = n ? (runningName() || `${n} on your computer`) : '';
   const listed = endpoints().filter((e) => !e.models).length;
   $('endpoints-count').textContent = String(listed);
   const f = fenceLook();
@@ -5954,7 +5930,6 @@ function drawEndpoints() {
   add.onclick = () => editEndpoint(null);
   list.append(add);
 }
-$('add-endpoint').onclick = () => editEndpoint(null);
 
 // ---- one endpoint: add, change, check, delete
 
@@ -6234,12 +6209,12 @@ function fenceLook() {
   if (!f) return null;
   const at = f.at ? new Date(f.at * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
   const folder = String(f.write || '').split(/[\\/]/).filter(Boolean).pop() || 'its work folder';
-  if (f.state === 'failed' && f.script) return { bad: true, name: 'The fence needs you once', line: 'On your computer: double-click fence-admin.cmd. Tap for more.' };
+  if (f.state === 'failed' && f.script) return { bad: true, name: 'The fence needs you once', line: 'On your computer: double-click fence-admin.cmd.' };
   return {
     proven: { ok: true, name: 'Fenced', line: `Agents write only to ${folder}` + (at ? ` · proven ${at}` : '') },
     'stand-in': { ok: true, name: 'Fenced (a stand-in)', line: 'For tests only: nothing is really fenced' },
     checking: { name: 'The fence', line: 'Being set up and proven…' },
-    failed: { bad: true, name: 'The fence didn\'t hold', line: 'Agents are off. Tap for what it found.' },
+    failed: { bad: true, name: 'The fence didn\'t hold', line: 'Agents are off.' },
     unsupported: { bad: true, name: 'No fence', line: 'It needs Windows: agents there aren\'t fenced.' },
     off: { name: 'No fence', line: 'Its settings have none.' },
   }[f.state] || { name: 'The fence', line: f.why || '' };
@@ -6294,17 +6269,16 @@ function drawFence(opening) {
   hero.className = 'fence-hero' + (look.bad ? ' bad' : look.ok ? ' ok' : '');
   $('fence-headline').textContent = look.name;
   $('fence-sub').textContent = f.state === 'proven' ? [at && `Proven at ${at}`, refused && `${refused} tries refused`].filter(Boolean).join(' · ')
-    : f.state === 'failed' && f.script ? 'Agents are off until then'
-      : f.state === 'failed' ? 'Agents are off' : look.line;
-  // What it means, in a sentence or two.
+    : f.state === 'failed' ? 'Agents are off' : look.line;
+  // What it means, in a sentence or two: never the line over it again.
   const extra = (f.writes || []).length;          // (paths outside it the settings let agents change: fence.agents[].writes)
   const lead = $('fence-lead');
   lead.className = 'foot fence-lead' + (look.bad ? ' bad' : '');
   lead.textContent = f.state === 'proven'
-    ? 'Everything your agents run on your computer is held at low trust. It reads as you do, and Windows refuses it every change outside one folder: making, writing, deleting, renaming. PocketGod tries all of that from inside at each start, and keeps agents off unless every try is refused.'
+    ? 'Everything your agents run on your computer is held at low trust: it reads as you do, and Windows refuses it every change outside one folder (making, writing, deleting, renaming). At each start PocketGod tries, from inside, and keeps agents off unless every try is refused.'
     : f.state === 'failed' && f.script ? `Windows needs an administrator to finish setting it up: ${f.why}`
-      : f.state === 'failed' ? `It didn't hold, so PocketGod keeps every agent off: ${f.why}`
-        : look.line;
+      : f.state === 'failed' ? `It didn't hold: ${f.why}` : '';
+  lead.hidden = !lead.textContent;
   // The one folder agents change: its name, its whole path, a copy.
   const folder = $('fence-folder');
   folder.innerHTML = '';

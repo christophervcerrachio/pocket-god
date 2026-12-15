@@ -24,7 +24,8 @@ They are one JSON file, pocket-god.json, in PocketGod's own folder on the comput
         "rules": ["C:/agents/rules.md"]
       },
       "fence": {
-        "write": "C:/agents/pocket-god-work", "read": ["C:/agents"], "required": true,
+        "write": "C:/agents/pocket-god-work", "read": ["C:/agents"], "see": ["notes", "projects"],
+        "off_limits": ["C:/agents/projects/signing", "C:/agents/recovery-codes.txt"], "required": true,
         "agents": [{"name": "My agent", "start": ["C:/agents/my-agent.exe", "serve"], "home": "my-agent",
                     "env": {"MY_AGENT_HOME": "<<home>>", "MY_AGENT_PORT": "<<port>>", "MY_AGENT_KEY": "<<key>>"},
                     "files": {"settings.yaml": {"text": "model: http://127.0.0.1:8080/v1"}},
@@ -41,16 +42,21 @@ one when left out); read, the folders it may read; write, the one folder anythin
 it has; ask, which wait for Allow once on the phone; steps, the most tool calls a message may take; rules, files whose
 text it keeps to (a rules file for the model). fence: what keeps every agent's work on Windows inside one folder
 (fence.py, docs/fence.md: low trust and a write-restricted token): write, the one folder a fenced program may change
-anything in (PocketGod's own agent then writes and reads as it says); read, the folders agents are meant to read (the
-fence's proof checks it can; PocketGod's own agent reads only these); required, the phone uses no agent outside it
-(the default); agents, the agents PocketGod starts inside it itself, each reached through a relay. The file is read
-again whenever it changes.
+anything in (PocketGod's own agent then writes and reads as it says); read, the folder agents are meant to read (its
+first: the top folder; the fence's proof checks it can; PocketGod's own agent reads only there); see, which of the top
+folder's children they see (all when left out: they are told the names at its top at each start, limits.py);
+off_limits, the paths agents never read (labelled no read up, as PocketGod's keys are, and never opened, read, listed
+or copied by PocketGod: limits.py); required, the phone uses no agent outside it (the default); agents, the agents
+PocketGod starts inside it itself, each reached through a relay. setup.py (setup.cmd) writes most of it. The file is
+read again whenever it changes.
 """
 
 import glob
 import json
 import os
 import re
+
+import limits
 
 TEMPLATE = {'endpoints': [], 'models': {'launchers': []}, 'skills': '', 'pictures': [],
             'harness': {'read': ['~'], 'write': '~/pocket-god-work'}}
@@ -239,7 +245,7 @@ class Settings:
             files = {}
             for rel, how in (a.get('files') or {}).items() if isinstance(a.get('files'), dict) else []:
                 if isinstance(how, dict) and isinstance(how.get('text', how.get('copy')), str):
-                    files[str(rel)] = {k: str(v) for k, v in how.items() if k in ('text', 'copy')}
+                    files[str(rel)] = {k: str(v) for k, v in how.items() if k in ('text', 'copy', 'append')}
             wait = a.get('wait') if isinstance(a.get('wait'), (int, float)) and 5 <= a['wait'] <= 1800 else 240
             links = {}
             for rel, target in (a.get('links') or {}).items() if isinstance(a.get('links'), dict) else []:
@@ -258,7 +264,28 @@ class Settings:
                            'ready': _text(a.get('ready')) or '/api/sessions?limit=1', 'wait': wait,
                            'allow': _list(a.get('allow')), 'links': links,
                            'reads': [full(x) for x in _list(a.get('reads'))], 'writes': writes})
-        return {'write': full(write), 'read': [full(x) for x in _list(f.get('read'))],
+        off = [limits.norm(x) for x in _list(f.get('off_limits'))]      # (by their words: never opened, no link followed)
+        tops = [full(x) for x in _list(f.get('read'))]
+        top = tops[0] if tops else ''
+        see = None
+        if isinstance(f.get('see'), list):
+            see = []
+            for n in _list(f.get('see')):
+                n = n.replace('/', '\\' if os.name == 'nt' else '/').strip('\\/')
+                if not n or os.path.isabs(n) or ':' in n or '..' in re.split(r'[\\/]', n):
+                    self.note(f'fence.see: "{n}" is not a folder in the top folder: left out.')
+                elif n not in see:
+                    see.append(n)
+        lim = limits.Limits(off)
+        if top and lim.off(top):
+            self.note('fence.read: the top folder is one of fence.off_limits: agents get no folder to read.')
+            tops, top, see = [], '', None
+        if lim.off(write) or lim.holds(write):
+            self.note('fence.write: the work folder is (or holds) one of fence.off_limits: the fence is off.')
+            return None
+        read = ([os.path.join(top, n) for n in see if not lim.off(os.path.join(top, n))] if see is not None and top
+                else [r for r in tops if not lim.off(r)])
+        return {'write': full(write), 'read': read, 'top': top, 'see': see, 'off_limits': off,
                 'required': f.get('required') is not False, 'agents': agents}
 
     def note(self, line):

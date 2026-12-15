@@ -24,7 +24,8 @@ iPhone or Android                         the computer (over Tailscale)
 
 | Page | What it explains |
 | --- | --- |
-| [setup-for-agents.md](setup-for-agents.md) | Setting PocketGod up on a computer, step by step, with a check for each step: for any agent, or a person |
+| [setup.md](setup.md) | The setup (`setup.cmd`, `setup.sh`): what it asks, finds and installs (only with your yes), answers in a file, agents' recipes, its report |
+| [setup-for-agents.md](setup-for-agents.md) | Setting PocketGod up on a computer by hand, step by step, with a check for each step: for any agent, or a person |
 | [pc-side.md](pc-side.md) | PocketGod on the computer: the door, its routes, its window, its settings (`pocket-god.json`, every field), what it finds by itself |
 | [endpoints.md](endpoints.md) | The two kinds of endpoint (a model's server, or agents with chats and runs), what PocketGod asks of each |
 | [harness.md](harness.md) | PocketGod's own agent: the loop, the tools, what it may read and write, asking first, its chats |

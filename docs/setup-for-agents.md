@@ -4,6 +4,11 @@ What PocketGod expects of a computer, and how to set it up there, step by step, 
 Written so that any agent with a shell on the computer can do it, or a person can follow it. Everything named here is
 generic: any model server or agent that speaks the APIs below works.
 
+The quick way, on any computer: run `setup.cmd` (Windows; `setup.sh` elsewhere). It asks only what you alone can
+answer, finds the rest, installs what is missing on your yes, and writes a report (`setup.md`). Agents can run it
+with the answers in a file (`setup.cmd --answers my.json`: no questions, and nothing installed that the file's `"yes"`
+doesn't name), or `setup.cmd --check` to find and report only. The steps below are what it does, by hand.
+
 ## The shape of it
 
 ```

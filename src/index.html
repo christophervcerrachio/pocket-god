@@ -125,6 +125,7 @@
         <div class="row"><span>Address</span><span id="address" class="value"></span></div>
         <button id="change-address" class="row link" type="button" hidden>Change address</button>
         <button id="fence-row" class="row" type="button" hidden><svg aria-hidden="true" class="row-icon"><use href="#i-shield"/></svg><span class="st-text"><span class="st-name" id="fence-state"></span><span class="st-line" id="fence-line"></span></span><svg aria-hidden="true" class="chev"><use href="#i-next"/></svg></button>
+        <button id="go-models" class="row" type="button" hidden><span>Models</span><span class="value" id="models-count"></span><svg aria-hidden="true" class="chev"><use href="#i-next"/></svg></button>
       </div>
       <div class="group" id="address-edit" hidden>
         <label class="field full"><input id="new-address" type="url" inputmode="url" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="computer.tailnet.ts.net" aria-label="Your computer's new address"></label>
@@ -135,10 +136,7 @@
         <button id="save-key" class="row link" type="button"><span class="spinner" aria-hidden="true"></span><span class="label">Save key</span></button>
       </div>
       <p id="key-note" class="foot" role="status"></p>
-      <div class="group" id="models-group" hidden>
-        <button id="go-models" class="row" type="button"><span>Models</span><span class="value" id="models-count"></span><svg aria-hidden="true" class="chev"><use href="#i-next"/></svg></button>
-      </div>
-      <h2 class="section">Colors<span class="section-value" id="palettes-now"></span></h2>
+      <h2 class="section">Colors</h2>
       <div class="group" id="palettes" role="radiogroup" aria-label="Colors"></div>
       <p class="foot" id="palettes-foot">Each palette is a world of its own: its sky and floor, its ring, what drifts through it, and the colors of everything over it.</p>
       <div class="group" id="scene-group" hidden>
@@ -151,7 +149,6 @@
       <div class="group">
         <button id="go-endpoints" class="row" type="button"><span>Endpoints</span><span class="value" id="endpoints-count"></span><svg aria-hidden="true" class="chev"><use href="#i-next"/></svg></button>
       </div>
-      <p class="foot">PocketGod on your computer passes on what it shares by itself. Add a model's server or one of your agents here only if it isn't one of those.</p>
       <h2 class="section">About</h2>
       <div class="group">
         <div class="row"><span>PocketGod</span><span id="version" class="value">%VERSION%</span></div>
@@ -166,12 +163,12 @@
     <header class="bar">
       <button class="back" type="button" data-back><svg aria-hidden="true"><use href="#i-back"/></svg><span>Settings</span></button>
       <h1 class="small-title">Endpoints</h1>
-      <button id="add-endpoint" class="icon" type="button" aria-label="Add an endpoint"><svg aria-hidden="true"><use href="#i-plus"/></svg></button>
+      <span class="icon"></span>
     </header>
     <div class="scroll">
       <h1 class="large">Endpoints</h1>
       <div class="group" id="endpoint-list"></div>
-      <p class="foot" id="endpoints-foot">A model's server (OpenAI-compatible) or one of your agents (with chats and runs) that your computer shares through Tailscale.</p>
+      <p class="foot" id="endpoints-foot">What PocketGod on your computer shares is here already. Add another only if it isn't: a model's server (OpenAI-compatible) or one of your agents (with chats and runs), shared through Tailscale.</p>
     </div>
   </section>
 
@@ -243,9 +240,8 @@
   <div class="sheet-body">
     <div class="group">
       <div class="row"><span id="cs-endpoint-label">Agent</span><span id="cs-endpoint" class="value"></span></div>
-      <div class="row"><span>Model</span><span id="cs-model-name" class="value"></span></div>
+      <button id="cs-model-btn" class="row" type="button"><span>Model</span><span id="cs-model-name" class="value"></span><svg aria-hidden="true" class="chev" id="cs-model-chev"><use href="#i-next"/></svg></button>
       <label class="row" id="cs-model-row" hidden><span>Model</span><select id="cs-model" aria-label="Model"></select></label>
-      <button id="cs-models" class="row link" type="button" hidden>Choose the model</button>
     </div>
     <div class="group" id="cs-rename-group">
       <label class="field"><span>Name</span><input id="rename" type="text" maxlength="80"></label>
