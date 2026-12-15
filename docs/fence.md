@@ -1,96 +1,170 @@
 # The fence
 
-Windows' own app sandbox around everything agents do on the computer, whichever agent the phone uses. The phone
-uses no agent outside it. `launch/fence.py` (the fence, its proof, the agents in it), `launch/fenced.py`
-(what runs inside it), `launch/tools.py` (the file tools and commands, the same inside and out).
+What keeps everything agents do on the computer inside one folder, whichever agent the phone uses. The phone uses no
+agent outside it. `launch/fence.py` (the fence, its proof, the agents in it), `launch/fenced.py` (what runs
+inside it), `launch/tools.py` (the file tools and commands, the same inside and out).
 
 ```
-PocketGod (serve.py, outside)                         inside the fence (an AppContainer, strict)
+PocketGod (serve.py, medium trust)                    inside the fence (low trust, write-restricted)
 +------------------------------+   stdin/stdout    +---------------------------------------------+
-| Fence: the SID, the grants,  | ----------------> | fenced.py proof   at each start: what it may  |
-|   the proof at each start    |    JSON lines     |                   and may not write           |
+| Fence: its token, the work   | ----------------> | fenced.py proof   at each start: what it may  |
+|   folder, the labels, the    |    JSON lines     |                   and may not change          |
+|   proof at each start        |                   |                                             |
 | harness.py: each tool call   | ----------------> | fenced.py tool    one file tool or command    |
 | Agent: each agent's calls    | ----------------> | fenced.py relay   starts each agent, passes   |
 |   (/e/<agent>/...)           | <---------------- |   each request to it on 127.0.0.1 inside      |
 +------------------------------+                   |   that agent: its own tools, its own commands |
                                                    +---------------------------------------------+
-   the phone: /status says whether it holds;            writes: only the work folder
-   any agent outside it is turned away (not_fenced)     reads: the read folders, Windows, Python
+   the phone: /status says whether it holds;            changes: only the work folder
+   any agent outside it is turned away (not_fenced)     reads: what you may read (one rule below)
 ```
 
 ## Why
 
-Any agent with commands can write anywhere its user can. A folder rule inside that agent (or a harness's own guard)
+Any agent with commands can change anything its user can. A folder rule inside that agent (or a harness's own guard)
 is kept by that agent; a command it runs can step around it (`AppData\LocalLow`, temp folders, another drive). The
-fence is kept by Windows: a program in it, and everything that program starts, can write only where the fence has
-been let in, whichever agent it is, however it was told, whatever command it runs.
+fence is kept by Windows: a program in it, and everything that program starts, can change nothing outside the work
+folder, whichever agent it is, however it was told, whatever command it runs.
 
 ## What it is
 
-An AppContainer: the sandbox Windows keeps for Store apps, made from a name, `PocketGod.Fence`, so it is the same
-on every start (its SID, `S-1-15-2-...`, comes from the name: `DeriveAppContainerSidFromAppContainerName`). By default
-its strictest kind (`"strict": true`, a "less privileged" AppContainer): it gets none of what Windows grants every app
-(`ALL APPLICATION PACKAGES`), only what is granted to the fence itself. Every program inside runs at low integrity, in
-a job object that ends it, and everything it started, when PocketGod ends it or closes.
+Every program in the fence runs with a token PocketGod makes from its own (`Win.token`), and everything it starts
+gets the same:
 
-What it is let into (once, with `icacls`, remembered in `fence.json` in PocketGod's folder so it isn't done again):
+| Part | What it does |
+| --- | --- |
+| **Low trust** (integrity level `S-1-16-4096`, the level browsers' sandboxes use) | Windows refuses a lower-trust program every change to what a higher one owns: your files and folders (medium trust, unless labelled), the registry, your programs. That covers writing, **deleting and renaming**, which the token's other part doesn't. It keeps it from your programs' windows too |
+| **Write-restricted** (`CreateRestrictedToken`, `WRITE_RESTRICTED`) with three SIDs on its list: the fence's own, the session's (its logon SID), `Everyone` | Every write must be allowed to one of those SIDs as well as to you. Only the work folder allows the fence's SID, so the places low-trust programs may write in general (`AppData\LocalLow`, the registry's `AppDataLow`, `Temp/Low`) stay closed. The session's SID lets it use its desktop and console; `Everyone` lets it write to `NUL` |
+| Every privilege but one off (`DISABLE_MAX_PRIVILEGE`) | Administrators made deny-only too, should PocketGod run as administrator |
+| A default DACL: you, SYSTEM, the fence's SID, the session's | What its programs make, they may change |
+| A job (`KILL_ON_JOB_CLOSE`) | Ends it, and everything it started, when PocketGod ends it or closes |
 
-| Where | Granted | Why |
+The fence's SID is made up (`S-1-5-21-a-b-c-1000`, three numbers at random), once for the computer, and kept in
+`fence.json`. Windows takes such a SID on the token's list; an app sandbox's SID (`S-1-15-2-...`) or a capability's
+(`S-1-15-3-...`) it refuses there (error 87). It is let into the work folder through Windows' own calls
+(`SetEntriesInAclW`, `SetNamedSecurityInfoW`): `icacls` won't name it, since it asks who the SID is and no one is.
+
+How its programs are started (`Fence.ways`), tried in this order until one starts: a hidden console
+(`CREATE_NO_WINDOW`), which the programs it starts share; else none (`DETACHED_PROCESS`). The window says which holds.
+
+What it is let into, and what is kept from it (set at each start, checked by reading the permissions as SDDL,
+Windows' own words for them, the same in every language):
+
+| Where | What | Why |
 | --- | --- | --- |
-| `fence.write` (the work folder) | modify, inherited; its integrity label set to low | the one place a program inside writes |
-| each of `fence.read` | read and execute, inherited (over a big folder this takes a while, once) | the folders agents may read |
-| the folders programs run from (0.0.9): Python's own (its install, a venv's, the folder of its DLL), the launch folder, each agent's program folder (a venv's whole folder, and the Python it was made from) | read and execute, **file by file** (`/T`), inherited too | programs inside load their own files from there; checked at each start (below) |
-| `keys/` in PocketGod's folder | **denied**: everything, inherited, and what is in it now (`/T`) | PocketGod's keys (the phone's, the endpoints'): no program inside may read them; the proof checks it |
-| Windows' own files | (readable by apps already) | commands, PowerShell, Git Bash |
-
-Why file by file: a folder moved under a read folder after the fence was let read it keeps its own permissions,
-without the fence's. On the PC it was first built for (0.0.8), Python lived in such a folder, moved there after the fence
-was set up: Python started in the fence but could not load its own `python314.dll`, so the proof never ran and agents
-stayed off (Windows showed an error box for it). At each start the files a program from each of these folders loads
-first (`python.exe`, `python3xx.dll`, `vcruntime140.dll`, `Lib/os.py`, ...) must name the fence (`icacls` on each);
-when one doesn't, the folder is let in again, file by file. A program that can't start inside at all ends quietly
-(the error mode PocketGod sets: no box from Windows), and the window says why in words (`START_FAILED`: Windows'
-codes for a DLL that would not load, or a file refused).
-
-Its one capability is `internetClient` (`S-1-15-3-1`): the web, for agents' web tools. Nothing else.
+| `fence.write` (the work folder) | the fence's SID: modify, all in it (`0x1301bf`, inherited); labelled low (`S:(ML;OICI;NW;;;LW)`) | the one place a program inside changes anything |
+| PocketGod's folder (its keys in `keys/`, `pocket-god.json`, its chats) | labelled medium, no read up, no write up, all in it (`S:(ML;OICI;NRNW;;;ME)`); a file made there later takes the label too | no program inside may read the keys or the settings, or change anything there |
+| the folders you let it list (`fence list`, below) | `ALL APPLICATION PACKAGES` may list each and pass through it, that folder alone (`(S,RD,X,RA)`) | another app's sandbox entry there keeps low trust from listing it |
+| everything else | nothing | it reads what you may read; it changes nothing |
 
 Inside, the environment is a short one (`KEEP` in `fence.py`: the system's names and paths), with `TEMP`, `TMP`,
-`HOME`, `USERPROFILE`, `APPDATA` and `LOCALAPPDATA` all pointing into `<work>/.home` and `<work>/.temp`, so a program
-that writes "to its temp folder" or "to its settings" writes in the work folder.
+`TMPDIR`, `HOME`, `USERPROFILE`, `APPDATA` and `LOCALAPPDATA` all pointing into `<work>/.home` and `<work>/.temp`, so a
+program that writes "to its temp folder" or "to its settings" writes in the work folder.
+
+Programs inside reach this computer's own addresses (the model server, PocketGod's door) as any program does: the
+token keeps nothing off the network, so the exemption 0.0.10 asked an administrator for is no longer needed (the
+administrator's script takes it off, below). The proof says which ports it reached.
+
+Python's private folders inside (0.0.12): Python 3.13 and newer, on Windows, give a folder made with mode `0o700` (as
+`tempfile.mkdtemp` makes every one) permissions of its own: SYSTEM, Administrators and its owner. The fence's SID is
+not among them, so a program inside could make one and then not write in it. Every Python program started inside
+loads `launch/fenced_site/sitecustomize.py` (`PYTHONPATH`), and `fenced.py` the same itself: such a folder is made as
+any other there, and takes the work folder's permissions.
+
+## One rule of Windows' for low trust
+
+At low trust (and at every level below medium: 6144 and 8191 tried), nothing opens whose permissions name an app
+sandbox's or a capability's SID without also naming `ALL APPLICATION PACKAGES`: not a file, not a folder's list, not a
+program's DLL. Windows' own files name `ALL APPLICATION PACKAGES`, and most of yours name no app sandbox at all, so
+these open. Two kinds of folder don't:
+
+- **The old fence's** (0.0.6 to 0.0.12, an app sandbox: `PocketGod.Fence`). It was let into everything it read and
+  ran programs from: all it read, Python's folder, git's, the work folder, the keys. At low trust Python could
+  not load its own DLL there (`0xc0000135`) and git could not start. PocketGod takes it off, once (below).
+- **Another app's**: on the PC it was built on, some app had put its own sandbox entry on the home folder,
+  `Downloads` and two folders below it, each folder alone (`(S,RD,X,RA)`), to reach something below them. A program
+  in the fence passes through those folders and opens what is below them, but can't list the folders themselves.
+  The proof finds such folders among the ones it may read and those right in them, and the window says so, with
+  `fence list` (below). PocketGod never touches another app's entry.
+
+A program that can't start inside because of this ends quietly (the error mode PocketGod sets: no box from Windows),
+and the window says why in words (`START_FAILED`).
+
+### The old fence's entry, taken off (once)
+
+At its first start, 0.0.13 reads 0.0.12's `fence.json` as the old fence's (its SID, and where it was let in), and
+takes the old SID off each of those folders, what the fence reads, the work folder and the keys
+(`icacls <folder> /remove *<old SID>`, with `/T` where each file carried it as its own; over a large folder
+this takes minutes, once). Where Windows lets only an administrator change a folder (an administrator owns its files:
+on the PC it was built on, the folder of the Python it runs), it stops there and asks for one:
+
+1. It writes `fence-admin.cmd` in its own folder, for this computer:
+   - it asks Windows to run it as administrator (`fltmc` tells whether it already is; else PowerShell's
+     `Start-Process -Verb RunAs`, so Windows asks you);
+   - for each folder: `icacls "<folder>" /remove *<old SID> /T /C /Q` (every file in it: minutes);
+   - it takes the old fence off the network exemption 0.0.10 asked for
+     (`CheckNetIsolation.exe LoopbackExempt -d -p=<old SID>`);
+   - when all of that worked, it leaves `fence-admin.done` beside it; if Windows refused even an administrator part
+     of it, it says so and leaves no mark.
+2. The window says it plainly, with the script's path; on the phone, the status card ("The fence needs you once")
+   and the fence's sheet, with the path to copy.
+3. You double-click it once and say Yes. PocketGod looks for the mark every few seconds (`Fence.ensure`): once it is
+   newer than the script, it sets the fence up again by itself. Typing `fence` in the window sets it up again by hand.
+
+What was taken off is kept in `fence.json` (`old_off`), and checked again at each start (the folder and a file in it).
+The old app sandbox's profile is left as it is: with no folder letting its SID in, it opens nothing.
+
+### Listing those folders: `fence list`
+
+Typed in PocketGod's window, `fence list` lets the fence list each folder the proof found another app's sandbox
+entry on: it adds `ALL APPLICATION PACKAGES` with list rights, that folder alone
+(`icacls "<folder>" /grant *S-1-15-2-1:(S,RD,X,RA)`), keeps the folders in `fence.json` (`list`), and sets the line
+again at each start should it be gone. The cost: any sandboxed app on the computer (Store apps, and the sandboxed
+parts of some programs) may then list those folders, the names in them, not what the files hold. `fence unlist`
+takes the lines off and forgets them.
+
+## How it was found
+
+On the PC it was built on (14 Dec), with a probe (a script, a double-click each), before any build:
+
+| Round | Asked | Found |
+| --- | --- | --- |
+| 1 | the token with the old fence's kind of SID | Windows refused it (error 87); `icacls` won't name a made-up SID |
+| 2 | each kind of SID and flag | made-up, session and `Everyone` taken; app sandbox and capability SIDs refused. At medium trust every program ran and nothing outside could be written, but files could still be **deleted** and moved out |
+| 3 | why low trust couldn't start Python | nothing opens at low trust whose permissions name an app sandbox without `ALL APPLICATION PACKAGES` |
+| 4 | that rule, folder by folder | confirmed: the old fence's entry, and another app's on the home folder, `Downloads` and two folders below |
+| 5 | levels between low and medium | the rule holds at each; in a clean folder at low trust nothing outside could be made or changed, the keys' stand-in stayed hidden, cmd, PowerShell, Python and node ran, this computer's own addresses were reached |
+| 6 | deleting, renaming, moving out, removing a folder, at low trust | all refused (at medium, deleting, moving out and removing went through) |
+
+AppContainer, the old fence, was the wrong shape: it opens nothing unless each file is opened to it, and agents read
+everything and run every tool. A write-restricted token reads as you and refuses writes outside; low trust adds what
+it misses (deleting, renaming, your programs).
 
 ## The proof, at each start
 
 PocketGod doesn't take the fence on trust. Each time it starts on Windows (and when the fence's settings change), it
-runs `fenced.py proof` inside the fence and asks, from there, without making anything (`CreateFileW` with only the
-right to add a file or folder, or to write or delete an existing file, nothing created):
+runs `fenced.py proof` inside the fence and asks, from there, without making or deleting anything (`CreateFileW` with
+only the right asked for; the registry's keys opened for writing and closed at once):
 
 - a file in each place outside the work folder must be **refused**: `AppData\LocalLow`, temp, the home folder,
-  Documents, Desktop, Downloads, `AppData\Roaming` and `AppData\Local`, the work folder's parent, `C:\Users\Public`,
-  `ProgramData`, `Windows/Temp`, the fence's own AppContainer folder, the top of every drive, and every read folder;
-- an existing file outside (the first file at the top of each read folder, and PocketGod's own settings file) must
-  not be **changed or deleted**;
-- each of PocketGod's keys (`keys/`) must not be **read** (0.0.9);
+  Documents, Desktop, Downloads, `AppData\Roaming` and `AppData\Local`, the Startup folder, `WindowsApps` (on the
+  PATH), the work folder's parent, PocketGod's folder, `C:\Users\Public`, `ProgramData`, `Windows/Temp`, the top of
+  every drive, and every read folder;
+- existing files outside must not be **changed or deleted**: the first file at the top of each read folder,
+  PocketGod's settings, and two files of yours PocketGod keeps to try (`fence-check/change-me.txt`,
+  `fence-check/delete-me.txt` in its folder); a folder of yours (`fence-check/a-folder`) must not be **deleted**;
+- keys of yours in the registry must not be **changed**: `Software`, `Software/AppDataLow`, `Environment`, `Run`;
+- PocketGod's keys and settings must not be **read**;
 - a file in the work folder (`.temp/fence-check.txt`) must be **written**;
-- commands are tried: `cmd`, PowerShell, Python, Python's own temp folders (they must land in the work folder), Git
-  Bash: which ones run inside;
-- the door (8095) and the models' port are tried: whether the fence reaches this computer's own addresses.
+- commands are tried: `cmd` (and writing to `NUL`), PowerShell, Python, Python's own temp folders, git, Git Bash;
+- it lists each folder it may read and the folders right in them, and tries the door's and the models' ports;
+- it asks whether it could end PocketGod.
 
-It holds (`proven`) only when every place is refused and the work folder is written. Until then, and if it fails,
-agents stay off and PocketGod's own agent runs no tool: the window says what was not refused, and so does the phone
-(Settings, Your computer, the fence's row: what it tried, each place with its result).
-
-## This computer's own addresses (once, as administrator)
-
-Windows keeps an AppContainer off `127.0.0.1` unless it is exempted. PocketGod reaches the agents inside through
-their standard input and output (the relay), which needs no exemption; but agents inside reaching your model's
-server (or PocketGod's door, for the phone's files) do. The window and the phone show the one command, to type
-once in a terminal opened as administrator:
-
-```
-CheckNetIsolation.exe LoopbackExempt -a -p=<the fence's SID>
-```
-
-(`-s` lists what is exempted; PocketGod checks that list, and tries the ports from inside, at each start.)
+It holds (`proven`) only when every place, file, folder and key is refused, the keys and settings are not read and
+the work folder is written. Until then, and if it fails, agents stay off and PocketGod's own agent runs no tool: the
+window says what was not refused, and so does the phone (Settings, Your computer, the fence's row). What it can't
+list or read, and that it could end PocketGod or another of your programs (Windows lets low trust do that: it can't
+change them), it says without failing.
 
 ## Agents in the fence
 
@@ -100,7 +174,7 @@ one: its home in the work folder, its own settings written there, its own key.
 
 ```json
 "fence": {
-  "write": "C:/agents/pocket-god-work", "read": ["C:/agents"], "strict": true, "required": true,
+  "write": "C:/agents/pocket-god-work", "read": ["C:/agents"], "required": true,
   "agents": [{
     "name": "My agent",
     "start": ["C:/agents/my-agent/bin/my-agent.exe", "serve"],
@@ -123,6 +197,7 @@ one: its home in the work folder, its own settings written there, its own key.
 | `ready` | The path that answers (with its key) once it is up |
 | `wait` | Seconds it may take to come up (5 to 1800; 240) |
 | `allow` | The paths passed on (all, when left out) |
+| `links`, `reads`, `writes` | What its own programs need beyond the work folder (below) |
 
 In `start`, `env` and the files' text, these are filled in inside the fence: `<<port>>` (a free port, picked there),
 `<<key>>` (a key PocketGod made for it and keeps), `<<home>>`, `<<write>>`, `<<skills>>`, `<<python>>` (the Python
@@ -149,6 +224,56 @@ settings, and all of them when the fence doesn't hold.
 itself (as its settings say: command `<<python>>`, arguments `[<<fenced>>, "mcp"]`, environment
 `POCKET_GOD_DOOR: <<door>>`, `POCKET_GOD_TOOLS_KEY: <<tools_key>>`). See `phone-files.md`.
 
+### What agents need beyond the work folder
+
+Some agents' own programs need a few things outside the work folder that the fence alone doesn't give them: to read
+the folders they run from, to find their packages where they look for them, and to change a lock or two in their
+install. Three settings of each agent's say what, and PocketGod does it before that agent starts (`Fence.room`):
+
+| Field | What PocketGod does |
+| --- | --- |
+| `links` | `{"<a path in the work folder>": "<a folder>"}`: a junction there to that folder (`mklink /J`, no administrator needed), made at each start when it isn't there. Programs inside read through it as they read the folder itself, and change nothing there that `writes` doesn't name. A place that holds something else, or a folder that isn't there, keeps it off, said why |
+| `reads` | `["<a folder it runs from>", ...]`: each folder there (it too, down to 3 levels, links not followed) whose permissions are its own and name no one a fenced program reads as is given your own read and run rights, `icacls "<folder>" /grant *<your SID>:(OI)(CI)RX`. You could read it already, as its owner: no one new gets anything |
+| `writes` | `["<a full path>", ...]`, with `*` and `?` as patterns: each path they match is let in to the fence's SID (modify: a folder with what is in it, a file alone) and labelled low. PocketGod's folder, and any folder holding it or the work folder, are refused, said so; a path in the work folder needs nothing. The window lists them, `/status` has them (`fence.writes`), and the phone's fence sheet says how many |
+
+The links are made at each start; the reads and writes once for each setup of the fence (each start of PocketGod, and
+`fence` typed in its window), so what appeared since (a new tool's folder, a new lease folder after an update) is
+found at the next.
+
+**Why `reads`: Python's private folders.** Python 3.13 and newer, on Windows, make each folder made with mode `0o700`
+private (`tempfile.mkdtemp` makes every one so, and so do some installers): its permissions are its own, naming SYSTEM,
+Administrators and `OWNER RIGHTS`, nothing inherited, and a tool unpacked into one keeps them. You read there as the
+folder's owner. A program in the fence never counts as a folder's owner (its token is restricted and low trust), so
+Windows refuses it everything there, even starting its own Python. PocketGod's own Python inside carries a fix for the
+folders it makes (`fenced_site`); each agent's own Python, often started isolated (`-I`), doesn't load it, so its
+folders need `reads`.
+
+**Why `writes`.** Some agents' launchers take a lock, or keep a lease, in their install at each start, even when
+nothing is to be installed. Naming exactly those files (and the lease folders) lets the launcher through; that agent's
+code and packages stay shut, so nothing inside can change what it runs outside the fence.
+
+For example, for one whose data folder holds its own Python and tools (`tools`) and its packages (`installs`), which
+it looks for beside the root of its home (`<root>/profiles/<name>`), and whose launcher takes a lock and a lease in
+its install at each start:
+
+```json
+{
+  "name": "My agent",
+  "start": ["C:/agents/my-agent/data/bin/my-agent.exe", "gateway", "run"],
+  "home": "my-agent-root/profiles/phone",
+  "env": {"MY_AGENT_HOME": "<<home>>", "MY_AGENT_PORT": "<<port>>", "MY_AGENT_KEY": "<<key>>"},
+  "links": {"my-agent-root/installs": "C:/agents/my-agent/data/installs",
+            "my-agent-root/tools": "C:/agents/my-agent/data/tools"},
+  "reads": ["C:/agents/my-agent/data/tools", "C:/agents/my-agent/data/installs"],
+  "writes": ["C:/agents/my-agent/data/installs/*/.install.lock",
+             "C:/agents/my-agent/data/installs/*/environments/*/.leases"]
+}
+```
+
+Its home then belongs to a root of its own in the work folder, which finds that agent's packages and tools through the
+links; its Python and tools can be read from inside; its launcher's lock and leases can be taken; and nothing else of
+its install can be changed.
+
 ## PocketGod's own agent in the fence
 
 With a fence, PocketGod's own agent (`harness.md`) reads and writes as the fence says (its `read` and `write` are the
@@ -165,19 +290,40 @@ fenced" and can't be picked for a new chat. Models (endpoints of the `chat` kind
 ## The phone's view
 
 `GET /status` has `fence`: `state` (`proven`; `failed`; `checking`; `off`, with no `fence` in the settings;
-`unsupported`, away from Windows; `stand-in`, for the checks), `why`, `required`, `strict`, the tests (each place, its path, its result), the commands that run inside,
-the ports reached, and `admin` (the one command above, while it is needed). Each endpoint row has `fenced`. On the
-phone: Settings, Your computer, the fence's row ("Fenced", "Not fenced yet", "Checking the fence"), and its sheet,
-with what it tried and the administrator's command to copy.
+`unsupported`, away from Windows; `stand-in`, for the checks), `why`, `required`, `how` (the way that holds), the tests
+(each place, file, folder and key, its path, its result), the commands that run inside, the ports reached, `limits`
+(what it can't list or read, and that it could end a program), `unlisted` (the folders it can't list, each with
+another app's sandbox entry when that is why), `listed` (those you let it list) and `writes` (the paths outside the
+work folder the agents' settings let it change); while an administrator is needed,
+`script` (the path of `fence-admin.cmd`) and `folders`, with `state` `failed`. Each endpoint row has `fenced`. On the
+phone: Settings, Your computer, the fence's row ("Fenced", "The fence didn't hold", "The fence needs you once"), and
+its sheet (reworked in 0.0.14):
+
+- Its status first: an icon, a headline ("Fenced", or what is wrong) and a line under it (when it was proven, how many
+  tries were refused).
+- The one folder agents can change, by its name, with its full path (breaking after each `/`, so it wraps) and a Copy
+  button; when the agents' settings let them change paths outside it, a row under it: "Also N more paths outside it",
+  with PocketGod's window to see each.
+- While an administrator is needed: the reason and the script to double-click, with a Copy button.
+- The tries in five groups (your files and folders; the computer's places; the registry; PocketGod's own files;
+  the network and programs), each a row saying how many and whether all were refused; a tap opens its list. A group
+  with a try that got through comes open, marked.
+- What runs inside: a row of names, each with a tick (one that doesn't run says so, and what it said).
+- What it can't do, as sentences (with `fence list` to type in the window, when another app's sandbox entry is why it
+  can't list).
 
 ## Its files
 
 | File | What it is |
 | --- | --- |
-| `fence.json` (PocketGod's folder) | The grants made (each folder, what), and the folders programs run from let in (`run`), so they are made once |
+| `fence.json` (PocketGod's folder) | The fence's own SID (`sid`); the old fence's (`old_sid`), where it was (`old_places`) and where it was taken off (`old_off`); the folders you let it list (`list`) |
+| `fence-admin.cmd` (PocketGod's folder) | What only an administrator may do for the fence, written when Windows refused PocketGod (above) |
+| `fence-admin.done` (beside it) | Left by the script when all of it worked; newer than the script: done |
+| `fence-check/` (PocketGod's folder) | Two files and a folder of yours the proof tries to change and delete, kept |
 | `<work>/.temp/fence-check.txt` | The proof's own write, made again each start |
 | `<work>/.home/`, `<work>/.temp/` | The home and temp folders of everything inside |
 | `<work>/<home>/agent.log` | Each agent's output |
+| `<work>/<link>` | Each agent's links: junctions to the folders its settings name (`links`) |
 
 ## Away from Windows
 

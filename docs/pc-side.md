@@ -31,7 +31,8 @@ finds on the computer, and Tailscale), `fence.py`, `fenced.py` and `tools.py` (t
 | `GET /phone/next`, `POST /phone/answer {"id", "ok", "text"}` | The phone takes the agents' requests for its files, one at a time (held 25 s when there is none), and answers (`phone-files.md`) |
 | `POST /phone-tools/call {"tool", "args"}` | (the agents' tools key, `X-PocketGod-Tools-Key`, not the phone's) agents in the fence ask for the phone's files: the phone's answer comes back |
 
-`/status` also has `fence` (whether it holds, what its proof found: `fence.md`), each endpoint's `fenced`, and
+`/status` also has `fence` (whether it holds, what its proof found, the paths outside the work folder the agents'
+settings let it change: `fence.md`), each endpoint's `fenced`, and
 `phone_files`. With a fence that is required, any agent outside it (`runs`) is turned away: `403 not_fenced`.
 
 It listens on `127.0.0.1` only: the phone reaches it through Serve, nothing else does.
@@ -48,12 +49,14 @@ says "no model is running", not "isn't answering".
 
 - `pocket-god.json`, its settings (below). Made with nothing in it when missing; read again whenever it changes.
 - `keys/keys.json`: the phone key (`phone`: `key`, to show it at each start; `salt` and `hash`, to check one sent;
-  `made`) and the keys it made for endpoints (`made`: `{"<id>": "<48 hex>"}`). The `keys` folder is denied to the
+  `made`) and the keys it made for endpoints (`made`: `{"<id>": "<48 hex>"}`). The `keys` folder is kept from the
   fence, so no agent's program can read them (`fence.md`). Before 0.0.9 the file was `keys.json` beside the settings
   and the phone key only its hash: it is moved at the first start, and the phone key made again, to be shown.
 - `harness/`: its own agent's chats, one file each, and `lock-check-outside.txt`, the file its lock for commands must
   fail to write at each start (`harness.md`).
 - `fence.json`: the fence's grants, made once (`fence.md`).
+- `fence-admin.cmd`, `fence-admin.done` (0.0.10): what only an administrator may do for the fence, written when
+  Windows refused PocketGod, and the mark it leaves when run (`fence.md`).
 
 ## The window
 
@@ -63,13 +66,24 @@ says "no model is running", not "isn't answering".
   `key_note`).
 - Typed in the window: `key` (the phone key again), `new key` (a new phone key; the old one stops working), `keys`
   (the keys made for endpoints, with their notes, again), `find` (look for model servers on this computer, below),
-  `reload` (read the settings again).
+  `reload` (read the settings again), `fence` (set the fence up again: after an administrator did by hand what
+  `fence-admin.cmd` does, say), `fence list` (let the fence list the folders it found another app's sandbox entry on)
+  and `fence unlist` (take that back).
 - At each start it says this computer's name on the tailnet (`https://<name>`, what the phone's app asks for) and
   whether Tailscale Serve hands `/pocket-god` to it; when it doesn't, the one command that makes it so (as
   administrator). With no `tailscale` command found (on the PATH, `C:\Program Files\Tailscale`, `C:\Tailscale`),
   it says to install Tailscale.
-- With a fence, what its proof found ("The fence holds ..." or "The fence is NOT ready ..."), and the administrator's
-  command for this computer's own addresses, while it is needed (`fence.md`).
+- With a fence, what its proof found ("The fence holds ..." or "The fence is NOT ready ...", `fence.md`). When it
+  holds, the line says how its programs start ("low trust, write-restricted, a hidden console"), then a line for each
+  thing it can't do (folders it can't list or read, that a program inside could end one of yours), `fence list` when
+  another app's sandbox entry is why, and a line for each way it tried first and passed over. While the old fence's
+  entry is still on a folder only an administrator may change (0.0.13, once): "The fence needs an administrator,
+  once ...", and the `fence-admin.cmd` to double-click.
+- Before each agent first starts in the fence after each setup (0.0.14): the folders it runs from that were given your
+  read and run rights ("<name>: you were given read and run rights on N of the folders it runs from ..."), the paths
+  outside the work folder its settings let the fence change ("<name>: your settings let the fence change N paths
+  outside the work folder too ..."), and anything refused ("<name>: not done: ..."). One whose links can't be
+  made: "<name> (in the fence) would not start: ...".
 
 ## What it finds by itself (`discover.py`)
 
@@ -130,7 +144,7 @@ Every part may be left out; a part it can't use is named in the window and skipp
 | `skills` | A folder of skills, `<name>/SKILL.md` each |
 | `pictures` | The folders whose pictures the phone may be shown |
 | `harness` | Its own agent (`harness.md`): `model` (an endpoint's id; when left out, the first model's server), `read`, `write`, `tools`, `ask`, `steps`, `rules` |
-| `fence` | The fence (`fence.md`): `write`, `read`, `strict`, `required`, `agents` |
+| `fence` | The fence (`fence.md`): `write`, `read`, `required`, `agents` (each with what its own programs need beyond the work folder: `links`, `reads`, `writes`; a `strict` from 0.0.11 is passed over) |
 
 ## Starting and stopping models
 

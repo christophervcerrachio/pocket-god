@@ -2,6 +2,120 @@
 
 Each version: what changed for you. Installing and updating: the [README](README.md).
 
+## 0.0.14
+
+- **Every palette is a world of its own.** Before, each one tinted the same scene. Now each has its own sky, floor,
+  ring and heart, with their own shapes and materials, and something that moves through it, drawn over the scene at
+  the screen's full resolution. Some of them:
+  - **Ember:** a ring of cooling lava over a cracked lava field. Embers streak up off the lava, and the ring flings
+    them off as it spins.
+  - **Glacier:** an ice ring over a frozen lake under clouds, with snow falling.
+  - **Sakura:** a pearl ring over a pond, with petals falling.
+  - **Abyss:** a glowing ring over the seabed, under light from the surface, with bubbles rising.
+  - **Synthwave:** a neon ring over the grid, under a striped sun.
+  - **Aurora:** an obsidian ring over a dark lake under the northern lights, with shooting stars.
+  - **Saffron:** a twisted rope of gold.
+  - **Amethyst:** a faceted gem over glowing hexagons, under a nebula.
+- **Crimson takes Patina's place:** a red lacquer ring with flakes of gold leaf in it, over black lacquer laid with
+  gold, under a blood moon. A phone that had Patina gets Crimson.
+- **Smoother and sharper.** The ring is now found exactly where it is, instead of stepped toward. The scene is drawn
+  again only when something in it changes; the rest of the time only its particles move.
+  - Edges are antialiased: four rays a pixel wherever the ring or its reflection is, at rest, and while it moves on
+    a phone that keeps up.
+  - When the ring comes to rest, it is drawn again sharper, a band at a time, so nothing stalls.
+  - When frames come late, it draws smaller until they keep up.
+- **The tilt feels like a ring with weight.**
+  - Tilts of a few degrees do nothing, and a larger tilt starts the ring gently.
+  - It picks up a new tilt within about a fifth of a second.
+  - Level the phone and it coasts to a stop. Tilt it back and it brakes.
+- **Always night, always dark.** The scenes are all night scenes, and the app stays dark even when the phone is in
+  light mode, status bar included.
+- **The fence's sheet, reworked.**
+  - Its status comes first, then the one folder agents can change, by name, with its full path to copy.
+  - The tries are in five groups, each a row that opens on a tap. A group where a try got through comes open.
+  - What runs inside is a row of names.
+- **Settings:** the phone key shows as dots until you touch it, and Save key appears only when you type a new key.
+  During setup, each step's status now fits on one line.
+- The glass's sheen moves at most eight times a second. Each move repaints every pane, and that cost frames.
+
+**Agents in the fence:**
+
+- **Agents that bring their own Python now start inside the fence.** What each agent's programs need beyond the work
+  folder is now in its settings, and PocketGod does it before each start (`docs/fence.md`, "What agents need
+  beyond the work folder"):
+  - **`reads`**, the folders it runs from: any that Python made private (SYSTEM, Administrators and the folder's owner
+    alone) is given your own read and run rights. A program in the fence is never a folder's owner, so it couldn't
+    even read its own Python there. No one new gets anything.
+  - **`links`**, folders it reads through a link in the work folder (one that looks for its packages beside its
+    data finds them there). It reads them as they are; the fence keeps it from changing them.
+  - **`writes`**, the few files outside the work folder its programs must change, like the lock and the lease its
+    launcher takes at each start. The fence may change those, and nothing else there: the window lists them, and the
+    phone's fence sheet says how many.
+- Agents that couldn't start in the fence before (their Python unreadable, their packages elsewhere, their locks
+  shut) now answer from inside it, about 15 seconds after they start.
+- Agents whose links can't be made don't start, and the window and the phone say why.
+- When agents on your computer have nothing where the phone asks (404), the phone says to check them in PocketGod's
+  settings on the computer, not an address in the phone's Settings (they have none there).
+
+## 0.0.13
+
+- **A new fence, found on your PC before it was built.** The old one was Windows' app sandbox, which opens nothing
+  unless each file is opened to it, while agents read everything and run every tool: each fix showed the next wall.
+  A probe (a script, a double-click each time) asked the PC it was built on, round by round, what each way
+  allows. Now every program in the fence runs at **low trust** with a **write-restricted token**: it reads as you do,
+  and Windows refuses it every change outside the work folder: making, writing, **deleting**, **renaming**, the
+  registry. PocketGod's keys and settings carry a label low trust can't read. cmd, PowerShell (which the app sandbox
+  couldn't start), Python and node run inside. No administrator setup is needed for the fence itself, and PocketGod
+  still proves all of it at each start, from inside, or keeps agents off.
+- **The old fence's leftovers taken off, once.** The app sandbox had been let into everything it read: all it
+  read, Python's folder, git's. At low trust, Windows opens nothing that names an app sandbox, so PocketGod
+  takes that entry off at its first start (a few minutes over a large folder, once). Python's folder belongs to an
+  administrator: PocketGod writes `fence-admin.cmd` for it, which also takes the old network exemption off;
+  double-click it once and say Yes.
+- **`fence list`.** Another app may have put its own sandbox entry on folders such as your home folder and
+  Downloads, so programs in the fence can open what is below those folders but can't list them. The window
+  says which; typing `fence list` lets the fence list them (any sandboxed app may then see the names in them, not
+  what the files hold), and `fence unlist` takes that back.
+- What the fence can't do, it now says without failing, in the window and on the phone's fence sheet: folders it
+  can't list or read (with what to type when another app's entry is why), and that a program inside could end one of
+  your programs (Windows lets low trust do that; it can't change them).
+
+## 0.0.12
+
+- **PocketGod's keys stay out of the fence's reach.** On your PC 0.0.11's fence ran at last, refused every write
+  outside its work folder, and caught one thing: a program inside could read PocketGod's keys. Their folder had a
+  refusal for the fence, but it also took a read from the folders above it, and that read won. The keys' folder now
+  takes nothing from above: it and every file in it are yours, SYSTEM's and Administrators' alone, the fence refused
+  too. PocketGod checks that at each start, and the proof tries to read them from inside.
+- **Python's temporary folders work inside the fence.** Python 3.13 and newer give each one (`tempfile.mkdtemp`)
+  permissions of its own that leave the sandbox out, so a program could make one and then not write in it. Every
+  Python program started inside now makes them as ordinary folders, which take the work folder's permissions.
+- Windows PowerShell can't start inside Windows' app sandbox (its event logging fails as it starts); `cmd` and Python
+  do, and agents' commands run through `cmd`.
+
+## 0.0.11
+
+- **The fence starts its programs on your PC.** With Python's folder opened to it, the fence's first program still
+  stopped before its first line (Windows' code 0xc0000022): its strictest kind, a Less Privileged AppContainer, can't
+  give a program a console, and Python, like every command agents run, is a console program. The fence is now
+  Windows' app sandbox, with a hidden console that the programs inside share: every write outside the work folder is
+  still refused, and PocketGod still proves that at each start. If a way of starting won't do on a computer, PocketGod
+  tries the next (the app sandbox with no console at all) and says in its window which one holds and what it passed
+  over. The strict kind stays for anyone who asks for it in the settings (`"strict": true`), now with what it lacked
+  (no console, and the right to read the registry keys Windows' own network code reads as it starts).
+
+## 0.0.10
+
+- **The fence asks an administrator, once, when Windows needs one.** On the PC it was built on, Windows refused to let
+  PocketGod open the folder of the Python it runs to the fence: it wouldn't let PocketGod change who may read most of its files.
+  PocketGod now says so plainly, in its window and on the phone, and writes `fence-admin.cmd` in its own folder.
+  Double-click it once and say Yes when Windows asks: it lets the fence read and run programs from that folder, and
+  reach your computer's own addresses. PocketGod sees when it is done and sets the fence up again; agents start once
+  it holds. Typing `fence` in the window sets it up again by hand.
+- **Only the phone's tilt turns the ring.** It follows which way gravity pulls through the phone, against the way it
+  pulled when the app opened. Turning around, walking or swivelling with the phone held still in your hand leaves the
+  ring alone; tilt the phone and it spins that way, faster the further you tilt; level it again and it stops.
+
 ## 0.0.9
 
 - **The ring answers the phone alone.** Hold the phone turned from where it was when the app opened, and the ring

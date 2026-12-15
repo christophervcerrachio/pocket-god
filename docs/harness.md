@@ -58,9 +58,11 @@ A tool that fails or is refused comes back to the model as `{"error": "..."}`, a
 - Read: anything inside the `read` folders, links followed; nothing in them is kept out.
 - Write: `write_file` only inside the `write` folder; commands only there too, by Windows' lock.
 - **In the fence** (0.0.6, when the settings have a `fence`: `fence.md`): `read` and `write` are the fence's, and each
-  file tool and command runs as one program inside the fence (`fenced.py tool`): Windows itself refuses every write
-  outside the work folder, whatever a command does. The tools wait until the fence's proof has passed at the start
-  ("PocketGod's own agent waits for the fence"); the window's line says "(inside the fence)".
+  file tool and command runs as one program inside the fence (`fenced.py tool`): Windows itself refuses every change
+  outside the work folder (writing, deleting, renaming), whatever a command does. The tools wait until the fence's
+  proof has passed at the start ("PocketGod's own agent waits for the fence"); the window's line says "(inside the
+  fence)". Its file tools read inside the fence too: a folder another app's sandbox entry keeps the fence from
+  listing can't be listed until `fence list` (`fence.md`).
 
 ## The lock for commands (Windows)
 

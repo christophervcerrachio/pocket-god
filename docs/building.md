@@ -5,7 +5,7 @@ install with it). The results go to `dist/`.
 
 | Command | What it makes | What it needs |
 | --- | --- | --- |
-| `npm run build` | `dist/index.html`: `src/index.html` with `src/guard.js`, `src/ring.js`, `src/style.css`, `src/palettes.js` and `src/app.js` put inside it, and the version from `package.json`. One file, with nothing else to fetch: the page both apps carry, and the one PocketGod opens on the computer. First it checks the page against the phones in `devices.json` (`scripts/floor.mjs`) | Node.js |
+| `npm run build` | `dist/index.html`: `src/index.html` with `src/guard.js`, `src/ring.js`, `src/style.css`, `src/palettes.js`, `src/swatches.js`, `src/scene.js` and `src/app.js` put inside it, and the version from `package.json`. One file, with nothing else to fetch: the page both apps carry, and the one PocketGod opens on the computer. First it checks the page against the phones in `devices.json` (`scripts/floor.mjs`) | Node.js |
 | `npm run ipa` | `dist/PocketGod-<version>.ipa`: `ios/app.c` compiled and linked for the iOS in `devices.json` and newer, unsigned, with the page and the icons | LLVM 15 or newer: `clang` and `ld64.lld` on the PATH, or named by `CLANG` and `LD64`. No Mac, no Xcode, no Apple SDK: the app is built against declarations written by hand (`ios/system.h`, `ios/sdk/`) |
 | `npm run apk` | `dist/PocketGod-<version>.apk`: the Android app (`android/`), for the Android version in `devices.json` and newer, signed | The Android SDK's build tools (aapt2 or aapt, d8 or dx, zipalign, apksigner), an `android.jar` (API 23 or newer) and a JDK, found as [android.md](android.md) says. No Android Studio, no Gradle |
 

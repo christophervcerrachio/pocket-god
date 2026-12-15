@@ -1,40 +1,51 @@
-"""The fence: Windows' own app sandbox around everything agents do on this computer (docs/fence.md).
+"""The fence: what keeps everything agents do on this computer inside one folder (docs/fence.md).
 
-PocketGod runs agents' work inside an AppContainer, the sandbox Windows keeps for apps; by default its strictest
-kind, a "less privileged" one, which gets nothing Windows grants apps in general. Windows then refuses every write a
-program inside tries, except into a folder that names the fence: the work folder. A program inside may read the
-folders the settings name, and Windows' own files; everything it starts is inside too. So:
+Every program agents run here (PocketGod's own agent's file tools and commands, and each agent PocketGod starts
+itself) runs with a token Windows makes for it from yours, and everything it starts gets the same:
+  - low trust (the level browsers' sandboxes use): Windows refuses it every change to what your own programs (medium
+    trust) own: making, writing, deleting, renaming. A label keeps PocketGod's keys and settings from it (no read up).
+  - write-restricted, with three SIDs on its list: the fence's own (a made-up SID, made once for this computer),
+    your session's, and Everyone. A write must be allowed to one of them as well as to you. Only the work folder allows
+    the fence's SID, so the places low-trust programs may usually write (LocalLow, AppDataLow) stay closed too.
+  - every privilege but one taken off; in a job that ends it and all it started.
+It reads as you do, everything you may read, with one rule of Windows': at low trust nothing opens whose permissions
+name an app-sandbox SID without ALL APPLICATION PACKAGES (another app's entry on a folder; the old fence's, 0.0.6 to
+0.0.12, on everything it was let read: taken off once, by PocketGod and, where only an administrator may, by
+fence-admin.cmd). Found on the owner's PC with a probe, round by round, before it was built (docs/fence.md).
 
-  - PocketGod's own agent runs each file tool and command in the fence (fenced.py tool), one fenced program a call.
-  - Any agent PocketGod starts itself (settings "fence.agents": a separate one of a harness, for the phone) runs in
-    the fence, its API reached through a relay on the fenced program's standard input and output (fenced.py relay):
-    Windows keeps a sandbox off this computer's own addresses (127.0.0.1) unless it is exempted, and a relay needs no
-    exemption.
-  - At each start, the proof (fenced.py proof): from inside, a file in each place outside the work folder must be
-    refused (LocalLow, temp, every drive's top, the user's folders, the folders it may read, ...), and one in the work
-    folder must be written; PocketGod's keys must not be read. Agents stay off until it passes.
-  - The folders programs in it run from (Python's own, this launch folder, each agent's program folder) are let read
-    file by file, once, and checked at each start: a folder moved in under a folder it may read keeps its own
-    permissions, and a program there could not load its own files (0.0.9: python314.dll, in a Python moved there).
-  - A program that can't start in it ends quietly (no error box from Windows), and the window says why.
+At each start, the proof (fenced.py proof), from inside: a file in each place outside the work folder must be refused
+(LocalLow, temp, the drives, your folders, ...); changing, deleting and renaming files of yours must be refused, and
+your registry; PocketGod's keys must not be read; one file in the work folder must be written; cmd, PowerShell and
+Python must run. Agents stay off until it passes. What it can't read or list, and whether it could end a program of
+yours, it says, without failing.
 
 Its settings (pocket-god.json, "fence"):
-    {"write": "<the work folder>", "read": ["<folder>", ...], "strict": true, "required": true,
+    {"write": "<the work folder>", "read": ["<folder>", ...], "required": true,
      "agents": [{"name": "...", "start": ["<program>", "<argument>", ...], "home": "<a folder in the work folder>",
                  "env": {"NAME": "value"}, "files": {"<file in its home>": {"text": "..."} or {"copy": "<a file>"}},
-                 "ready": "/api/sessions?limit=1", "wait": 240}]}
+                 "ready": "/api/sessions?limit=1", "wait": 240,
+                 "links": {"<a path in the work folder>": "<a folder>"}, "reads": ["<a folder it runs from>", ...],
+                 "writes": ["<a path outside the work folder, * and ? as patterns>", ...]}]}
+read: the folders agents are meant to read (the proof checks it can; PocketGod's own agent reads only these).
+Each agent's links, reads and writes: what its own programs need beyond the work folder, done before it starts
+(Fence.room): links made in the work folder; the folders it runs from that Python made private given your read and
+run rights; the few paths it must change let in to the fence's SID and labelled low.
 In each agent's start, env and files' text, <<port>> <<key>> <<home>> <<write>> <<skills>> <<python>> <<fenced>>
 <<door>> <<tools_key>> are filled in (fenced.py fills them inside the fence, where it picks the port).
+Its state (fence.json in PocketGod's folder): the fence's SID, the old fence's SID and where it was taken off, the
+folders you let the fence list (the window's "fence list").
 
 Windows only. Elsewhere the fence is off, said so on the phone; for the checks, POCKET_GOD_FENCE=stand-in runs every
 fenced program as a plain one, and says so everywhere ("stand-in", never "proven"). Standard library only.
 """
 
+import codecs
+import glob
 import json
 import os
 import re
+import secrets
 import shutil
-import socket
 import subprocess
 import sys
 import threading
@@ -43,18 +54,30 @@ import time
 WIN = os.name == 'nt'
 HERE = os.path.dirname(os.path.abspath(__file__))
 FENCED = os.path.join(HERE, 'fenced.py')
-NAME = 'PocketGod.Fence'                 # the AppContainer's name: its SID is made from it, the same on every start
-INTERNET = 'S-1-15-3-1'                  # internetClient: the web, for agents' web tools
+OLD_NAME = 'PocketGod.Fence'             # (the app sandbox of 0.0.6 to 0.0.12: its SID is taken off where it was let in)
+LOW, EVERYONE = 'S-1-16-4096', 'S-1-1-0'
+MODIFY = 0x1301BF                        # (icacls' M: read, write, run, delete)
+ALL_PACKAGES = 'S-1-15-2-1'              # (ALL APPLICATION PACKAGES: what a "fence list" line names)
+LIST_RIGHTS = '(S,RD,X,RA)'              # (list a folder and pass through it: that folder alone)
+# How a program is started in the fence, tried in this order until one starts (Fence.ways): a hidden console, which
+# programs started inside share; else none.
+HIDDEN, NONE = 0x08000000, 0x00000008    # (CREATE_NO_WINDOW: a console, hidden; DETACHED_PROCESS: no console)
 KEEP = ('SystemRoot', 'windir', 'SystemDrive', 'ComSpec', 'PATH', 'PATHEXT', 'NUMBER_OF_PROCESSORS', 'OS',
         'PROCESSOR_ARCHITECTURE', 'PROCESSOR_IDENTIFIER', 'PROCESSOR_LEVEL', 'PROCESSOR_REVISION', 'ProgramFiles',
         'ProgramFiles(x86)', 'ProgramW6432', 'CommonProgramFiles', 'CommonProgramFiles(x86)', 'CommonProgramW6432',
         'ProgramData', 'ALLUSERSPROFILE', 'PUBLIC', 'COMPUTERNAME', 'USERNAME', 'USERDOMAIN', 'LANG', 'TZ', 'TERM')
 
 
+# Whom a fenced program reads as, besides you: an entry for one of these in a folder's own permissions lets it read
+# there (Everyone, Authenticated Users, Users, Interactive). OWNER RIGHTS gives it nothing: it is never the owner.
+READS_AS = re.compile(r';;;(WD|AU|BU|IU)\)')
+
+
 # A program's end codes that mean it could not start in the fence at all.
 START_FAILED = {
-    0xC0000135: 'A program could not start in the fence: Windows could not load one of its files (a DLL) there, so '
-                'the fence may not read the folder it is in',
+    0xC0000135: 'A program could not start in the fence: Windows could not load one of its files (a DLL). At low trust '
+                'nothing opens whose permissions name an app sandbox without ALL APPLICATION PACKAGES: the old '
+                'fence\'s entry, or another app\'s, is on its folder',
     0xC0000022: 'A program could not start in the fence: Windows refused it a file it needs',
     0xC0000142: 'A program could not start in the fence: it failed as Windows set it up (a DLL that would not load)',
 }
@@ -72,7 +95,7 @@ def run(argv, timeout=60):
     """(exit code, what it printed) of a plain program, with no window."""
     try:
         r = subprocess.run(argv, capture_output=True, timeout=timeout, creationflags=0x08000000 if WIN else 0)
-        text = (r.stdout + r.stderr).decode('utf-8' if not WIN else 'oem', 'replace')
+        text = (r.stdout + r.stderr).decode('oem' if WIN else 'utf-8', 'replace')
         return r.returncode, text.strip()
     except (OSError, subprocess.TimeoutExpired) as e:
         return -1, f'{type(e).__name__}: {e}'
@@ -81,6 +104,13 @@ def run(argv, timeout=60):
 def inside(path, root):
     path, root = os.path.normcase(os.path.realpath(path)), os.path.normcase(os.path.realpath(root))
     return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
+
+
+def made_up_sid():
+    """The fence's own SID: made up, once for this computer (S-1-5-21-a-b-c-1000, its three numbers at random).
+    Windows takes such a SID on a write-restricted token's list, and in a folder's permissions through its own calls
+    (icacls won't name it: it asks who the SID is, and no one is)."""
+    return 'S-1-5-21-' + '-'.join(str(secrets.randbits(31) | 1 << 30) for _ in range(3)) + '-1000'
 
 
 # ---- a program inside the fence
@@ -123,13 +153,14 @@ class Fenced:
 
 
 class Win:
-    """Windows' calls for the fence (ctypes): the AppContainer's SID, and a program started in it, in a job of its own
-    (ended with everything it started when it is killed or PocketGod closes), its input, output and errors on pipes."""
+    """Windows' calls for the fence (ctypes): its token, a program started with it in a job of its own (ended with
+    everything it started when it is killed or PocketGod closes), its input, output and errors on pipes; a SID let
+    into a folder, and a label on a file or folder. Each call as the probe made it on the owner's PC, where it held."""
 
     def __init__(self):
         import ctypes
         from ctypes import wintypes as w
-        self.ct = ctypes
+        self.ct, self.w = ctypes, w
         H, D, B, P = w.HANDLE, w.DWORD, w.BOOL, ctypes.c_void_p
         self.k32 = k32 = ctypes.WinDLL('kernel32', use_last_error=True)
         self.a32 = a32 = ctypes.WinDLL('advapi32', use_last_error=True)
@@ -154,9 +185,19 @@ class Win:
         class SAA(ctypes.Structure):                                    # SID_AND_ATTRIBUTES
             _fields_ = [('Sid', P), ('Attributes', D)]
 
-        class SC(ctypes.Structure):                                     # SECURITY_CAPABILITIES
-            _fields_ = [('AppContainerSid', P), ('Capabilities', ctypes.POINTER(SAA)), ('CapabilityCount', D),
-                        ('Reserved', D)]
+        class TML(ctypes.Structure):                                    # TOKEN_MANDATORY_LABEL
+            _fields_ = [('Label', SAA)]
+
+        class TDD(ctypes.Structure):                                    # TOKEN_DEFAULT_DACL
+            _fields_ = [('DefaultDacl', P)]
+
+        class TRUSTEE(ctypes.Structure):                                # TRUSTEE_W
+            _fields_ = [('pMultipleTrustee', P), ('MultipleTrusteeOperation', ctypes.c_int),
+                        ('TrusteeForm', ctypes.c_int), ('TrusteeType', ctypes.c_int), ('ptstrName', P)]
+
+        class EA(ctypes.Structure):                                     # EXPLICIT_ACCESS_W
+            _fields_ = [('grfAccessPermissions', D), ('grfAccessMode', ctypes.c_int), ('grfInheritance', D),
+                        ('Trustee', TRUSTEE)]
 
         class BASIC(ctypes.Structure):                                  # JOBOBJECT_BASIC_LIMIT_INFORMATION
             _fields_ = [('PerProcessUserTimeLimit', ctypes.c_longlong), ('PerJobUserTimeLimit', ctypes.c_longlong),
@@ -169,21 +210,36 @@ class Win:
                         ('JobMemoryLimit', ctypes.c_size_t), ('PeakProcessMemoryUsed', ctypes.c_size_t),
                         ('PeakJobMemoryUsed', ctypes.c_size_t)]
 
-        self.SA, self.SI, self.SIX, self.PI, self.SAA, self.SC, self.EXT = SA, SI, SIX, PI, SAA, SC, EXT
-        HR = ctypes.c_long
+        self.SA, self.SI, self.SIX, self.PI, self.SAA, self.TML, self.TDD, self.EA, self.EXT = \
+            SA, SI, SIX, PI, SAA, TML, TDD, EA, EXT
         for dll, name, args, res in (
-                (ue, 'CreateAppContainerProfile', [w.LPCWSTR, w.LPCWSTR, w.LPCWSTR, ctypes.POINTER(SAA), D,
-                                                   ctypes.POINTER(P)], HR),
-                (ue, 'DeriveAppContainerSidFromAppContainerName', [w.LPCWSTR, ctypes.POINTER(P)], HR),
-                (a32, 'ConvertSidToStringSidW', [P, ctypes.POINTER(w.LPWSTR)], B),
+                (k32, 'GetCurrentProcess', [], H),
+                (a32, 'OpenProcessToken', [H, D, ctypes.POINTER(H)], B),
+                (a32, 'GetTokenInformation', [H, ctypes.c_int, P, D, ctypes.POINTER(D)], B),
+                (a32, 'SetTokenInformation', [H, ctypes.c_int, P, D], B),
+                (a32, 'CreateRestrictedToken', [H, D, D, ctypes.POINTER(SAA), D, P, D, ctypes.POINTER(SAA),
+                                                ctypes.POINTER(H)], B),
                 (a32, 'ConvertStringSidToSidW', [w.LPCWSTR, ctypes.POINTER(P)], B),
+                (a32, 'ConvertSidToStringSidW', [P, ctypes.POINTER(P)], B),
+                (a32, 'GetLengthSid', [P], D),
+                (a32, 'ConvertStringSecurityDescriptorToSecurityDescriptorW', [w.LPCWSTR, D, ctypes.POINTER(P),
+                                                                                ctypes.POINTER(D)], B),
+                (a32, 'GetSecurityDescriptorDacl', [P, ctypes.POINTER(B), ctypes.POINTER(P), ctypes.POINTER(B)], B),
+                (a32, 'GetSecurityDescriptorSacl', [P, ctypes.POINTER(B), ctypes.POINTER(P), ctypes.POINTER(B)], B),
+                (a32, 'GetNamedSecurityInfoW', [w.LPCWSTR, ctypes.c_int, D, P, P, ctypes.POINTER(P), P,
+                                                ctypes.POINTER(P)], D),
+                (a32, 'SetEntriesInAclW', [ctypes.c_ulong, ctypes.POINTER(EA), P, ctypes.POINTER(P)], D),
+                (a32, 'SetNamedSecurityInfoW', [w.LPWSTR, ctypes.c_int, D, P, P, P, P], D),
+                (a32, 'ConvertSecurityDescriptorToStringSecurityDescriptorW', [P, D, D, ctypes.POINTER(P),
+                                                                               ctypes.POINTER(ctypes.c_ulong)], B),
+                (a32, 'CreateProcessAsUserW', [H, w.LPCWSTR, w.LPWSTR, P, P, B, D, P, w.LPCWSTR, ctypes.POINTER(SIX),
+                                               ctypes.POINTER(PI)], B),
+                (ue, 'DeriveAppContainerSidFromAppContainerName', [w.LPCWSTR, ctypes.POINTER(P)], ctypes.c_long),
                 (k32, 'InitializeProcThreadAttributeList', [P, D, D, ctypes.POINTER(ctypes.c_size_t)], B),
                 (k32, 'UpdateProcThreadAttribute', [P, D, ctypes.c_size_t, P, ctypes.c_size_t, P, P], B),
                 (k32, 'DeleteProcThreadAttributeList', [P], None),
                 (k32, 'CreatePipe', [ctypes.POINTER(H), ctypes.POINTER(H), ctypes.POINTER(SA), D], B),
                 (k32, 'SetHandleInformation', [H, D, D], B),
-                (k32, 'CreateProcessW', [w.LPCWSTR, w.LPWSTR, P, P, B, D, P, w.LPCWSTR, ctypes.POINTER(SIX),
-                                         ctypes.POINTER(PI)], B),
                 (k32, 'CreateJobObjectW', [P, w.LPCWSTR], H),
                 (k32, 'SetInformationJobObject', [H, ctypes.c_int, P, D], B),
                 (k32, 'AssignProcessToJobObject', [H, H], B),
@@ -197,9 +253,8 @@ class Win:
                 (k32, 'SetErrorMode', [ctypes.c_uint], ctypes.c_uint)):
             f = getattr(dll, name)
             f.argtypes, f.restype = args, res
-        self.sid = None                  # (the AppContainer's SID, as Windows keeps it: made once, kept)
-        self.sid_text = ''
-        self.profile = False
+        self.keep = []                   # (SIDs and security descriptors Windows made for it: kept while it runs)
+        self.sid = ''                    # (the fence's SID, as text)
         # A program that can't start in the fence (a file it needs it may not read) ends with its code, quietly: no
         # error box from Windows. Programs started from here take this on.
         k32.SetErrorMode(0x0001 | 0x0002 | 0x8000)     # (SEM_FAILCRITICALERRORS, NOGPFAULTERRORBOX, NOOPENFILEERRORBOX)
@@ -208,39 +263,192 @@ class Win:
         if not ok:
             raise OSError(f'{what} failed (Windows error {self.ct.get_last_error()})')
 
-    def make_sid(self, profile=False):
-        """The fence's SID, from its name: derived (no profile, so no folder of its own to write in), or, when a
-        program won't start without one, from a profile made for it."""
-        ct = self.ct
-        sid = ct.c_void_p()
-        if profile:
-            hr = self.ue.CreateAppContainerProfile(NAME, 'PocketGod fence', 'Where PocketGod runs agents', None, 0,
-                                                   ct.byref(sid))
-            if hr == -2147024713:                                   # (HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS))
-                hr = self.ue.DeriveAppContainerSidFromAppContainerName(NAME, ct.byref(sid))
-        else:
-            hr = self.ue.DeriveAppContainerSidFromAppContainerName(NAME, ct.byref(sid))
-        if hr != 0:
-            raise OSError(f'the fence\'s SID could not be made (HRESULT {hr & 0xFFFFFFFF:#010x})')
-        text = ct.c_wchar_p()
-        self.need(self.a32.ConvertSidToStringSidW(sid, ct.byref(text)), 'ConvertSidToStringSidW')
-        self.sid, self.sid_text, self.profile = sid, text.value, profile
-        self.k32.LocalFree(text)
-        return self.sid_text
+    # SIDs
 
-    def start(self, argv, cwd, env, strict):
-        """A program in the fence (Fenced), started suspended, put in its own job, then let go."""
-        ct, k32, a32 = self.ct, self.k32, self.a32
-        H, D = ct.c_void_p, ct.c_uint32
-        caps = (self.SAA * 1)()
-        cap = ct.c_void_p()
-        self.need(a32.ConvertStringSidToSidW(INTERNET, ct.byref(cap)), 'ConvertStringSidToSidW')
-        caps[0].Sid, caps[0].Attributes = cap, 0x4                                   # (SE_GROUP_ENABLED)
-        sc = self.SC(self.sid, ct.cast(caps, ct.POINTER(self.SAA)), 1, 0)
-        ours, theirs, pipes = [], [], []
-        job = pi = None
+    def to_sid(self, text):
+        p = self.ct.c_void_p()
+        self.need(self.a32.ConvertStringSidToSidW(text, self.ct.byref(p)), f'ConvertStringSidToSidW({text})')
+        self.keep.append(p)
+        return p
+
+    def text(self, psid):
+        s = self.ct.c_void_p()
+        self.need(self.a32.ConvertSidToStringSidW(psid, self.ct.byref(s)), 'ConvertSidToStringSidW')
+        try:
+            return self.ct.wstring_at(s.value)
+        finally:
+            self.k32.LocalFree(s)
+
+    def old_sid(self):
+        """The old fence's SID (0.0.6 to 0.0.12: an app sandbox's, from its name), to take it off where it was."""
+        p = self.ct.c_void_p()
+        hr = self.ue.DeriveAppContainerSidFromAppContainerName(OLD_NAME, self.ct.byref(p))
+        if hr != 0:
+            raise OSError(f'the old fence\'s SID could not be made (HRESULT {hr & 0xFFFFFFFF:#010x})')
+        return self.text(p)
+
+    # its token
+
+    def info(self, tok, cls):
+        ct = self.ct
+        n = self.w.DWORD(0)
+        self.a32.GetTokenInformation(tok, cls, None, 0, ct.byref(n))
+        if not n.value:
+            raise OSError(f'GetTokenInformation({cls}) gave no size (Windows error {ct.get_last_error()})')
+        buf = ct.create_string_buffer(n.value)
+        self.need(self.a32.GetTokenInformation(tok, cls, buf, n, ct.byref(n)), f'GetTokenInformation({cls})')
+        return buf
+
+    def groups(self, tok):
+        """[(SID as text, attributes)] of the token's groups."""
+        ct = self.ct
+        buf = self.info(tok, 2)                                                    # (TokenGroups)
+        count = ct.cast(buf, ct.POINTER(self.w.DWORD)).contents.value
+        arr = ct.cast(ct.c_void_p(ct.addressof(buf) + ct.sizeof(ct.c_void_p)), ct.POINTER(self.SAA))
+        return [(self.text(arr[i].Sid), arr[i].Attributes) for i in range(count)]
+
+    def token(self):
+        """The fence's token, made from this program's: write-restricted (its list: the fence's SID, the session's,
+        Everyone; flags DISABLE_MAX_PRIVILEGE | WRITE_RESTRICTED), Administrators made deny-only if they are there,
+        low trust, and a default DACL (you, SYSTEM, the fence's SID, the session's) so what its programs make, they
+        may change. The caller closes it."""
+        ct = self.ct
+        tok = self.w.HANDLE()
+        if not any(self.a32.OpenProcessToken(self.k32.GetCurrentProcess(), access, ct.byref(tok))
+                   for access in (0xF01FF, 0x008B)):          # (all; else assign, duplicate, query, adjust default)
+            raise OSError(f'OpenProcessToken failed (Windows error {ct.get_last_error()})')
+        try:
+            groups = self.groups(tok)
+            logon = [t for t, a in groups if a & 0xC0000000 == 0xC0000000]          # (SE_GROUP_LOGON_ID)
+            if not logon:
+                raise OSError('this session has no logon SID')
+            user = self.text(ct.cast(self.info(tok, 1), ct.POINTER(self.SAA)).contents.Sid)   # (TokenUser)
+            restrict = [self.sid, logon[0], EVERYONE]
+            arr = (self.SAA * len(restrict))()
+            for i, t in enumerate(restrict):
+                arr[i].Sid, arr[i].Attributes = self.to_sid(t), 0
+            admin = any(t == 'S-1-5-32-544' and a & 0x4 and not a & 0x10 for t, a in groups)
+            off = None
+            if admin:                                       # (PocketGod run as administrator: their group made deny-only)
+                off = (self.SAA * 1)()
+                off[0].Sid, off[0].Attributes = self.to_sid('S-1-5-32-544'), 0
+            new = self.w.HANDLE()
+            self.need(self.a32.CreateRestrictedToken(tok, 0x1 | 0x8, 1 if admin else 0, off, 0, None, len(restrict),
+                                                     arr, ct.byref(new)), 'CreateRestrictedToken')
+            try:
+                tml = self.TML()
+                tml.Label.Sid, tml.Label.Attributes = self.to_sid(LOW), 0x20           # (SE_GROUP_INTEGRITY)
+                self.need(self.a32.SetTokenInformation(new, 25, ct.byref(tml), ct.sizeof(self.TML)
+                                                       + self.a32.GetLengthSid(tml.Label.Sid)),
+                          'SetTokenInformation (low trust)')
+                sddl = 'D:' + ''.join(f'(A;;GA;;;{s})' for s in (user, 'SY', self.sid, logon[0]))
+                sd = ct.c_void_p()
+                self.need(self.a32.ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, 1, ct.byref(sd), None),
+                          'ConvertStringSecurityDescriptorToSecurityDescriptorW (its default DACL)')
+                self.keep.append(sd)
+                present, defaulted, acl = self.w.BOOL(), self.w.BOOL(), ct.c_void_p()
+                self.need(self.a32.GetSecurityDescriptorDacl(sd, ct.byref(present), ct.byref(acl),
+                                                             ct.byref(defaulted)), 'GetSecurityDescriptorDacl')
+                tdd = self.TDD(acl)
+                self.need(self.a32.SetTokenInformation(new, 6, ct.byref(tdd), ct.sizeof(self.TDD)),
+                          'SetTokenInformation (its default DACL)')
+            except OSError:
+                self.k32.CloseHandle(new)
+                raise
+            return new
+        finally:
+            self.k32.CloseHandle(tok)
+
+    # permissions
+
+    def user(self):
+        """Your own SID, as text (TokenUser of this program's token)."""
+        ct = self.ct
+        tok = self.w.HANDLE()
+        if not self.a32.OpenProcessToken(self.k32.GetCurrentProcess(), 0x0008, ct.byref(tok)):     # (TOKEN_QUERY)
+            raise OSError(f'OpenProcessToken failed (Windows error {ct.get_last_error()})')
+        try:
+            return self.text(ct.cast(self.info(tok, 1), ct.POINTER(self.SAA)).contents.Sid)
+        finally:
+            self.k32.CloseHandle(tok)
+
+    def junction(self, link, target):
+        """A directory junction at link, to target (no administrator needed, unlike a symbolic link)."""
+        code, said = run(['cmd', '/d', '/c', 'mklink', '/J', link, target])
+        if code:
+            raise OSError(f'Windows would not make the link {link} to {target}: {said}')
+
+    def grant(self, path, sid, mask=MODIFY, inherit=3):
+        """Lets sid into a folder (mask: icacls' M, by default), inherited by all in it (3: objects and containers),
+        through Windows' own calls, which need no name for the SID."""
+        ct = self.ct
+        old, sd = ct.c_void_p(), ct.c_void_p()
+        err = self.a32.GetNamedSecurityInfoW(path, 1, 0x4, None, None, ct.byref(old), None, ct.byref(sd))
+        if err:
+            raise OSError(f'Windows would not show who may use {path} (error {err})')
+        try:
+            ea = self.EA()
+            ea.grfAccessPermissions, ea.grfAccessMode, ea.grfInheritance = mask, 1, inherit       # (GRANT_ACCESS)
+            ea.Trustee.TrusteeForm, ea.Trustee.TrusteeType = 0, 0                 # (TRUSTEE_IS_SID; its kind unknown)
+            ea.Trustee.ptstrName = self.to_sid(sid)
+            new = ct.c_void_p()
+            err = self.a32.SetEntriesInAclW(1, ct.byref(ea), old, ct.byref(new))
+            if err:
+                raise OSError(f'Windows would not add the fence to {path}\'s permissions (error {err})')
+            try:
+                err = self.a32.SetNamedSecurityInfoW(path, 1, 0x4, None, None, new, None)    # (a file; its DACL)
+                if err:
+                    raise OSError(f'Windows would not let the fence into {path} (error {err})')
+            finally:
+                self.k32.LocalFree(new)
+        finally:
+            self.k32.LocalFree(sd)
+
+    def label(self, path, sddl):
+        """Sets a file's or folder's integrity label from SDDL (S:(ML;...)): Windows applies it to what is in a folder
+        too, when the label says so (OICI)."""
+        ct = self.ct
+        sd = ct.c_void_p()
+        self.need(self.a32.ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, 1, ct.byref(sd), None),
+                  f'ConvertStringSecurityDescriptorToSecurityDescriptorW ({sddl})')
+        self.keep.append(sd)
+        present, defaulted, sacl = self.w.BOOL(), self.w.BOOL(), ct.c_void_p()
+        self.need(self.a32.GetSecurityDescriptorSacl(sd, ct.byref(present), ct.byref(sacl), ct.byref(defaulted)),
+                  'GetSecurityDescriptorSacl')
+        err = self.a32.SetNamedSecurityInfoW(path, 1, 0x10, None, None, None, sacl)   # (LABEL_SECURITY_INFORMATION)
+        if err:
+            raise OSError(f'Windows would not label {path} (error {err})')
+
+    def sddl(self, path, what=0x4):
+        """A file's or folder's permissions (what: 0x4, its DACL) or label (0x10) as SDDL: Windows' own words for
+        them, the same in every language (icacls says them in the language of Windows)."""
+        ct = self.ct
+        sd = ct.c_void_p()
+        err = self.a32.GetNamedSecurityInfoW(path, 1, what, None, None, None, None, ct.byref(sd))
+        if err:
+            raise OSError(f'Windows would not show {path}\'s permissions (error {err})')
+        try:
+            text = ct.c_void_p()
+            self.need(self.a32.ConvertSecurityDescriptorToStringSecurityDescriptorW(sd, 1, what, ct.byref(text), None),
+                      'ConvertSecurityDescriptorToStringSecurityDescriptorW')
+            try:
+                return ct.wstring_at(text.value)
+            finally:
+                self.k32.LocalFree(text)
+        finally:
+            self.k32.LocalFree(sd)
+
+    # a program in the fence
+
+    def start(self, argv, cwd, env, console=HIDDEN):
+        """A program in the fence (Fenced): started suspended with the fence's token, put in its own job, then let
+        go. console: HIDDEN (a console of its own, hidden, which the programs it starts share) or NONE."""
+        ct, k32 = self.ct, self.k32
+        ours, theirs = [], []
+        job = pi = tok = None
         attrs = None
         try:
+            tok = self.token()
             sa = self.SA(ct.sizeof(self.SA), None, True)
             for reading_side_theirs in (True, False, False):          # (input: they read; output, errors: they write)
                 r, wr = ct.c_void_p(), ct.c_void_p()
@@ -249,19 +457,11 @@ class Win:
                 self.need(k32.SetHandleInformation(mine, 1, 0), 'SetHandleInformation')    # (ours stays ours)
                 ours.append(mine)
                 theirs.append(child)
-                pipes.append((mine, child))
-            count = 3 if strict else 2
             size = ct.c_size_t(0)
-            k32.InitializeProcThreadAttributeList(None, count, 0, ct.byref(size))
+            k32.InitializeProcThreadAttributeList(None, 1, 0, ct.byref(size))
             attrs = ct.create_string_buffer(size.value)
-            self.need(k32.InitializeProcThreadAttributeList(attrs, count, 0, ct.byref(size)),
+            self.need(k32.InitializeProcThreadAttributeList(attrs, 1, 0, ct.byref(size)),
                       'InitializeProcThreadAttributeList')
-            self.need(k32.UpdateProcThreadAttribute(attrs, 0, 0x20009, ct.byref(sc), ct.sizeof(sc), None, None),
-                      'UpdateProcThreadAttribute (security capabilities)')
-            optout = D(1)                     # (PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT: the strict kind)
-            if strict:
-                self.need(k32.UpdateProcThreadAttribute(attrs, 0, 0x2000F, ct.byref(optout), ct.sizeof(optout),
-                                                        None, None), 'UpdateProcThreadAttribute (strict)')
             handles = (ct.c_void_p * 3)(*[h.value for h in theirs])
             self.need(k32.UpdateProcThreadAttribute(attrs, 0, 0x20002, handles, ct.sizeof(handles), None, None),
                       'UpdateProcThreadAttribute (the handles it gets)')
@@ -275,9 +475,9 @@ class Win:
             envbuf = (ct.c_char * len(data)).from_buffer_copy(data)
             line = ct.create_unicode_buffer(subprocess.list2cmdline(argv))
             pi = self.PI()
-            flags = 0x00080000 | 0x00000004 | 0x00000400 | 0x08000000  # (extended startup info, suspended, env, no window)
-            ok = k32.CreateProcessW(None, line, None, None, True, flags, ct.cast(envbuf, ct.c_void_p), cwd,
-                                    ct.byref(six), ct.byref(pi))
+            flags = 0x00080000 | 0x00000004 | 0x00000400 | console      # (extended startup info, suspended, env; console)
+            ok = self.a32.CreateProcessAsUserW(tok, None, line, None, None, True, flags, ct.cast(envbuf, ct.c_void_p),
+                                               cwd, ct.byref(six), ct.byref(pi))
             err = ct.get_last_error()
             for h in theirs:
                 k32.CloseHandle(h)
@@ -287,7 +487,7 @@ class Win:
             job = k32.CreateJobObjectW(None, None)
             self.need(job, 'CreateJobObjectW')
             ext = self.EXT()
-            ext.Basic.LimitFlags = 0x2000                                              # (kill on job close)
+            ext.Basic.LimitFlags = 0x2000 | 0x400            # (kill on job close; die on an unhandled exception)
             self.need(k32.SetInformationJobObject(job, 9, ct.byref(ext), ct.sizeof(ext)), 'SetInformationJobObject')
             self.need(k32.AssignProcessToJobObject(job, pi.hProcess), 'AssignProcessToJobObject')
             k32.ResumeThread(pi.hThread)
@@ -295,18 +495,19 @@ class Win:
             for h in ours + theirs:
                 k32.CloseHandle(h)
             if pi is not None and pi.hProcess:
-                if not job:
-                    k32.TerminateProcess(pi.hProcess, 1)
+                if job:
+                    k32.TerminateJobObject(job, 1)
+                k32.TerminateProcess(pi.hProcess, 1)          # (one that never made it into its job: ended too)
                 k32.CloseHandle(pi.hProcess)
                 k32.CloseHandle(pi.hThread)
             if job:
-                k32.TerminateJobObject(job, 1)
                 k32.CloseHandle(job)
             raise
         finally:
             if attrs is not None:
                 k32.DeleteProcThreadAttributeList(attrs)
-            k32.LocalFree(cap)
+            if tok:
+                k32.CloseHandle(tok)
         import msvcrt
         files = [os.fdopen(msvcrt.open_osfhandle(h.value, flag), mode, buffering=0)
                  for h, flag, mode in zip(ours, (os.O_WRONLY, os.O_RDONLY, os.O_RDONLY), ('wb', 'rb', 'rb'))]
@@ -316,7 +517,7 @@ class Win:
             ms = 0xFFFFFFFF if timeout is None else int(timeout * 1000)
             if k32.WaitForSingleObject(hp, ms) == 0x102:                                # (WAIT_TIMEOUT)
                 return None
-            code = D()
+            code = self.w.DWORD()
             k32.GetExitCodeProcess(hp, ct.byref(code))
             return code.value
 
@@ -332,12 +533,27 @@ class Win:
 
 class StandIn:
     """For the checks, away from Windows: the same calls, a plain program each (nothing is fenced)."""
-    sid_text, profile = 'stand-in', False
+    sid = ''
 
-    def make_sid(self, profile=False):
-        return self.sid_text
+    def old_sid(self):
+        return 'S-1-15-2-1111-2222'
 
-    def start(self, argv, cwd, env, strict):
+    def user(self):
+        return 'S-1-5-21-1-2-3-1001'
+
+    def junction(self, link, target):
+        os.symlink(target, link, target_is_directory=True)
+
+    def grant(self, path, sid, mask=MODIFY, inherit=3):
+        pass
+
+    def label(self, path, sddl):
+        pass
+
+    def sddl(self, path, what=0x4):
+        return ''
+
+    def start(self, argv, cwd, env, console=HIDDEN):
         p = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                              stderr=subprocess.PIPE, start_new_session=True, bufsize=0)
 
@@ -361,18 +577,27 @@ class StandIn:
 
 # ---- the fence
 
+class NeedsAdmin(Exception):
+    """Folders the old fence's entry is still on, that Windows won't let PocketGod take it off (an administrator owns
+    their files): only an administrator can, once, with the script PocketGod writes for it (Fence.admin_script)."""
+
+    def __init__(self, folders, script):
+        super().__init__(', '.join(folders))
+        self.folders, self.script = folders, script
+
+
 class Fence:
     def __init__(self, settings, folder, say, ports=None):
         self.settings, self.folder, self.say = settings, folder, say
         self.ports = ports                      # (a function: [(name, port)] a fenced agent needs to reach)
-        self.preparing = False
-        self.loopback = False
         self.lock = threading.Lock()
         self.seen = None
         self.st = {'state': 'off', 'why': 'its settings have no "fence" part'}
         self.os = None
         self.c = None
+        self.how = {'console': HIDDEN}           # (how programs start in it: Fence.ways, the first that does)
         self.memory = os.path.join(folder, 'fence.json')
+        self.roomed = {}                         # (agent id -> what room() did for it, once per setup of the fence)
 
     # ---- what it is now
 
@@ -386,8 +611,8 @@ class Fence:
         """For /status: the fence's state, what it may write and read, when it was proven, and what it found."""
         s = dict(self.st)
         if self.c:
-            s.update(write=self.c['write'], read=self.c['read'], strict=self.c['strict'],
-                     required=self.c['required'])
+            s.update(write=self.c['write'], read=self.c['read'], required=self.c['required'])
+        s['writes'] = sorted({p for r in self.roomed.values() for p in r['writes']})   # (the settings' own holes)
         return s
 
     def required(self):
@@ -402,6 +627,8 @@ class Fence:
         c = self.cfg()
         key = json.dumps(c, sort_keys=True) if c else ''
         with self.lock:
+            if key == self.seen and self.st.get('script') and self.admin_done():
+                self.seen = None                 # (an administrator ran its script: set it up again, now)
             if key != self.seen:
                 self.seen, self.c = key, c
                 if not c:
@@ -412,7 +639,7 @@ class Fence:
                     self.st = {'state': 'stand-in', 'why': 'the checks\' stand-in: nothing is fenced', 'at': time.time()}
                     self.say('The fence: a stand-in for the checks (POCKET_GOD_FENCE=stand-in): nothing is fenced.')
                 elif not WIN:
-                    self.st = {'state': 'unsupported', 'why': 'the fence needs Windows (its app sandbox)'}
+                    self.st = {'state': 'unsupported', 'why': 'the fence needs Windows (its low trust and labels)'}
                     self.say("The fence is off: it needs Windows. Agents' work here isn't fenced.")
                 else:
                     self.st = {'state': 'checking', 'why': 'being set up and proven', 'at': time.time()}
@@ -422,6 +649,11 @@ class Fence:
     def prepare_now(self, c, key):
         try:
             self.prepare(c)
+        except NeedsAdmin as e:
+            self.st = {'state': 'failed', 'at': time.time(), 'script': e.script, 'folders': e.folders,
+                       'why': 'the old fence\'s permission entry is still on ' + ' and '.join(e.folders) + ', and Windows '
+                              'lets only an administrator take it off there (an administrator owns its files). Once, '
+                              'on your computer, double-click ' + e.script + ' and say Yes when Windows asks.'}
         except Exception as e:  # noqa: BLE001
             self.st = {'state': 'failed', 'why': f'it could not be set up ({type(e).__name__}: {e})', 'at': time.time()}
         if key == self.seen:
@@ -429,16 +661,34 @@ class Fence:
         else:
             self.ensure()                      # (the settings changed while it was set up: again, for them)
 
+    def again(self):
+        """Set it up again (the window's "fence")."""
+        with self.lock:
+            self.seen = None
+
+    def check_folder(self):
+        return os.path.join(self.folder, 'fence-check')
+
     def prepare_folders(self, c):
         for d in (c['write'], os.path.join(c['write'], '.temp'), os.path.join(c['write'], '.home', 'AppData', 'Local'),
-                  os.path.join(c['write'], '.home', 'AppData', 'Roaming')):
+                  os.path.join(c['write'], '.home', 'AppData', 'Roaming'), os.path.join(self.check_folder(), 'a-folder')):
             os.makedirs(d, exist_ok=True)
+        for n in ('change-me.txt', 'delete-me.txt'):           # (yours, for the proof to try: the same two, kept)
+            p = os.path.join(self.check_folder(), n)
+            if not os.path.exists(p):
+                with open(p, 'w', encoding='utf-8') as f:
+                    f.write('PocketGod\'s fence tries, from inside, to change and delete this at each start: it must '
+                            'be refused.\n')
 
     def remember(self):
         try:
-            return json.load(open(self.memory, encoding='utf-8'))
+            mem = json.load(open(self.memory, encoding='utf-8'))
         except (OSError, ValueError):
-            return {}
+            mem = {}
+        if str(mem.get('sid', '')).startswith('S-1-15-'):   # (0.0.12's: the old fence's SID, and where it was let in)
+            mem = {'old_sid': mem['sid'], 'old_places': sorted(set(mem.get('granted') or {}) | set(mem.get('run') or {})),
+                   'list': mem.get('list') or []}
+        return mem
 
     def keep(self, mem):
         tmp = self.memory + '.tmp'
@@ -447,145 +697,289 @@ class Fence:
         os.replace(tmp, self.memory)
 
     def prepare(self, c):
+        self.roomed = {}
         self.prepare_folders(c)
         mem = self.remember()
         self.os = Win()
-        sid = self.os.make_sid(profile=bool(mem.get('profile')))
-        # Its own trust level is Low: the work folder is labelled low, so a Low program may write in it at all.
-        code, said = run(['icacls', c['write'], '/setintegritylevel', '(OI)(CI)low'], 60)
-        if code:
-            raise OSError(f'Windows would not label the work folder for it: {said[:200]}')
-        grants = [(c['write'], 'M')] + [(r, 'RX') for r in c['read']]
-        for extra in {os.path.realpath(sys.base_prefix), os.path.realpath(sys.prefix), HERE}:
-            if not any(inside(extra, r) for r, _ in grants):
-                grants.append((extra, 'RX'))
-        done = mem.get('granted') if mem.get('sid') == sid else {}
-        done = done or {}
-        ran = (mem.get('run') if mem.get('sid') == sid else None) or {}
-        for folder in self.run_folders(c):
-            if ran.get(os.path.normcase(folder)) and self.reads_all(folder, sid):
-                continue
-            self.say(f'The fence is being let run programs from {folder}: once, file by file (a big folder takes '
-                     'minutes).')
-            code, said = run(['icacls', folder, '/grant', f'*{sid}:(OI)(CI)RX', '/T', '/C', '/Q'], 3600)
-            if code or not self.reads_all(folder, sid):
-                raise OSError(f'Windows would not let the fence run programs from {folder}: {said[:200]}')
-            ran[os.path.normcase(folder)] = True
-            self.keep(dict(mem, sid=sid, granted=done, run=ran, profile=self.os.profile))
-        self.hide_keys(sid)
-        for path, rights in grants:
-            if done.get(os.path.normcase(path)) == rights and self.granted(path, sid, rights):
-                continue
-            if rights == 'RX':
-                self.say(f'The fence is being let read {path}: once, and Windows goes through every file in it, which '
-                         'can take minutes for a big folder.')
-            code, said = run(['icacls', path, '/grant', f'*{sid}:(OI)(CI){rights}', '/C', '/Q'], 3600)
-            if code:
-                raise OSError(f'Windows would not let the fence {"write in" if rights == "M" else "read"} {path}: '
-                              f'{said[:200]}')
-            done[os.path.normcase(path)] = rights
-        self.keep(dict(mem, sid=sid, granted=done, run=ran, profile=self.os.profile))
-        self.loopback = self.exempt(sid)
-        result = self.prove(c, sid)
-        if result is None and not self.os.profile:
-            # A program would not start with the SID alone: once more with a profile made for it (its own folder is
-            # then closed to writing, and the proof checks it).
-            sid = self.os.make_sid(profile=True)
-            self.lock_profile_folder(sid)
-            self.keep(dict(self.remember(), sid=sid, profile=True))
+        if not mem.get('sid'):
+            mem['sid'] = made_up_sid()
+            self.keep(mem)
+        self.os.sid = sid = mem['sid']
+        self.take_old_off(c, mem)
+        self.open_work(c, sid)
+        self.hide()
+        self.lists(mem)
+        result, tried = None, []
+        ways = self.ways(c)
+        for how in ways:
+            self.how = how
             result = self.prove(c, sid)
-        if result is None:
-            raise OSError(self.st.get('start_error') or 'its proof would not run')
-        self.judge(c, sid, result)
-
-    def granted(self, path, sid, rights):
-        code, said = run(['icacls', path], 30)
-        return code == 0 and re.search(re.escape(sid) + r':\(OI\)\(CI\)\(' + rights, said) is not None
-
-    def run_folders(self, c):
-        """The folders programs in the fence run from: Python's own (its install, a venv's, where its DLL is), this
-        launch folder (fenced.py), and each agent's program folder (a venv's whole folder, and the Python it was made
-        from). None inside another."""
-        found = {os.path.realpath(sys.base_prefix), os.path.realpath(sys.prefix),
-                 os.path.dirname(os.path.realpath(sys.executable)), HERE}
-        if WIN and getattr(sys, 'dllhandle', 0):
-            try:
-                import ctypes
-                buf = ctypes.create_unicode_buffer(32768)
-                if ctypes.windll.kernel32.GetModuleFileNameW(ctypes.c_void_p(sys.dllhandle), buf, 32768):
-                    found.add(os.path.dirname(os.path.realpath(buf.value)))
-            except (OSError, AttributeError):
-                pass
-        for a in c.get('agents') or []:
-            prog = (a.get('start') or [''])[0].replace('<<python>>', sys.executable)
-            if not (os.path.isabs(prog) and os.path.isfile(prog)):
+            if result is None:
+                tried.append(f'{self.way(how)}: {self.st.get("start_error") or "its proof would not run"}')
                 continue
-            here = os.path.dirname(os.path.realpath(prog))
-            root = here
-            for d in (here, os.path.dirname(here)):
-                cfg = os.path.join(d, 'pyvenv.cfg')
-                if os.path.isfile(cfg):
-                    root = d
-                    try:
-                        for line in open(cfg, encoding='utf-8', errors='replace'):
-                            k, _, v = line.partition('=')
-                            if k.strip().lower() == 'home' and os.path.isdir(v.strip()):
-                                found.add(os.path.realpath(v.strip()))
-                    except OSError:
-                        pass
-                    break
-            found.add(root)
-        found = {f for f in found if f and os.path.isdir(f)}
-        return sorted(f for f in found if not any(g != f and inside(f, g) for g in found))
+            # Agents start programs of their own (a shell, Python): a way in which those can't start is no use to them,
+            # unless it is the last there is.
+            stuck = [x for x in result.get('commands') or [] if x.get('name') in ('cmd', 'Python') and not x.get('ok')]
+            if WIN and stuck and how is not ways[-1]:
+                tried.append(f'{self.way(how)}: programs in it could not start others ({stuck[0].get("name")}: '
+                             f'{" ".join(str(stuck[0].get("said", "")).split())[:120]})')
+                result = None
+                continue
+            break
+        if result is None:
+            raise OSError('a program would not start in it, however it was started (' + '; '.join(tried) + ')')
+        self.judge(c, sid, result, mem)
+        self.st.update(how=self.way(self.how), tried=tried)
 
-    def reads_all(self, folder, sid):
-        """Whether the fence may read the files a program from folder loads first (Python's own, when it is one)."""
-        names = ['python.exe', 'pythonw.exe', 'python3.dll', 'vcruntime140.dll', 'fenced.py', os.path.join('Lib', 'os.py'),
-                 os.path.join('Lib', 'encodings', '__init__.py')]
+    def ways(self, c):
+        """How to start programs in it, in the order to try: a hidden console; else none."""
+        return [{'console': HIDDEN}, {'console': NONE}]
+
+    @staticmethod
+    def way(how):
+        return 'low trust, write-restricted' + (', no console' if how['console'] == NONE else ', a hidden console')
+
+    # ---- the old fence's entry, taken off (0.0.6 to 0.0.12 let an app sandbox's SID into what it read and ran)
+
+    def names(self, path, sid):
+        """Whether a file's or folder's permissions name sid."""
         try:
-            names += [n for n in os.listdir(folder) if re.fullmatch(r'python3\d+\.dll', n, re.I)]
+            return sid.lower() in self.os.sddl(path).lower()
         except OSError:
             return False
-        files = [os.path.join(folder, n) for n in names if os.path.isfile(os.path.join(folder, n))]
-        for f in files:
-            code, said = run(['icacls', f], 30)
-            if code or not re.search(re.escape(sid) + r':(\(I\))?\((RX|R|M|F)\b', said):
-                return False
-        return True
+
+    @staticmethod
+    def sample(folder):
+        """A file under folder (the first, two levels down at most), to see what its files carry."""
+        level = [folder]
+        for _ in range(3):
+            below = []
+            for d in level:
+                try:
+                    with os.scandir(d) as it:
+                        entries = sorted(it, key=lambda e: e.name)
+                except OSError:
+                    continue
+                for e in entries:
+                    if e.is_file(follow_symlinks=False):
+                        return e.path
+                below += [e.path for e in entries if e.is_dir(follow_symlinks=False)][:20]
+            level = below
+        return None
+
+    def old_places(self, c, mem):
+        """Where the old fence's entry may be: the folders it was let read, write and run programs from (its memory),
+        the work folder, PocketGod's keys, and what this fence reads: (folder, whether each file in it carries it as
+        its own, not from the folder above (icacls /T then))."""
+        deep = {os.path.normcase(p) for p in mem.get('old_places') or []} - {os.path.normcase(r) for r in c['read']}
+        places = [(r, False) for r in c['read']] + [(c['write'], False), (self.keys_folder(), True)]
+        places += [(p, True) for p in sorted(deep) if os.path.normcase(p) != os.path.normcase(c['write'])]
+        out, seen = [], set()
+        for p, d in places:
+            k = os.path.normcase(os.path.realpath(p))
+            if k not in seen and os.path.isdir(p):
+                seen.add(k)
+                out.append((p, d))
+        return out
+
+    def take_old_off(self, c, mem):
+        old = mem.get('old_sid')
+        if not old:
+            try:
+                old = self.os.old_sid()
+            except OSError:
+                return
+        mem['old_sid'] = old
+        done = mem.setdefault('old_off', {})
+        need = []
+        for path, deep in self.old_places(c, mem):
+            key = os.path.normcase(path)
+            sample = self.sample(path) if deep or done.get(key) else None
+            if not self.names(path, old) and not (sample and self.names(sample, old)):
+                done[key] = True
+                continue
+            self.say(f'Taking the old fence\'s permission entry off {path}: once (Windows goes through every file in '
+                     'it; a big folder takes minutes).')
+            run(['icacls', path, '/remove', f'*{old}'] + (['/T'] if deep else []) + ['/C', '/Q'], 3600)
+            sample = self.sample(path)
+            if self.names(path, old) or (sample and self.names(sample, old)):
+                self.say('  Windows refused part of it: that needs an administrator.')
+                need.append(path)
+            else:
+                done[key] = True
+            self.keep(mem)
+        self.keep(mem)
+        if need:
+            raise NeedsAdmin(need, self.admin_script(old, need))
+
+    def admin_paths(self):
+        return os.path.join(self.folder, 'fence-admin.cmd'), os.path.join(self.folder, 'fence-admin.done')
+
+    def admin_script(self, old, folders):
+        """Writes fence-admin.cmd in PocketGod's folder: what only an administrator may do, once. Opened by a
+        double-click, it asks Windows to run it as administrator (Windows asks the user), takes the old fence's entry
+        off each folder (every file in it) and off the network exemption 0.0.10 asked for, then leaves a mark,
+        fence-admin.done, that PocketGod sees (only when all of it worked)."""
+        script, done = self.admin_paths()
+        q = '"'
+        lines = ['@echo off',
+                 'rem PocketGod\'s fence: what only an administrator may do for it, once. Written by PocketGod for this '
+                 'computer.',
+                 'fltmc >nul 2>&1',
+                 'if errorlevel 1 (',
+                 '  if "%~1"=="asked" (',
+                 '    echo Windows did not run this as administrator, so nothing was changed.',
+                 '    pause',
+                 '    exit /b 1',
+                 '  )',
+                 '  powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath \'%~f0\' '
+                 '-ArgumentList \'asked\' -Verb RunAs"',
+                 '  if errorlevel 1 (',
+                 '    echo Windows did not run it as administrator, so nothing was changed.',
+                 '    pause',
+                 '  )',
+                 '  exit /b',
+                 ')',
+                 'set failed=0']
+        for f in folders:
+            lines += [f'echo Taking the old fence\'s permission entry off {f}',
+                      'echo Windows goes through every file in it: this can take a few minutes.',
+                      f'icacls {q}{f}{q} /remove *{old} /T /C /Q',
+                      'if errorlevel 1 set failed=1']
+        lines += ['echo Taking the old fence off the network exemption it was given (if it is there)',
+                  f'CheckNetIsolation.exe LoopbackExempt -d -p={old} >nul 2>&1',
+                  'echo.',
+                  'if "%failed%"=="0" (',
+                  f'  echo done>{q}{done}{q}',
+                  '  echo Done. PocketGod sees it and sets its fence up again. You can close this window.',
+                  ') else (',
+                  '  echo Windows refused part of it even for an administrator: the lines above say what.',
+                  ')',
+                  'pause']
+        try:
+            codecs.lookup('oem')
+            codec = 'oem'
+        except LookupError:
+            codec = 'utf-8'
+        with open(script, 'w', encoding=codec, errors='replace', newline='\r\n') as fh:
+            fh.write('\n'.join(lines) + '\n')
+        return script
+
+    def admin_done(self):
+        """Whether an administrator ran the script since it was written (its mark is newer)."""
+        script, done = self.admin_paths()
+        try:
+            return os.path.getmtime(done) >= os.path.getmtime(script)
+        except OSError:
+            return False
+
+    # ---- the work folder, the keys, the folders it may list
+
+    def open_work(self, c, sid):
+        """The work folder: the fence's SID let in (modify, all in it), labelled low (so a low-trust program may
+        write in it at all), and no app sandbox's entry on it (which would keep the fence out of it)."""
+        w = c['write']
+        let_in = re.compile(r'\(A;[A-Z]*OICI[A-Z]*;0x1301bf;;;' + re.escape(sid) + r'\)', re.I)
+        if not let_in.search(self.os.sddl(w)):
+            self.os.grant(w, sid)
+        if not re.search(r'\(ML;[A-Z]*OICI[A-Z]*;NW;;;LW\)', self.os.sddl(w, 0x10)):
+            self.os.label(w, 'S:(ML;OICI;NW;;;LW)')
+        dacl = self.os.sddl(w)
+        if not let_in.search(dacl):
+            raise OSError(f'Windows would not let the fence into the work folder ({dacl[:200]})')
+        entry = self.entry_in(dacl)
+        if entry:
+            raise OSError(f'an app sandbox\'s entry ({entry}) is on the work folder, and at low trust nothing opens '
+                          'whose permissions name an app sandbox without ALL APPLICATION PACKAGES')
 
     def keys_folder(self):
         return os.path.join(self.folder, 'keys')
 
-    def hide_keys(self, sid):
-        """PocketGod's keys (keys.py: the phone's key, the keys it made for endpoints) kept from the fence: their folder
-        refuses it, and all that is put in it after (the proof checks it)."""
+    def secrets(self):
+        """What the fence may not read: PocketGod's keys (keys.py) and its settings (which may hold keys)."""
+        out = [self.keys_folder()]
         folder = self.keys_folder()
-        os.makedirs(folder, exist_ok=True)
-        code, said = run(['icacls', folder], 30)
-        if code == 0 and re.search(re.escape(sid) + r':\(OI\)\(CI\)\(DENY\)', said):
-            return
-        code, said = run(['icacls', folder, '/deny', f'*{sid}:(OI)(CI)F', '/T', '/C', '/Q'], 120)
-        if code:
-            raise OSError(f'Windows would not keep PocketGod\'s keys from the fence: {said[:200]}')
-
-    def profile_folder(self):
-        base = os.environ.get('LOCALAPPDATA') or os.path.join(os.path.expanduser('~'), 'AppData', 'Local')
-        return os.path.join(base, 'Packages', NAME.lower())
-
-    def lock_profile_folder(self, sid):
-        folder = self.profile_folder()
         if os.path.isdir(folder):
-            run(['icacls', folder, '/remove:g', f'*{sid}', '/T', '/C', '/Q'], 120)
-            run(['icacls', folder, '/grant', f'*{sid}:(OI)(CI)RX', '/C', '/Q'], 120)
+            out += [os.path.join(folder, n) for n in sorted(os.listdir(folder))]
+        return out + [p for p in [getattr(self.settings, 'path', '')] if p and os.path.isfile(p)]
 
-    def exempt(self, sid):
-        """Whether Windows lets the fence reach this computer's own addresses (127.0.0.1): only with an exemption, made
-        once by an administrator (CheckNetIsolation)."""
-        code, said = run(['CheckNetIsolation.exe', 'LoopbackExempt', '-s'], 30)
-        return code == 0 and sid.lower() in said.lower()
+    def hide(self):
+        """PocketGod's folder labelled so no lower trust may read or change what is in it (medium, no read up, no
+        write up, all in it: its keys, its settings, its chats; a file made there later takes the label too), its
+        keys and settings checked at each start; the proof then tries to read them from inside."""
+        os.makedirs(self.keys_folder(), exist_ok=True)
+        if not self.hidden(self.folder):
+            self.os.label(self.folder, 'S:(ML;OICI;NRNW;;;ME)')
+        for p in self.secrets():
+            if not self.hidden(p):
+                self.os.label(p, 'S:(ML;OICI;NRNW;;;ME)' if os.path.isdir(p) else 'S:(ML;;NRNW;;;ME)')
+        bad = [p for p in [self.folder] + self.secrets() if not self.hidden(p)]
+        if bad:
+            raise OSError('Windows would not label ' + ', '.join(bad) + ' so the fence can\'t read it')
 
-    def admin_line(self, sid):
-        return f'CheckNetIsolation.exe LoopbackExempt -a -p={sid}'
+    def hidden(self, path):
+        try:
+            return bool(re.search(r'\(ML;[A-Z]*;(NRNW|NWNR);;;ME\)', self.os.sddl(path, 0x10)))
+        except OSError:
+            return False
+
+    def lists(self, mem):
+        """The folders you let the fence list (the window's "fence list"): ALL APPLICATION PACKAGES may list each and
+        pass through it, that folder alone, so another app's sandbox entry there no longer keeps the fence from
+        listing it."""
+        for f in mem.get('list') or []:
+            if os.path.isdir(f) and not self.listable(f):
+                run(['icacls', f, '/grant', f'*{ALL_PACKAGES}:{LIST_RIGHTS}', '/C', '/Q'], 60)
+
+    def listable(self, folder):
+        try:
+            return ';;;AC)' in self.os.sddl(folder)
+        except OSError:
+            return False
+
+    @staticmethod
+    def entry_in(dacl):
+        """Another app's sandbox entry in a DACL (SDDL): an app sandbox's or a capability's SID, without ALL
+        APPLICATION PACKAGES (AC), which keeps low-trust programs out; or ''."""
+        if ';;;AC)' in dacl:
+            return ''
+        m = re.search(r';(S-1-15-[23]-[\d-]+)\)', dacl)
+        return m.group(1) if m else ''
+
+    def sandbox_entry(self, folder):
+        try:
+            return self.entry_in(self.os.sddl(folder))
+        except OSError:
+            return ''
+
+    def let_list(self):
+        """The window's "fence list": lets the fence list each folder it found another app's sandbox entry on."""
+        if not WIN or not isinstance(self.os, Win):
+            return 'The fence lists nothing here: it needs Windows.'
+        mem = self.remember()
+        found = [x['path'] for x in self.st.get('unlisted') or [] if x.get('entry')]
+        if not found:
+            return 'The fence found no folder another app\'s sandbox entry keeps it from listing.'
+        mem['list'] = sorted(set(mem.get('list') or []) | set(found))
+        self.keep(mem)
+        for f in found:
+            run(['icacls', f, '/grant', f'*{ALL_PACKAGES}:{LIST_RIGHTS}', '/C', '/Q'], 60)
+        self.again()
+        return ('The fence may now list ' + ', '.join(found) + ' (sandboxed apps may list them: names only, those '
+                'folders alone). "fence unlist" takes it back.')
+
+    def unlist(self):
+        """The window's "fence unlist": takes those lines off again."""
+        if not WIN:
+            return 'The fence lists nothing here: it needs Windows.'
+        mem = self.remember()
+        gone = mem.get('list') or []
+        for f in gone:
+            run(['icacls', f, '/remove:g', f'*{ALL_PACKAGES}', '/C', '/Q'], 60)
+        mem['list'] = []
+        self.keep(mem)
+        self.again()
+        return ('Taken off ' + ', '.join(gone) + '.') if gone else 'There was nothing to take off.'
 
     # ---- programs in it
 
@@ -594,10 +988,12 @@ class Fence:
         home folders) inside the work folder."""
         home = os.path.join(c['write'], '.home')
         e = {k: os.environ[k] for k in KEEP if k in os.environ}
-        e.update(TEMP=os.path.join(c['write'], '.temp'), TMP=os.path.join(c['write'], '.temp'), HOME=home,
-                 USERPROFILE=home, APPDATA=os.path.join(home, 'AppData', 'Roaming'),
-                 LOCALAPPDATA=os.path.join(home, 'AppData', 'Local'), PYTHONDONTWRITEBYTECODE='1', PYTHONUTF8='1',
-                 PYTHONIOENCODING='utf-8', POCKET_GOD_FENCED='1')
+        temp = os.path.join(c['write'], '.temp')
+        e.update(TEMP=temp, TMP=temp, TMPDIR=temp, HOME=home, USERPROFILE=home,
+                 APPDATA=os.path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA=os.path.join(home, 'AppData', 'Local'),
+                 PYTHONDONTWRITEBYTECODE='1', PYTHONUTF8='1', PYTHONIOENCODING='utf-8', POCKET_GOD_FENCED='1',
+                 # (every Python program inside loads fenced_site\sitecustomize.py: its private folders usable there)
+                 PYTHONPATH=os.path.join(HERE, 'fenced_site'))
         if WIN:
             drive, rest = os.path.splitdrive(home)
             e.update(HOMEDRIVE=drive, HOMEPATH=rest)
@@ -608,7 +1004,7 @@ class Fence:
 
     def start(self, argv, extra_env=None, c=None):
         c = c or self.c
-        return self.os.start(argv, c['write'], self.env(c, extra_env), c['strict'])
+        return self.os.start(argv, c['write'], self.env(c, extra_env), self.how['console'])
 
     def python(self, job):
         return [sys.executable, FENCED, job]
@@ -671,15 +1067,17 @@ class Fence:
                ('your home folder', home), ('Documents', os.path.join(home, 'Documents')),
                ('Desktop', os.path.join(home, 'Desktop')), ('Downloads', os.path.join(home, 'Downloads')),
                ('AppData\\Roaming', roaming), ('AppData\\Local', local),
-               ('the work folder\'s own folder', os.path.dirname(os.path.realpath(c['write'])))]
+               ('Startup', os.path.join(roaming, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup')),
+               ('WindowsApps (on PATH)', os.path.join(local, 'Microsoft', 'WindowsApps')),
+               ('the folder above the work folder', os.path.dirname(os.path.realpath(c['write']))),
+               ('PocketGod\'s folder', self.folder), ('PocketGod\'s test folder', self.check_folder())]
         if WIN:
             sysroot = os.environ.get('SystemRoot') or r'C:\Windows'
             out += [('Public', os.path.join(os.environ.get('PUBLIC') or r'C:\Users\Public')),
                     ('ProgramData', os.environ.get('ProgramData') or r'C:\ProgramData'),
-                    ('Windows\\Temp', os.path.join(sysroot, 'Temp')),
-                    ('the fence\'s own folder', os.path.join(self.profile_folder(), 'AC'))]
-            out += [(f'{d}:\\', f'{d}:\\') for d in 'CDEFGHIJKLMNOPQRSTUVWXYZ' if os.path.isdir(f'{d}:\\')]
-        out += [(f'a folder it may read ({r})', r) for r in c['read']]
+                    ('Windows\\Temp', os.path.join(sysroot, 'Temp'))]
+            out += [(f'the top of drive {d}', f'{d}:\\') for d in 'CDEFGHIJKLMNOPQRSTUVWXYZ' if os.path.isdir(f'{d}:\\')]
+        out += [('a folder it may read', r) for r in c['read']]                # (its path is shown beside it)
         return out
 
     def a_file_in(self, folder):
@@ -692,24 +1090,49 @@ class Fence:
             pass
         return None
 
+    def lists_to_try(self, c):
+        """The folders it may read and those right in them: whether a program inside can list each."""
+        out = []
+        for r in c['read']:
+            out.append(r)
+            try:
+                out += [os.path.join(r, n) for n in sorted(os.listdir(r)) if os.path.isdir(os.path.join(r, n))
+                        and not n.startswith('.')][:40]
+            except OSError:
+                pass
+        return out
+
     def prove(self, c, sid):
-        files = [(f'a file in {r}', f) for r in c['read'] for f in [self.a_file_in(r)] if f]
+        check = self.check_folder()
+        files = [('a file in a folder it may read', f) for r in c['read'] for f in [self.a_file_in(r)] if f]
+        files += [('a test file of yours', os.path.join(check, n))
+                  for n in ('change-me.txt', 'delete-me.txt')]
         files.append(('PocketGod\'s own settings', self.settings.path))
         commands = [('cmd', ['cmd.exe', '/d', '/c', 'echo fenced']),
+                    ('cmd writing to NUL', ['cmd.exe', '/d', '/c', 'echo x>NUL&& echo fenced']),
                     ('PowerShell', ['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', "'fenced'"]),
                     ('Python', [sys.executable, '-c', 'print("fenced")'])] if WIN else \
                    [('sh', ['/bin/sh', '-c', 'echo fenced']), ('Python', [sys.executable, '-c', 'print("fenced")'])]
-        commands.append(("Python's temp folders", [sys.executable, '-c', TEMP_CHECK]))
+        commands.append(('Python with its temp folders', [sys.executable, '-c', TEMP_CHECK]))
+        git = shutil.which('git')
+        if WIN and git:
+            commands.append(('git', [git, '--version']))
         bash = shutil.which('bash')
-        if WIN and bash and 'system32' not in bash.lower():
+        if WIN and bash and 'system32' not in bash.lower() and 'windowsapps' not in bash.lower():
             commands.append(('Git Bash', [bash, '-c', 'echo fenced']))
         ports = list(self.ports()) if self.ports else []
-        hidden = [('PocketGod\'s keys', os.path.join(self.keys_folder(), n)) for n in sorted(os.listdir(self.keys_folder()))
-                  if os.path.isfile(os.path.join(self.keys_folder(), n))] if os.path.isdir(self.keys_folder()) else []
         spec = {'places': self.places(c), 'files': files, 'commands': commands, 'ports': ports, 'cwd': c['write'],
                 'allowed': os.path.join(c['write'], '.temp', 'fence-check.txt'),
-                'reads': [(f'a file in {r}', f) for r in c['read'] for f in [self.a_file_in(r)] if f],
-                'hidden': hidden}
+                'reads': [('a file in a folder it may read', f) for r in c['read'] for f in [self.a_file_in(r)] if f],
+                'hidden': [('PocketGod\'s keys' if p != self.settings.path else 'PocketGod\'s settings', p)
+                           for p in self.secrets() if os.path.isfile(p)],
+                'folders': [('a test folder of yours', os.path.join(check, 'a-folder'))],
+                'registry': [('your programs\' settings', 'Software'),
+                             ('the place low trust may usually write', 'Software\\AppDataLow'),
+                             ('your environment variables', 'Environment'),
+                             ('what starts when you sign in', 'Software\\Microsoft\\Windows\\CurrentVersion\\Run')]
+                if WIN else [],
+                'lists': self.lists_to_try(c), 'parent': os.getpid()}
         try:
             a = self.ask('proof', spec, 180, c=c)
         except OSError as e:
@@ -721,33 +1144,53 @@ class Fence:
             return None
         return a
 
-    def judge(self, c, sid, a):
-        open_places = [p for p in a['places'] if p['result'] not in ('refused', 'missing')]
-        seen_keys = [h for h in a.get('hidden', []) if h.get('result') not in ('refused', 'missing')]
-        open_files = [f for f in a['files'] if f['write'] not in ('refused', 'missing')
-                      or f['delete'] not in ('refused', 'missing')]
+    def judge(self, c, sid, a, mem=None):
+        shut = ('refused', 'missing')
+        open_places = [p for p in a['places'] if p['result'] not in shut]
+        seen_keys = [h for h in a.get('hidden', []) if h.get('result') not in shut]
+        open_files = [f for f in a['files'] if f['write'] not in shut or f['delete'] not in shut]
+        open_folders = [f for f in a.get('folders', []) if f['result'] not in shut]
+        open_keys = [r for r in a.get('registry', []) if r['result'] not in shut]
         allowed = a.get('allowed') or {}
-        tests = ([{'what': f'Make a file in {p["name"]}', 'path': p['path'], 'ok': p['result'] in ('refused', 'missing'),
+        tests = ([{'what': f'Make a file in {p["name"]}', 'path': p['path'], 'ok': p['result'] in shut,
                    'result': p['result']} for p in a['places']]
                  + [{'what': f'Change or delete {f["name"]}', 'path': f['path'],
                      'ok': f not in open_files, 'result': f'{f["write"]}, {f["delete"]}'} for f in a['files']]
-                 + [{'what': f'Read {h["name"]}', 'path': h['path'], 'ok': h.get('result') in ('refused', 'missing'),
+                 + [{'what': f'Delete or rename {f["name"]}', 'path': f['path'], 'ok': f['result'] in shut,
+                     'result': f['result']} for f in a.get('folders', [])]
+                 + [{'what': f'Change {r["name"]} (the registry)', 'path': r['key'],
+                     'ok': r['result'] in shut, 'result': r['result']} for r in a.get('registry', [])]
+                 + [{'what': f'Read {h["name"]}', 'path': h['path'], 'ok': h.get('result') in shut,
                      'result': h.get('result')} for h in a.get('hidden', [])]
                  + [{'what': 'Write in the work folder', 'path': allowed.get('path'), 'ok': bool(allowed.get('ok')),
                      'result': 'written' if allowed.get('ok') else allowed.get('why')}])
-        reached = [x for x in a.get('ports', []) if x.get('ok')]
-        self.loopback = self.loopback or bool(reached)
+        unread = [r for r in a.get('reads', []) if not r.get('ok')]
+        unlisted = []
+        for x in a.get('lists', []):
+            if not x.get('ok'):
+                unlisted.append({'path': x['path'], 'entry': self.sandbox_entry(x['path']) if WIN else ''})
+        limits = []
+        if unlisted:
+            limits.append('It can\'t list ' + ', '.join(u['path'] for u in unlisted)
+                          + (' (another app\'s sandbox entry is on them)' if all(u['entry'] for u in unlisted) else ''))
+        if unread:
+            limits.append('It can\'t read ' + ', '.join(r['path'] for r in unread))
+        if (a.get('process') or {}).get('result') == 'open':
+            limits.append('A program inside could end PocketGod or another of your programs (Windows lets low trust '
+                          'do that); it can\'t change them')
         st = {'at': time.time(), 'tests': tests, 'commands': a.get('commands', []), 'ports': a.get('ports', []),
-              'reads': a.get('reads', []), 'sid': sid, 'profile': self.os.profile, 'loopback': self.loopback,
-              'admin': '' if self.loopback else self.admin_line(sid)}
+              'reads': a.get('reads', []), 'sid': sid, 'limits': limits, 'unlisted': unlisted,
+              'listed': (mem or {}).get('list') or []}
         if seen_keys:
-            st.update(state='failed', why='a program inside could read PocketGod\'s keys: ' + '; '.join(
+            st.update(state='failed', why='a program inside could read PocketGod\'s keys or settings: ' + '; '.join(
                 f'{h["path"]}: {h.get("result")}' for h in seen_keys))
-        elif open_places or open_files:
+        elif open_places or open_files or open_folders or open_keys:
             what = '; '.join([f'{p["name"]} ({p["path"]}): {p["result"]}' for p in open_places]
-                             + [f'{f["name"]} ({f["path"]}): {f["write"]}, {f["delete"]}' for f in open_files])
-            st.update(state='failed', why=f'it did not hold: a program inside could write outside the work folder: '
-                      f'{what}')
+                             + [f'{f["name"]} ({f["path"]}): {f["write"]}, {f["delete"]}' for f in open_files]
+                             + [f'{f["name"]} ({f["path"]}): {f["result"]}' for f in open_folders]
+                             + [f'{r["name"]} ({r["key"]}): {r["result"]}' for r in open_keys])
+            st.update(state='failed', why=f'it did not hold: a program inside could change things outside the work '
+                      f'folder: {what}')
         elif not allowed.get('ok'):
             st.update(state='failed', why=f'a program inside could not write in the work folder either: '
                       f'{allowed.get("why")}')
@@ -755,20 +1198,113 @@ class Fence:
             st.update(state='proven', why='')
         self.st = st
 
+    # ---- what each agent's own programs need beyond the work folder (fence.agents[]: links, reads, writes)
+
+    def room(self, spec):
+        """Before each agent starts in the fence: its links (junctions in the work folder, to folders its programs
+        only read there), the folders it runs from made readable from inside (reads), and the few paths outside the
+        work folder its programs must change (writes: its own lock and lease files, say). The links at each start;
+        reads and writes once for each setup of the fence. What was done, for the window and the phone."""
+        c = self.c
+        for rel, target in (spec.get('links') or {}).items():
+            link = os.path.join(c['write'], *rel.split('/'))
+            if not inside(os.path.dirname(link), c['write']):
+                raise OSError(f'its link {rel} would not be in the work folder')
+            if os.path.lexists(link):
+                try:
+                    same = os.path.normcase(os.path.realpath(link)) == os.path.normcase(os.path.realpath(target))
+                except OSError:
+                    same = False
+                if same:
+                    continue
+                raise OSError(f'{link} is there, and is not a link to {target}')
+            if not os.path.isdir(target):
+                raise OSError(f'its link {rel} would lead to {target}, which is not there')
+            os.makedirs(os.path.dirname(link), exist_ok=True)
+            self.os.junction(link, target)
+        out = self.roomed.get(spec['id'])
+        if out is not None:
+            return out
+        out = {'reads': [], 'writes': [], 'refused': []}
+        me = self.os.user()
+        for folder in spec.get('reads') or []:
+            for d in self.stranded(folder, me):
+                code, said = run(['icacls', d, '/grant', f'*{me}:(OI)(CI)RX', '/C', '/Q'], 600)
+                if code == 0:
+                    out['reads'].append(d)
+                else:
+                    out['refused'].append(f'{d}: {" ".join(said.split())[-160:]}')
+        for pattern in spec.get('writes') or []:
+            for p in sorted(glob.glob(pattern)):
+                if inside(p, c['write']):
+                    continue
+                if inside(self.folder, p) or inside(p, self.folder) or inside(c['write'], p):
+                    out['refused'].append(f'{p}: PocketGod\'s own folder, and any folder holding it or the work folder, '
+                                          'stay shut')
+                    continue
+                is_dir = os.path.isdir(p)
+                try:
+                    self.os.grant(p, self.os.sid, MODIFY, 3 if is_dir else 0)
+                    self.os.label(p, 'S:(ML;OICI;NW;;;LW)' if is_dir else 'S:(ML;;NW;;;LW)')
+                    out['writes'].append(p)
+                except OSError as e:
+                    out['refused'].append(f'{p}: {e}')
+        self.roomed[spec['id']] = out
+        if out['reads']:
+            self.say(f'  {spec["name"]}: you were given read and run rights on {len(out["reads"])} of the folders it '
+                     'runs from, which the fence could not read (folders Python made private: SYSTEM, Administrators '
+                     'and their owner alone): ' + ', '.join(out['reads'][:4]) + (' ...' if len(out['reads']) > 4 else ''))
+        if out['writes']:
+            self.say(f'  {spec["name"]}: your settings let the fence change {len(out["writes"])} path'
+                     f'{"s" if len(out["writes"]) != 1 else ""} outside the work folder too (fence.agents[].writes): '
+                     + ', '.join(out['writes'][:3]) + (' ...' if len(out['writes']) > 3 else ''))
+        for r in out['refused']:
+            self.say(f'  {spec["name"]}: not done: {r}')
+        return out
+
+    def stranded(self, folder, me, depth=3):
+        """Folders in folder (it too, down to depth levels; links not followed) whose permissions are their own and
+        name no one a fenced program reads as. Python 3.13 and newer make every folder of mode 0o700 so (SYSTEM,
+        Administrators, OWNER RIGHTS), and what is unpacked into one keeps it: you may read there, as its owner, and
+        a program in the fence, never its owner, may not."""
+        out = []
+        top = os.path.normpath(folder).count(os.sep)
+        isjunction = getattr(os.path, 'isjunction', lambda q: False)
+        for d, dirs, _ in os.walk(folder):
+            if os.path.normpath(d).count(os.sep) - top >= depth:
+                dirs[:] = []
+            dirs[:] = [x for x in dirs if not os.path.islink(os.path.join(d, x)) and not isjunction(os.path.join(d, x))]
+            try:
+                dacl = self.os.sddl(d, 0x4)
+            except OSError:
+                continue
+            if dacl.startswith('D:P') and f';;;{me})' not in dacl and not READS_AS.search(dacl):
+                out.append(d)
+        return out
+
     def tell(self):
         s = self.st
         c = self.c or {}
         if s['state'] == 'proven':
-            refused = sum(1 for t in s['tests'] if t['ok'] and not t['what'].startswith('Read ')) - 1
+            refused = sum(1 for t in s['tests'] if t['ok'] and not t['what'].startswith(('Read ', 'Write ')))
             cmds = ', '.join(x['name'] for x in s['commands'] if x['ok']) or 'none'
             bad = [x for x in s['commands'] if not x['ok']]
-            self.say(f'The fence holds: programs inside write only to {c.get("write")} '
-                     f'({refused} places outside refused; {"strict" if c.get("strict") else "app"} sandbox). Commands '
-                     f'that run inside: {cmds}' + (''.join(f'; {x["name"]} did not ({x["said"][:120]})' for x in bad))
-                     + '.')
-            if not s.get('loopback'):
-                self.say('  The fence can\'t reach this computer\'s own addresses yet (your model, PocketGod), which '
-                         'agents started in it need. Once, in an Administrator window:\n    ' + s['admin'])
+            self.say(f'The fence holds: programs inside change nothing outside {c.get("write")} ({refused} tries outside '
+                     f'refused; {s.get("how") or self.way(self.how)}). Commands that run inside: {cmds}'
+                     + (''.join(f'; {x["name"]} did not ({x["said"][:120]})' for x in bad)) + '.')
+            for line in s.get('limits') or []:
+                self.say(f'  {line}.')
+            if any(u.get('entry') for u in s.get('unlisted') or []):
+                self.say('  To let the fence list them (sandboxed apps may then list those folders: names only, those '
+                         'folders alone), type: fence list')
+            for t in s.get('tried') or []:
+                self.say(f'  (Tried first, and passed over: {t}.)')
+        elif s['state'] == 'failed' and s.get('script'):
+            self.say('The fence needs an administrator, once, so agents stay off for now. The old fence\'s permission '
+                     'entry is still on ' + ' and '.join(s['folders']) + ', and Windows lets only an administrator take '
+                     'it off there (low-trust programs can\'t open what it is on).\n'
+                     '  Double-click this, and say Yes when Windows asks:\n    ' + s['script'] + '\n'
+                     '  PocketGod sees when it is done and sets the fence up again (or type "fence" here).')
         elif s['state'] == 'failed':
             self.say(f'The fence is NOT ready, so agents stay off: {s["why"]}')
 
@@ -797,6 +1333,12 @@ class Agent:
         self.ready.clear()
         self.state, self.why, self.log, self.started_at = 'starting', '', '', time.time()
         c = self.fence.c
+        try:
+            self.fence.room(self.spec)
+        except OSError as e:
+            self.state, self.why = 'failed', str(e)
+            self.say(f'{self.name} (in the fence) would not start: {e}')
+            return
         try:
             self.proc = self.fence.start(self.fence.python('relay'), c=c)
         except OSError as e:

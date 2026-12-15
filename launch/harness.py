@@ -23,7 +23,6 @@ files whose text goes into its instructions, read at each message. Chats are kep
 each. Standard library only.
 """
 
-import fnmatch
 import html
 import http.client
 import json

@@ -1,6 +1,7 @@
 # The app
 
-One page (`src/index.html`, `style.css`, `palettes.js`, `app.js`; plain JavaScript, no libraries), built into
+One page (`src/index.html`, `style.css`, `palettes.js`, `swatches.js`, `scene.js`, `app.js`; plain JavaScript, no
+libraries), built into
 one file (`dist/index.html`) that the iPhone app and the Android app (`android.md`) carry and open as if from
 the computer's address. Everything it asks for goes to that address: PocketGod's door at `/pocket-god`
 (`pc-side.md`), or an endpoint added on the phone. The look: `design.md`.
@@ -42,6 +43,60 @@ the computer's address. Everything it asks for goes to that address: PocketGod's
   a tap tries again. Stopped after it had started (as the phone may stop it while the app is away): opened again at
   once; stopped again within a minute, without its 3D scene. The page asks `{safe: false}` to turn the scene back on
   (Settings) and `{safe: true}` to turn it off (its notice).
+
+## In 0.0.14
+
+- **The scene** (`design.md`, "The scene"): every palette is a world of its own (its sky, floor, ring, heart and
+  particles), ray-traced by `scene.js` into a picture of its own, only when something in it changes, then put on the
+  screen with its particles over it at the screen's own pixels. The ring is found exactly (no longer stepped toward),
+  with four rays a pixel at its edges when it rests and on a phone that keeps up while it moves. Crimson takes
+  Patina's place (a phone that kept Patina gets Crimson).
+- **The tilt** has weight: a few degrees do nothing, a larger tilt starts the ring gently, it takes a new hold in about
+  a fifth of a second, and level again it coasts to a stop (`TILT` in app.js).
+- **Always night, always dark**: the page's dark colours in either phone mode (`color-scheme: dark`); the iPhone app
+  holds its window dark (`overrideUserInterfaceStyle`, dark, on its window: the status bar's words stay light), and
+  the Android app's theme is dark (`android.md`).
+- **The fence's sheet**, reworked (`fence.md`, "The phone's view"): its status first, then the one folder agents can
+  change, by name, with its full path to copy (and how many more paths outside it the agents' settings let them
+  change); the tries in five groups, each a row that opens on a tap (a group with a try that got through comes open);
+  what runs inside, as a row of names; what it can't do, as sentences.
+- **Settings**: the phone key shows as dots until the field is touched; Save key appears only once a new key is typed.
+  During setup each step's status is a word or two (Looking, Found, Not running, Not found, 16 letters and digits), so
+  it fits beside the step's name; what to do is said under it.
+- **Colors**: each palette by its world's own picture (drawn by the scene itself: `swatches.js`).
+- The glass's sheen moves at most eight times a second, and only by 3% or more: each move repaints every pane.
+- A shader that doesn't build is named so in the start log ("a shader wouldn't build on this phone: ...").
+- Agents on the computer that have nothing where the phone asks (404) are to be checked in PocketGod's settings on the
+  computer: they have no address in the phone's Settings, which only endpoints added on the phone have.
+- Agents that bring their own Python start inside the fence (`fence.md`, "What agents need beyond the work folder").
+
+## In 0.0.13
+
+- **The fence's sheet** says what the fence is now: every agent's work at low trust, reading as you do, every change
+  outside the work folder refused (making, writing, deleting, renaming). Under "What it can't do", the limits the
+  computer says without failing (folders it can't list or read, that it could end a program of yours), and when
+  another app's sandbox entry is why it can't list, what to type in PocketGod's window (`fence list`). While an
+  administrator is needed, the reason and `fence-admin.cmd` to copy; the loopback command is gone (`fence.md`).
+- The iPhone app and the Android app are unchanged but for the version.
+
+## In 0.0.12
+
+The page and the apps are unchanged but for the version: 0.0.12 is PocketGod's on the computer (`fence.md`: the keys'
+own permissions, Python's private folders inside).
+
+## In 0.0.11
+
+The page and the apps are unchanged but for the version: 0.0.11 is PocketGod's on the computer (`fence.md`, How its
+programs are started).
+
+## In 0.0.10
+
+- **The ring** follows the phone's tilt alone: gravity's direction in the phone's axes (the app's `pgMotion` gravity;
+  Safari's acceleration with gravity, less the hand's own), against its direction when reading began. Turning
+  around with the phone held as it was moves nothing (`design.md`, "The scene").
+- **The fence's card and sheet** say when the fence needs an administrator once ("The fence needs you once"), with the
+  path of `fence-admin.cmd` to copy (`fence.md`).
+- The iPhone app and the Android app are unchanged: they hand the page gravity as before.
 
 ## In 0.0.9
 
@@ -105,10 +160,11 @@ own notice, and with no crash or memory report on the phone. Nothing the page us
   the one picked colours everything at once (the interface in one step; the scene eases to it over 0.9 s) and is kept
   on the phone (`pg.palette`, read in the page's head before anything is drawn). Light or dark follows the phone.
   `design.md`, "The palettes".
-- **The fence**: Settings, Your computer has the fence's row ("Fenced", "Not fenced yet", "Checking the fence"); its
-  sheet says what the fence tried from inside, each place and its result, what runs inside, and the administrator's
-  command (Copy) while it is needed (`fence.md`). New chat marks each agent "Fenced" or "Not fenced"; one outside
-  the fence can't be picked (a note says why) and its chats aren't asked for.
+- **The fence**: Settings, Your computer has the fence's row ("Fenced", "The fence didn't hold", "Checking the
+  fence", "The fence needs you once"); its sheet says what the fence tried from inside, each place and its result,
+  what runs inside, what it can't do, and the administrator's script (Copy) while it is needed (`fence.md`). New chat
+  marks each agent "Fenced" or "Not fenced"; one outside the fence can't be picked (a note says why) and its chats
+  aren't asked for.
 - **This phone's files** (Settings): the folders kept (each with Remove), "Let agents read a folder", and Downloads
   (to choose on an iPhone; always `Download/PocketGod` on Android). While the app is open and connected, the page takes
   the agents' requests from the computer and answers them through the app (`phone-files.md`).

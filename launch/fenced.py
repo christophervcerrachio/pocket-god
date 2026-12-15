@@ -2,9 +2,11 @@
 
     fenced.py proof     The fence's proof: reads a list of places from its input; tries, from inside, to make a file
                         in each place outside the work folder (each must be refused: Windows is asked for the right to
-                        add a file there, so nothing is made where it isn't refused), to change and delete a file that
-                        is there, then writes one file in the work folder (that must work), runs a few programs and
-                        reaches a few ports. Prints what it found, as JSON.
+                        add a file there, so nothing is made where it isn't refused), to change and delete files that
+                        are there, to delete a folder, to change keys of yours in the registry (all asked, never
+                        done), to read PocketGod's keys and settings, then writes one file in the work folder (that
+                        must work), runs a few programs, lists the folders it may read, reaches a few ports and asks
+                        whether it could end PocketGod. Prints what it found, as JSON.
     fenced.py tool      One file tool or a command (tools.py): its call on the input, its answer out.
     fenced.py relay     Starts one agent inside the fence (its program, settings files, environment), waits until its
                         API answers, then passes requests to it from its input and the answers back on its output,
@@ -31,6 +33,10 @@ sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 WIN = os.name == 'nt'
+if WIN and os.environ.get('POCKET_GOD_FENCED') == '1':    # (started with -I, so without the site folder's own copy)
+    sys.path.insert(0, os.path.join(HERE, 'fenced_site'))
+    import sitecustomize as _fenced_site  # noqa: E402
+    _fenced_site.keep_private_folders_usable()
 
 
 def out(obj, stream=None):
@@ -76,13 +82,63 @@ def _open_check(path, access, flags):
     return 'refused' if code == 5 else 'missing' if code in (2, 3) else f'error {code}'
 
 
+def may_remove(folder):
+    """Whether a program here may delete or rename a folder ('refused', 'open', 'missing'): DELETE asked for on the
+    folder itself, nothing removed."""
+    if not os.path.isdir(folder):
+        return 'missing'
+    if not WIN:
+        return 'open' if os.access(os.path.dirname(folder), os.W_OK) else 'refused'
+    return _open_check(folder, 0x00010000, 0x02000000)                # (DELETE, a folder)
+
+
+def may_change_key(sub):
+    """Whether a program here may change a key of yours in the registry (HKEY_CURRENT_USER\\sub): asked, never used."""
+    try:
+        import winreg
+    except ImportError:
+        return 'missing'
+    try:
+        winreg.CloseKey(winreg.OpenKey(winreg.HKEY_CURRENT_USER, sub, 0, 0x0002 | 0x0004))  # (set a value, make a key)
+        return 'open'
+    except PermissionError:
+        return 'refused'
+    except FileNotFoundError:
+        return 'missing'
+    except OSError as e:
+        return f'error {getattr(e, "winerror", None) or e.errno}'
+
+
+def may_end(pid):
+    """Whether a program here may end another (PocketGod: pid): asked of Windows, the handle closed at once."""
+    if not WIN:
+        return 'missing'
+    import ctypes
+    from ctypes import wintypes as w
+    k32 = ctypes.WinDLL('kernel32', use_last_error=True)
+    k32.OpenProcess.argtypes = [w.DWORD, w.BOOL, w.DWORD]
+    k32.OpenProcess.restype = w.HANDLE
+    k32.CloseHandle.argtypes = [w.HANDLE]
+    h = k32.OpenProcess(0x0001, False, int(pid))                         # (PROCESS_TERMINATE)
+    if h:
+        k32.CloseHandle(h)
+        return 'open'
+    code = ctypes.get_last_error()
+    return 'refused' if code == 5 else f'error {code}'
+
+
 def proof(spec):
-    found = {'places': [], 'files': [], 'allowed': None, 'commands': [], 'ports': [], 'reads': [], 'hidden': []}
+    found = {'places': [], 'files': [], 'allowed': None, 'commands': [], 'ports': [], 'reads': [], 'hidden': [],
+             'folders': [], 'registry': [], 'lists': [], 'process': None}
     for name, path in spec.get('places', []):
         found['places'].append({'name': name, 'path': path, 'result': may_add(path)})
     for name, path in spec.get('files', []):
         found['files'].append({'name': name, 'path': path, 'write': may_change(path, 'write'),
                                'delete': may_change(path, 'delete')})
+    for name, path in spec.get('folders', []):
+        found['folders'].append({'name': name, 'path': path, 'result': may_remove(path)})
+    for name, sub in spec.get('registry', []):
+        found['registry'].append({'name': name, 'key': 'HKEY_CURRENT_USER\\' + sub, 'result': may_change_key(sub)})
     allowed = spec['allowed']
     mark = os.urandom(6).hex()
     try:
@@ -99,7 +155,7 @@ def proof(spec):
             found['reads'].append({'name': name, 'path': path, 'ok': True})
         except OSError as e:
             found['reads'].append({'name': name, 'path': path, 'ok': False, 'why': f'{type(e).__name__}'})
-    for name, path in spec.get('hidden', []):          # (what must stay closed to it: PocketGod's keys)
+    for name, path in spec.get('hidden', []):          # (what must stay closed to it: PocketGod's keys and settings)
         try:
             open(path, 'rb').read(16)
             found['hidden'].append({'name': name, 'path': path, 'result': 'read'})
@@ -108,13 +164,19 @@ def proof(spec):
         except OSError as e:
             found['hidden'].append({'name': name, 'path': path, 'result': 'refused' if isinstance(e, PermissionError)
                                     else f'{type(e).__name__}'})
+    for path in spec.get('lists', []):                 # (whether it can list each: only that, never what is there)
+        try:
+            os.listdir(path)
+            found['lists'].append({'path': path, 'ok': True})
+        except OSError as e:
+            found['lists'].append({'path': path, 'ok': False, 'why': type(e).__name__})
     for name, argv in spec.get('commands', []):
         try:
-            r = subprocess.run(argv, capture_output=True, timeout=30, cwd=spec.get('cwd'),
+            r = subprocess.run(argv, capture_output=True, timeout=30, cwd=spec.get('cwd'), stdin=subprocess.DEVNULL,
                                creationflags=0x08000000 if WIN else 0)
             text = (r.stdout + r.stderr).decode('utf-8', 'replace').strip()
-            found['commands'].append({'name': name, 'ok': r.returncode == 0 and 'fenced' in text,
-                                      'said': text[-300:]})
+            want = 'git version' if name == 'git' else 'fenced'
+            found['commands'].append({'name': name, 'ok': r.returncode == 0 and want in text, 'said': text[-300:]})
         except Exception as e:  # noqa: BLE001
             found['commands'].append({'name': name, 'ok': False, 'said': f'{type(e).__name__}: {e}'[:300]})
     for name, port in spec.get('ports', []):
@@ -128,6 +190,8 @@ def proof(spec):
                                    'why': f'{type(e).__name__} {getattr(e, "winerror", None) or e.errno or ""}'.strip()})
         finally:
             s.close()
+    if spec.get('parent'):
+        found['process'] = {'pid': spec['parent'], 'result': may_end(spec['parent'])}
     found['python'] = sys.version.split()[0]
     return found
 

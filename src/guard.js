@@ -80,13 +80,6 @@
       '@keyframes pgb-ring{from{opacity:0;transform:translateY(12px) scale(.94)}}' +
       '@keyframes pgb-float{50%{transform:translateY(-7px)}}' +
       '.pgb{--pgb-day:0}' +
-      '@media (prefers-color-scheme:light){' +
-      '.pgb{--pgb-day:1;background:var(--sky,linear-gradient(180deg,#5f86cc,#f2c48d 70%,#e8e2d2));color:var(--label,#0e1830)}' +
-      (ring.day ? '.pgb-ring{background-image:url(' + ring.day + ')}' : '') +
-      '.pgb-card{background:var(--glass,linear-gradient(180deg,rgba(255,255,255,.9),rgba(255,255,255,.8)));border-color:var(--glass-line,rgba(255,255,255,.95));' +
-      'box-shadow:var(--glass-shadow,0 6px 18px rgba(20,30,60,.16))}' +
-      '.pgb p,.pgb summary{color:var(--label2,#3a4766)}.pgb pre{color:var(--cyan,#08545c)}.pgb details{background:var(--fill2,rgba(20,30,60,.07))}' +
-      '.pgb .pgb-go{background:var(--tint,#8a3d04);color:var(--on-tint,#fff)}.pgb .pgb-quiet{background:var(--fill2,rgba(20,30,60,.07));color:var(--tint,#8a3d04)}}' +
       '@media (prefers-reduced-motion:reduce){.pgb,.pgb-ring,.pgb-card{animation:none}.pgb button{transition:none}}';
   }
   /* The ground the ring stands over, as the scene draws it (app.js: its camera, sky, checkered floor, light and fog,

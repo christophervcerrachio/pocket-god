@@ -53,7 +53,8 @@ static bool is(id text, const char *words) { return text && MSG(bool, id)(text, 
 static void release(id object) { MSG(void)(object, sel("release")); }
 static double now(void) { return MSG(double)(class("NSDate"), sel("timeIntervalSinceReferenceDate")); }
 
-/* The phone's own background, light or dark as it is set: behind the page while it comes, and wherever it doesn't reach. */
+/* The phone's own background (dark: the app is, whatever the phone is set to): behind the page while it comes, and
+   wherever it doesn't reach. */
 static id backdrop(void) { return MSG(id)(class("UIColor"), sel("systemBackgroundColor")); }
 /* The app's settings, where the computer's address is kept. */
 static id defaults(void) { return MSG(id)(class("NSUserDefaults"), sel("standardUserDefaults")); }
@@ -498,6 +499,8 @@ static void connected(id self, SEL cmd, id scene, id session, id options) {
   MSG(void, id)(controller, sel("setView:"), holder);
   release(holder);
   id window = MSG(id, id)(MSG(id)(class("UIWindow"), sel("alloc")), sel("initWithWindowScene:"), scene);
+  MSG(void, long)(window, sel("setOverrideUserInterfaceStyle:"), 2);    /* (dark, always: the scene is by night, and the
+                                                                            status bar's words light over it) */
   MSG(void, id)(window, sel("setBackgroundColor:"), backdrop());
   MSG(void, id)(window, sel("setRootViewController:"), controller);
   MSG(void)(window, sel("makeKeyAndVisible"));

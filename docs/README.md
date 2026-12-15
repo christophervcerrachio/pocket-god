@@ -28,7 +28,7 @@ iPhone or Android                         the computer (over Tailscale)
 | [pc-side.md](pc-side.md) | PocketGod on the computer: the door, its routes, its window, its settings (`pocket-god.json`, every field), what it finds by itself |
 | [endpoints.md](endpoints.md) | The two kinds of endpoint (a model's server, or agents with chats and runs), what PocketGod asks of each |
 | [harness.md](harness.md) | PocketGod's own agent: the loop, the tools, what it may read and write, asking first, its chats |
-| [fence.md](fence.md) | The fence: Windows' app sandbox around every agent's work, its proof at each start, agents run inside it |
+| [fence.md](fence.md) | The fence: every agent's work at low trust with a write-restricted token, its proof at each start, agents run inside it |
 | [phone-files.md](phone-files.md) | Your phone's files for the agents: what they can do, how a request travels, iPhone and Android |
 | [app.md](app.md) | The app: the iPhone shell, the screens, chats with agents and models, what is kept on the phone |
 | [android.md](android.md) | The Android app: what it does, installing it, how it is built, its key |

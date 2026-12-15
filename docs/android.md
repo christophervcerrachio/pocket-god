@@ -15,7 +15,7 @@ a web view. Every build has one beside the iPhone's: `dist/PocketGod-<version>.a
 | The phone's motion | CoreMotion, at each frame: `pgMotion(...)` | The gyroscope and gravity sensors, at each frame (`Choreographer`): the same `pgMotion(...)`, gravity's sign turned to the iPhone's, no attitude (0, 0, 0, 1) |
 | Taps back | UIKit's feedback generators | `performHapticFeedback`: Android's nearest to each (a tick for light and select, confirm and reject on Android 11 and newer) |
 | The screen's edges | `env(safe-area-inset-*)` | The page is laid out under the bars, and told the room they take (`--safe-t`, `--safe-b`, `--safe-l`, `--safe-r` on its root, set before it is first drawn and whenever they change); while the keyboard is up, the page ends at its top |
-| Light and dark | The phone's | The phone's: the app's theme is light, or dark at night (`values-night`), and the page's `prefers-color-scheme` follows it |
+| Light and dark | Dark always (0.0.14): its window held dark | Dark always (0.0.14): the app's theme is dark (`values/styles.xml`), its bars' words light; the page is dark in either mode |
 | Files for a message (the paperclip) | iOS's own menu | Android's picker (`ACTION_GET_CONTENT`), one file or several |
 | This phone's files | `phone-files.md` | `phone-files.md`: folders picked in Android's folder picker; writing only in `Download/PocketGod` |
 | Links in answers | Safari | The phone's browser |

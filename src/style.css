@@ -8,7 +8,7 @@
    (-apple-system-body). With Reduce Motion, things appear and change without moving. */
 
 :root {
-  color-scheme: light dark;
+  color-scheme: dark;
   --veil-list: rgba(240, 244, 251, .22); --veil-chat: rgba(240, 244, 251, .26); --veil-clear: rgba(240, 244, 251, .06);
   --veil-grouped: rgba(240, 244, 251, .6); --scrim: rgba(240, 244, 251, .42);
   --bg: #eef2f8; --bg2: rgba(255, 255, 255, .72); --cell: rgba(255, 255, 255, .8); --raised: rgba(255, 255, 255, .96);
@@ -37,7 +37,9 @@
   --glass-shadow: inset 0 1px 0 rgba(255, 255, 255, 1), inset 0 -1px 0 rgba(20, 30, 60, .1), 0 6px 18px rgba(20, 30, 60, .16);
   --glass-blur: blur(14px) saturate(160%);
 }
-@media (prefers-color-scheme: dark) {
+/* Dark, in light mode too: the scene is always by night (the query below holds in either mode; palettes.js reads
+   the block by it). */
+@media (prefers-color-scheme: dark), (prefers-color-scheme: light) {
   :root {
     --veil-list: rgba(5, 9, 22, .18); --veil-chat: rgba(5, 9, 22, .26); --veil-clear: rgba(5, 9, 22, .04);
     --veil-grouped: rgba(5, 9, 22, .6); --scrim: rgba(5, 9, 22, .22);
@@ -124,7 +126,7 @@ svg .solid { fill: currentColor; stroke: none; }
 .lede { margin: 0 32px 6px 16px; color: var(--label2); }
 #setup .scroll { padding-top: calc(var(--safe-t) + 40px); }
 .field.full input { text-align: left; }
-.foot { margin: 6px 32px 0; font-size: .765rem; color: var(--label2); line-height: 1.35; }
+.foot { margin: 6px 32px 0; font-size: .765rem; color: var(--label2); line-height: 1.35; overflow-wrap: anywhere; }
 .foot:empty { display: none; }
 .foot.bad { color: var(--red); }
 .group { margin: 0 16px; background: var(--cell); border-radius: var(--r-m); overflow: hidden; }
@@ -639,6 +641,47 @@ button.row:active, .model:active { background: var(--fill2); }
 .checks li.bad svg, .checks li.bad b { color: var(--red); }
 .checks li span { min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: .882rem; }
 .checks li small { font: .72rem var(--mono); color: var(--label2); overflow-wrap: anywhere; }
+.checks li b { overflow-wrap: anywhere; }
+/* The fence's sheet: its status first (a shield, green when it held), what it means, the one folder agents change,
+   the tries in their groups (a row each, its tries a tap away), what runs inside, what it can't do. */
+/* The phone key in Settings: a secret, so dots until the field is touched. */
+#key:not(:focus) { -webkit-text-security: disc; }
+.fence-hero { display: flex; align-items: center; gap: 14px; margin: 2px 16px 12px; padding: 14px 16px; border-radius: var(--r-l);
+  background: var(--panel); box-shadow: var(--bevel); }
+.fh-icon { flex: none; width: 2.6rem; height: 2.6rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round;
+  stroke-linecap: round; color: var(--label2); }
+.fence-hero.ok .fh-icon { color: var(--ok); filter: drop-shadow(0 0 8px var(--ok)); }
+.fence-hero.bad .fh-icon { color: var(--red); }
+.fh-text { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.fh-name { font-size: 1.18rem; font-weight: 650; line-height: 1.2; }
+.fh-line { font-size: .86rem; color: var(--label2); }
+.fence-lead { margin: 0 16px 14px; line-height: 1.4; }
+.fence-lead.bad { color: var(--red); }
+.fence-path { font: .74rem/1.35 var(--mono); color: var(--label2); overflow-wrap: break-word; }
+#fence-folder .st-text, #fence-admin .st-text { gap: 3px; }
+:is(#fence-folder, .fence-groups) .st-line { font-family: inherit; font-size: .82rem; color: var(--label2); }
+#fence-folder .row + .row { border-top: .5px solid var(--sep); }
+#fence-folder .st-name { font-size: 1.02rem; }
+.fence-groups { overflow: hidden; }
+.fence-group + .fence-group { border-top: .5px solid var(--sep); }
+.fg-head { width: 100%; text-align: left; gap: 12px; }
+.fg-head > svg:first-child { flex: none; width: 1.15rem; height: 1.15rem; fill: none; stroke: currentColor; stroke-width: 2.8; color: var(--ok); }
+.fence-group.bad .fg-head > svg:first-child, .fence-group.bad .fg-head .st-line { color: var(--red); }
+.fg-head .chev { margin-left: auto; transition: transform .2s var(--ease); }
+.fence-group.open .fg-head .chev { transform: rotate(90deg); }
+.fence-group .checks { margin: 0 10px 10px; }
+.fence-group .checks li { background: var(--fill2); box-shadow: none; }
+.fence-cmds { list-style: none; margin: 0 16px; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.fence-cmds li { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px 6px 9px; border-radius: var(--r-pill);
+  background: var(--panel); box-shadow: var(--bevel); font-size: .882rem; }
+.fence-cmds li svg { width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 2.8; color: var(--ok); }
+.fence-cmds li.bad svg, .fence-cmds li.bad { color: var(--red); }
+.fence-cmds li small { display: block; font: .72rem var(--mono); color: var(--label2); }
+@media (prefers-reduced-motion: reduce) { .fg-head .chev { transition: none; } }
+.limits { margin: 0 16px; padding: 0 0 0 18px; font-size: .882rem; line-height: 1.35; color: var(--label2); overflow-wrap: anywhere; }
+.limits li + li { margin-top: 6px; }
+.limits li.hint { list-style: none; margin-left: -18px; color: var(--label); }
+.limits code { font-size: .95em; }
 .row.wrap { flex-wrap: wrap; align-items: flex-start; gap: 8px 12px; }
 .row.wrap .st-text { flex: 1 1 100%; display: flex; flex-direction: column; gap: 4px; }
 .cmd { display: block; font: .75rem var(--mono); color: var(--cyan); background: var(--fill2); border-radius: var(--r-s, 6px); padding: 8px 10px; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
@@ -664,6 +707,7 @@ button.row:active, .model:active { background: var(--fill2); }
   background: linear-gradient(180deg, var(--a), var(--b) 40%, var(--c) 63%, transparent 63%),
               repeating-conic-gradient(var(--f1) 0 25%, var(--f2) 0 50%) 0 100% / 25% 13%;
   box-shadow: var(--bevel); transition: transform .3s var(--spring), box-shadow .25s var(--ease); }
+.sw-pic { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
 .sw-ring { position: absolute; left: 50%; top: 47%; width: 58%; aspect-ratio: 1; border-radius: 50%;
   transform: translate(-50%, -50%) rotate(-18deg) scaleY(.84);
   background: radial-gradient(circle, var(--h) 0 13%, var(--h2) 19%, transparent 27% 47%,

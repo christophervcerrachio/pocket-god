@@ -1,9 +1,10 @@
 'use strict';
 /*
- * PocketGod's palettes. Each colours the whole app: the scene (its sky, the floor, the ring's metal and its heart's
- * glow, the sun) and the interface over it (the glass and the panes, the words, the tint for what can be tapped, your
- * messages' bubbles), in light mode and in dark, as the phone is set. One is chosen in Settings, Colors, and kept on
- * the phone (pg.palette).
+ * PocketGod's palettes. Each is a world of its own and colours the whole app: the scene (`world`: its sky, its floor,
+ * its ring and the ring's heart, their shapes, materials and colours, and its particles: scene.js says each kind) and
+ * the interface over it (the glass and the panes, the words, the tint for what can be tapped, your messages' bubbles),
+ * in light mode and in dark, as the phone is set. The scene is always by night (the owner's choice: "i like night").
+ * One is chosen in Settings, Colors, and kept on the phone (pg.palette).
  *
  * This runs in the page's head, before anything is drawn, so the app never shows other colours first: the chosen one's
  * CSS (its own <style id="pg-palette">, after the stylesheet's) is made from the stylesheet itself. Should that fail on
@@ -21,78 +22,155 @@
  *   n: [hue, chroma ×]      the neutrals: panes, glass, bars, words, lines (Gilded's are blue-grey, hue 266)
  *   t: [hue light, hue dark, chroma ×]   the tint (Gilded's: 48.5 and 71.6, a deep amber and a gold)
  *   u: [hue, chroma ×]      your messages' bubbles (Gilded's: 265, blue)
- *   sky: {n: [top, middle, horizon], d: [...]}   night (dark mode) and day (light mode)
- *   floor: {n: [dark tile, light tile], d: [...]}
- *   metal, heart, sun
+ *   world: {sky, floor, ring, heart: the kinds; skyTop, skyMid, skyHor, floorA, floorB, ringA, heartC ...: colours;
+ *           shape: [the ring's radius, its tube's, the heart's, facets]; parts: {kind, count, a, b, size, speed}}
+ *           (scene.js: THEME and theme() say each value)
  *
- * window.PG_PALETTES: list, get(id), current(), apply(id), css(id), scene(id), swatch(id, day).
+ * window.PG_PALETTES: list, get(id), current(), apply(id), css(id), scene(id) (the world), swatch(id) (its picture).
  */
 (() => {
   const P = [
     { id: 'gilded', name: 'Gilded', n: [266, 1], t: [48.5, 71.6, 1], u: [265, 1],
-      sky: { n: [[0.012, 0.02, 0.07], [0.10, 0.07, 0.26], [1.10, 0.42, 0.12]], d: [[0.22, 0.42, 0.80], [0.55, 0.68, 0.90], [1.00, 0.70, 0.40]] },
-      floor: { n: [[0.03, 0.04, 0.10], [0.80, 0.74, 0.64]], d: [[0.12, 0.16, 0.30], [0.95, 0.92, 0.84]] },
-      metal: [1.0, 0.70, 0.22], heart: [1.0, 0.58, 0.20], sun: [1.0, 0.75, 0.45] },
+      world: { sky: 'dusk', floor: 'checker', ring: 'metal', heart: 'chrome',
+        skyTop: [0.012, 0.02, 0.07], skyMid: [0.10, 0.07, 0.26],
+        skyHor: [1.10, 0.42, 0.12], sunCol: [1.0, 0.75, 0.45], sunSharp: 400,
+        floorA: [0.03, 0.04, 0.10], floorB: [0.80, 0.74, 0.64],
+        floorScale: 1.1, floorGloss: 0.18, ringA: [1.0, 0.70, 0.22], heartC: [1.0, 0.58, 0.20], shape: [1.15, 0.2, 0.42, 0],
+        parts: { kind: 'motes', count: 180, a: [1.6, 1.25, 0.65], size: 0.014, speed: 1 } } },
     { id: 'ember', name: 'Ember', n: [35, 0.9], t: [32, 45, 1.1], u: [25, 0.9],
-      sky: { n: [[0.02, 0.006, 0.006], [0.20, 0.035, 0.025], [1.35, 0.28, 0.06]], d: [[0.50, 0.30, 0.26], [0.86, 0.62, 0.50], [1.05, 0.55, 0.30]] },
-      floor: { n: [[0.05, 0.02, 0.02], [0.60, 0.34, 0.24]], d: [[0.32, 0.13, 0.09], [0.93, 0.80, 0.70]] },
-      metal: [1.0, 0.36, 0.16], heart: [1.0, 0.30, 0.06], sun: [1.0, 0.55, 0.30] },
+      world: { sky: 'embers', floor: 'lava', ring: 'magma', heart: 'glow', glow: true,
+        skyTop: [0.012, 0.003, 0.003], skyMid: [0.07, 0.014, 0.009], skyHor: [0.62, 0.12, 0.025], sunCol: [1.0, 0.5, 0.25], sunSharp: 300,
+        accA: [1.0, 0.30, 0.05], accAmt: 1, accB: [0.02, 0.008, 0.007],
+        floorA: [0.012, 0.008, 0.007], floorB: [0.035, 0.018, 0.013], floorC: [1.4, 0.40, 0.06], floorScale: 0.9, floorGloss: 0.04,
+        ringA: [0.03, 0.018, 0.015], ringB: [1.5, 0.45, 0.07], ringP: 1.0, heartC: [1.0, 0.32, 0.05],
+        glowC: [1.0, 0.25, 0.04], glowAmt: 0.25, shape: [1.12, 0.24, 0.42, 0], look: [0.6, 0.12, 1, 0], fogD: 0.0008,
+        parts: { kind: 'embers', count: 640, a: [3.0, 1.1, 0.18], b: [1.8, 0.22, 0.04], size: 0.03, speed: 1 } } },
     { id: 'glacier', name: 'Glacier', n: [235, 1], t: [245, 230, 1], u: [235, 1],
-      sky: { n: [[0.004, 0.016, 0.035], [0.04, 0.11, 0.21], [0.35, 0.66, 0.98]], d: [[0.32, 0.58, 0.92], [0.74, 0.87, 0.98], [0.95, 0.98, 1.0]] },
-      floor: { n: [[0.02, 0.035, 0.06], [0.55, 0.66, 0.78]], d: [[0.24, 0.37, 0.52], [0.92, 0.96, 1.0]] },
-      metal: [0.74, 0.86, 1.0], heart: [0.45, 0.82, 1.0], sun: [0.85, 0.93, 1.0] },
+      world: { sky: 'clouds', floor: 'ice', ring: 'glass', heart: 'glass',
+        skyTop: [0.004, 0.016, 0.035], skyMid: [0.04, 0.11, 0.21],
+        skyHor: [0.35, 0.66, 0.98], sunCol: [0.85, 0.93, 1.0], sunSharp: 500, skyP: 0.3,
+        accA: [0.30, 0.42, 0.62], accB: [0.03, 0.06, 0.12], accAmt: 0.85,
+        floorA: [0.03, 0.06, 0.10], floorB: [0.08, 0.19, 0.32],
+        floorC: [0.45, 0.65, 0.85], floorScale: 0.7, floorGloss: 0.28,
+        ringA: [0.80, 0.93, 1.0], ringB: [0.70, 0.86, 1.0], ringP: 0.35, heartC: [0.45, 0.82, 1.0],
+        shape: [1.15, 0.19, 0.42, 0], look: [0.3, 0.18, 1, 0],
+        parts: { kind: 'snow', count: 420, a: [0.95, 0.98, 1.0], size: 0.03, speed: 1 } } },
     { id: 'jade', name: 'Jade', n: [165, 0.9], t: [160, 155, 1], u: [165, 1],
-      sky: { n: [[0.004, 0.03, 0.024], [0.03, 0.13, 0.10], [0.62, 0.92, 0.48]], d: [[0.30, 0.56, 0.55], [0.66, 0.83, 0.76], [0.96, 0.93, 0.70]] },
-      floor: { n: [[0.02, 0.05, 0.04], [0.50, 0.64, 0.54]], d: [[0.14, 0.30, 0.25], [0.90, 0.95, 0.87]] },
-      metal: [0.30, 0.92, 0.60], heart: [0.62, 1.0, 0.66], sun: [0.92, 1.0, 0.80] },
+      world: { sky: 'ridges', floor: 'tiles', ring: 'jade', heart: 'pearl',
+        skyTop: [0.004, 0.03, 0.024], skyMid: [0.03, 0.12, 0.09],
+        skyHor: [0.45, 0.72, 0.42], sunCol: [0.92, 1.0, 0.80], sunSharp: 400,
+        accA: [0.02, 0.08, 0.06], accB: [0.01, 0.04, 0.03], accP: 0.6,
+        floorA: [0.03, 0.09, 0.06], floorB: [0.06, 0.15, 0.10],
+        floorC: [0.45, 0.70, 0.55], floorScale: 0.55, floorGloss: 0.22, floorP: 0.8,
+        ringA: [0.05, 0.34, 0.18], ringB: [0.40, 0.95, 0.58], heartC: [0.95, 0.98, 0.92], shape: [1.12, 0.22, 0.42, 0],
+        look: [0.4, 0.2, 1, 0],
+        parts: { kind: 'fireflies', count: 70, a: [0.85, 1.0, 0.45], size: 0.020, speed: 1 } } },
     { id: 'amethyst', name: 'Amethyst', n: [300, 1], t: [305, 300, 1], u: [300, 1],
-      sky: { n: [[0.02, 0.005, 0.05], [0.15, 0.04, 0.30], [1.0, 0.36, 0.80]], d: [[0.46, 0.36, 0.82], [0.80, 0.71, 0.96], [1.0, 0.76, 0.86]] },
-      floor: { n: [[0.04, 0.02, 0.08], [0.64, 0.54, 0.76]], d: [[0.25, 0.16, 0.42], [0.95, 0.91, 0.99]] },
-      metal: [0.76, 0.46, 1.0], heart: [0.96, 0.52, 1.0], sun: [1.0, 0.82, 0.96] },
+      world: { sky: 'nebula', floor: 'hex', ring: 'gem', heart: 'glow', facets: true,
+        skyTop: [0.008, 0.003, 0.025], skyMid: [0.09, 0.03, 0.20],
+        skyHor: [0.70, 0.26, 0.62], sunCol: [1.0, 0.82, 0.96], stars: 1,
+        accA: [0.45, 0.15, 0.85], accB: [0.95, 0.25, 0.55], accAmt: 0.55,
+        floorA: [0.025, 0.01, 0.05], floorB: [0.06, 0.025, 0.11],
+        floorC: [0.70, 0.32, 1.0], floorScale: 1.0, floorGloss: 0.2,
+        ringA: [0.70, 0.36, 1.0], ringB: [0.42, 0.12, 0.85], heartC: [0.96, 0.52, 1.0], shape: [1.15, 0.21, 0.40, 28],
+        look: [0.3, 0.18, 1, 0],
+        parts: { kind: 'sparkles', count: 120, a: [1.0, 0.85, 1.0], size: 0.05, speed: 1 } } },
     { id: 'sakura', name: 'Sakura', n: [355, 0.6], t: [0, 355, 1], u: [350, 0.8],
-      sky: { n: [[0.03, 0.012, 0.03], [0.21, 0.07, 0.15], [1.15, 0.48, 0.55]], d: [[0.56, 0.62, 0.90], [0.96, 0.80, 0.88], [1.0, 0.86, 0.82]] },
-      floor: { n: [[0.05, 0.025, 0.04], [0.80, 0.62, 0.68]], d: [[0.46, 0.26, 0.34], [0.99, 0.94, 0.95]] },
-      metal: [1.0, 0.62, 0.74], heart: [1.0, 0.78, 0.86], sun: [1.0, 0.86, 0.86] },
+      world: { sky: 'petals', floor: 'water', ring: 'pearl', heart: 'pearl',
+        skyTop: [0.03, 0.012, 0.03], skyMid: [0.21, 0.07, 0.15],
+        skyHor: [1.15, 0.48, 0.55], sunCol: [1.0, 0.86, 0.86], sunSharp: 400,
+        accA: [1.0, 0.70, 0.80], accAmt: 0.9,
+        floorA: [0.03, 0.012, 0.025], floorC: [1.0, 0.70, 0.80], floorP: 0.007,
+        floorScale: 0.9, floorGloss: 0.55, ringA: [1.0, 0.70, 0.80], ringB: [1.0, 0.92, 1.0], heartC: [1.0, 0.95, 0.96],
+        shape: [1.15, 0.21, 0.42, 0], look: [0.4, 0.2, 1, 0],
+        parts: { kind: 'petals', count: 170, a: [1.0, 0.72, 0.82], b: [1.0, 0.88, 0.92], size: 0.055, speed: 1 } } },
     { id: 'abyss', name: 'Abyss', n: [215, 1.1], t: [200, 190, 1], u: [210, 1],
-      sky: { n: [[0.0, 0.008, 0.018], [0.0, 0.06, 0.10], [0.0, 0.78, 0.74]], d: [[0.05, 0.36, 0.46], [0.36, 0.71, 0.76], [0.82, 0.96, 0.92]] },
-      floor: { n: [[0.0, 0.03, 0.05], [0.10, 0.46, 0.52]], d: [[0.05, 0.22, 0.28], [0.80, 0.94, 0.94]] },
-      metal: [0.22, 1.0, 0.90], heart: [0.32, 1.0, 0.96], sun: [0.70, 1.0, 0.95] },
+      world: { sky: 'sea', floor: 'seabed', ring: 'neon', heart: 'glow', glow: true, sunEl: 1.25, sunAz: -2.6,
+        skyTop: [0.0, 0.07, 0.11], skyMid: [0.0, 0.04, 0.075],
+        skyHor: [0.0, 0.05, 0.08], sunCol: [0.55, 0.95, 0.95],
+        accA: [0.10, 0.55, 0.55], accAmt: 1,
+        floorA: [0.02, 0.05, 0.06], floorB: [0.05, 0.10, 0.10],
+        floorC: [0.12, 0.55, 0.50], floorScale: 0.8, floorGloss: 0.0,
+        fogC: [0.0, 0.05, 0.08], fogD: 0.010,
+        ringA: [0.22, 1.0, 0.90], ringB: [0.40, 1.0, 1.0], heartC: [0.32, 1.0, 0.96],
+        glowC: [0.08, 0.85, 0.75], glowAmt: 0.4, shape: [1.15, 0.17, 0.40, 0], look: [0.5, 0.16, 1, 0],
+        parts: { kind: 'bubbles', count: 170, a: [0.55, 1.0, 0.95], size: 0.03, speed: 1 } } },
     { id: 'saffron', name: 'Saffron', n: [80, 0.7], t: [70, 85, 1], u: [75, 0.8],
-      sky: { n: [[0.03, 0.02, 0.01], [0.21, 0.11, 0.03], [1.35, 0.74, 0.10]], d: [[0.30, 0.55, 0.95], [0.72, 0.83, 0.98], [1.0, 0.91, 0.56]] },
-      floor: { n: [[0.06, 0.04, 0.02], [0.86, 0.72, 0.42]], d: [[0.56, 0.36, 0.10], [0.99, 0.95, 0.80]] },
-      metal: [1.0, 0.84, 0.14], heart: [1.0, 0.93, 0.42], sun: [1.0, 0.95, 0.70] },
+      world: { sky: 'dusk', floor: 'tiles', ring: 'brushed', heart: 'chrome', ribs: true,
+        skyTop: [0.03, 0.02, 0.01], skyMid: [0.21, 0.11, 0.03],
+        skyHor: [1.35, 0.74, 0.10], sunCol: [1.0, 0.92, 0.6], sunSharp: 120, sunEl: 0.16,
+        floorA: [0.12, 0.04, 0.02], floorB: [0.20, 0.08, 0.03],
+        floorC: [0.45, 0.38, 0.26], floorScale: 1.3, floorGloss: 0.1, floorP: 0,
+        ringA: [1.0, 0.80, 0.22], ringP: 36, ringRough: 0.04, heartC: [1.0, 0.93, 0.42], heartP: 0.3, shape: [1.15, 0.22, 0.42, 0],
+        parts: { kind: 'motes', count: 200, a: [1.0, 0.86, 0.45], size: 0.010, speed: 1 } } },
     { id: 'noir', name: 'Noir', n: [266, 0], t: [266, 266, 0], u: [266, 0],
-      sky: { n: [[0.005, 0.005, 0.006], [0.05, 0.05, 0.055], [0.62, 0.62, 0.64]], d: [[0.44, 0.46, 0.49], [0.78, 0.79, 0.80], [0.98, 0.98, 0.98]] },
-      floor: { n: [[0.02, 0.02, 0.02], [0.56, 0.56, 0.56]], d: [[0.18, 0.18, 0.19], [0.95, 0.95, 0.95]] },
-      metal: [0.86, 0.87, 0.89], heart: [1.0, 1.0, 1.0], sun: [1.0, 1.0, 1.0] },
+      world: { sky: 'studio', floor: 'checker', ring: 'metal', heart: 'dark', grain: true,
+        skyTop: [0.004, 0.004, 0.005], skyMid: [0.035, 0.035, 0.04],
+        skyHor: [0.16, 0.16, 0.17], sunCol: [1.0, 1.0, 1.0], accA: [0.9, 0.9, 0.92], accAmt: 0.6,
+        floorA: [0.008, 0.008, 0.009], floorB: [0.50, 0.50, 0.51],
+        floorScale: 1.1, floorGloss: 0.45, ringA: [0.88, 0.89, 0.91], heartC: [0.3, 0.3, 0.32],
+        shape: [1.15, 0.2, 0.42, 0], look: [0, 0.16, 1, 0.05],
+        parts: { kind: 'motes', count: 160, a: [0.9, 0.9, 0.92], size: 0.009, speed: 0.8 } } },
     { id: 'synthwave', name: 'Synthwave', n: [300, 1.1], t: [340, 330, 1.2], u: [320, 1],
-      sky: { n: [[0.02, 0.0, 0.05], [0.26, 0.02, 0.36], [1.25, 0.20, 0.66]], d: [[0.36, 0.20, 0.66], [0.86, 0.46, 0.86], [1.0, 0.70, 0.56]] },
-      floor: { n: [[0.03, 0.0, 0.07], [0.20, 0.62, 0.95]], d: [[0.30, 0.10, 0.46], [0.95, 0.85, 0.98]] },
-      metal: [1.0, 0.34, 0.86], heart: [0.30, 1.0, 1.0], sun: [1.0, 0.56, 0.76] },
+      world: { sky: 'synth', floor: 'grid', ring: 'neon', heart: 'chrome', glow: true,
+        skyTop: [0.02, 0.0, 0.05], skyMid: [0.22, 0.02, 0.32],
+        skyHor: [1.1, 0.18, 0.60], sunCol: [1.0, 0.56, 0.76], stars: 1,
+        accA: [1.5, 1.05, 0.25], accB: [1.3, 0.12, 0.55], accAmt: 0.6,
+        floorA: [0.02, 0.0, 0.05], floorC: [1.0, 0.18, 0.85], floorScale: 1.0, floorGloss: 0.25,
+        ringA: [1.0, 0.22, 0.85], ringB: [0.35, 0.9, 1.0], heartC: [0.3, 1.0, 1.0],
+        glowC: [1.0, 0.18, 0.75], glowAmt: 0.45, shape: [1.15, 0.13, 0.42, 0], look: [0.5, 0.16, 1, 0],
+        parts: { kind: 'neon', count: 150, a: [1.0, 0.25, 0.85], b: [0.35, 0.95, 1.0], size: 0.016, speed: 1 } } },
     { id: 'dune', name: 'Dune', n: [60, 0.8], t: [42, 55, 1], u: [55, 0.8],
-      sky: { n: [[0.02, 0.012, 0.01], [0.13, 0.075, 0.06], [1.15, 0.56, 0.25]], d: [[0.46, 0.60, 0.80], [0.88, 0.80, 0.68], [1.0, 0.82, 0.55]] },
-      floor: { n: [[0.05, 0.03, 0.02], [0.74, 0.57, 0.40]], d: [[0.56, 0.34, 0.20], [0.98, 0.90, 0.76]] },
-      metal: [0.96, 0.54, 0.30], heart: [1.0, 0.80, 0.55], sun: [1.0, 0.85, 0.60] },
+      world: { sky: 'ridges', floor: 'dunes', ring: 'stone', heart: 'moon', sunEl: 0.12, sunAz: -2.1, stars: 0.7,
+        skyTop: [0.02, 0.012, 0.01], skyMid: [0.13, 0.075, 0.06],
+        skyHor: [1.15, 0.56, 0.25], sunCol: [1.0, 0.85, 0.60], sunSharp: 220,
+        accA: [0.16, 0.07, 0.03], accB: [0.32, 0.14, 0.06], accP: 0.4,
+        floorA: [0.10, 0.05, 0.03], floorB: [0.36, 0.22, 0.12],
+        floorScale: 0.35, floorGloss: 0.0, ringA: [0.85, 0.55, 0.36], ringB: [0.95, 0.72, 0.50],
+        heartC: [0.92, 0.82, 0.66], shape: [1.18, 0.25, 0.42, 0], look: [0.5, 0.2, 1, 0],
+        parts: { kind: 'sand', count: 500, a: [1.4, 1.05, 0.65], size: 0.012, speed: 1 } } },
     { id: 'aurora', name: 'Aurora', n: [190, 1], t: [150, 165, 1], u: [290, 0.8],
-      sky: { n: [[0.0, 0.02, 0.03], [0.04, 0.26, 0.20], [0.56, 0.24, 0.90]], d: [[0.24, 0.45, 0.70], [0.56, 0.86, 0.76], [0.86, 0.76, 1.0]] },
-      floor: { n: [[0.01, 0.03, 0.04], [0.40, 0.60, 0.66]], d: [[0.15, 0.25, 0.35], [0.90, 0.96, 0.98]] },
-      metal: [0.58, 0.96, 0.84], heart: [0.78, 0.52, 1.0], sun: [0.85, 1.0, 0.95] },
-    { id: 'patina', name: 'Patina', n: [180, 0.9], t: [178, 170, 1], u: [180, 0.9],
-      sky: { n: [[0.01, 0.02, 0.02], [0.05, 0.12, 0.11], [0.88, 0.46, 0.25]], d: [[0.34, 0.55, 0.60], [0.70, 0.82, 0.80], [0.98, 0.80, 0.62]] },
-      floor: { n: [[0.02, 0.04, 0.04], [0.45, 0.60, 0.56]], d: [[0.20, 0.35, 0.33], [0.90, 0.95, 0.92]] },
-      metal: [0.96, 0.55, 0.34], heart: [0.40, 0.96, 0.80], sun: [1.0, 0.85, 0.70] },
+      world: { sky: 'aurora', floor: 'water', ring: 'obsidian', heart: 'glow',
+        skyTop: [0.0, 0.008, 0.025], skyMid: [0.006, 0.04, 0.07],
+        skyHor: [0.05, 0.11, 0.18], sunCol: [0.85, 1.0, 0.95], stars: 1,
+        accA: [0.15, 1.2, 0.55], accB: [0.65, 0.25, 1.15], accAmt: 1.2,
+        floorA: [0.004, 0.008, 0.012], floorP: 0.015, floorScale: 0.9, floorGloss: 0.6,
+        ringA: [0.02, 0.02, 0.03], ringB: [0.9, 1.0, 1.0], heartC: [0.78, 0.52, 1.0], shape: [1.15, 0.2, 0.42, 0],
+        look: [0.3, 0.16, 1, 0],
+        parts: { kind: 'meteors', count: 40, a: [0.85, 1.0, 0.95], size: 0.02, speed: 1 } } },
+    { id: 'crimson', name: 'Crimson', n: [18, 1.1], t: [62, 75, 1.05], u: [22, 1.0],
+      world: { sky: 'night', floor: 'inlay', ring: 'lacquer', heart: 'chrome', sunEl: 0.30, sunAz: 3.02, skyP: 0.45,
+        skyTop: [0.003, 0.001, 0.002], skyMid: [0.012, 0.0015, 0.003], skyQ: 0.8, skyHor: [0.06, 0.007, 0.01], sunCol: [0.78, 0.035, 0.02], stars: 0.5,
+        floorA: [0.012, 0.006, 0.006], floorB: [0.035, 0.012, 0.012], floorC: [1.0, 0.66, 0.28], floorScale: 0.7, floorGloss: 0.45,
+        ringA: [0.50, 0.035, 0.03], ringB: [1.0, 0.56, 0.12], heartC: [1.0, 0.72, 0.30], heartP: 0.7,
+        shape: [1.15, 0.21, 0.42, 0], look: [0.3, 0.16, 1, 0],
+        parts: { kind: 'flakes', count: 150, a: [0.6, 0.42, 0.16], b: [1.6, 1.15, 0.5], size: 0.022, speed: 1 } } },
     { id: 'rose-gold', name: 'Rose Gold', n: [15, 0.6], t: [22, 35, 1], u: [12, 0.7],
-      sky: { n: [[0.02, 0.01, 0.015], [0.16, 0.07, 0.10], [1.05, 0.56, 0.46]], d: [[0.60, 0.55, 0.76], [0.95, 0.85, 0.86], [1.0, 0.88, 0.78]] },
-      floor: { n: [[0.04, 0.02, 0.03], [0.76, 0.62, 0.60]], d: [[0.40, 0.25, 0.27], [0.98, 0.93, 0.92]] },
-      metal: [1.0, 0.66, 0.54], heart: [1.0, 0.82, 0.72], sun: [1.0, 0.86, 0.78] },
+      world: { sky: 'clouds', floor: 'tiles', ring: 'brushed', heart: 'pearl', skyP: 0.1,
+        skyTop: [0.02, 0.01, 0.015], skyMid: [0.16, 0.07, 0.10],
+        skyHor: [1.05, 0.56, 0.46], sunCol: [1.0, 0.86, 0.78], sunSharp: 400,
+        accA: [0.45, 0.28, 0.28], accB: [0.08, 0.04, 0.06], accAmt: 0.6,
+        floorA: [0.12, 0.10, 0.10], floorB: [0.17, 0.14, 0.14],
+        floorC: [1.0, 0.70, 0.48], floorScale: 0.5, floorGloss: 0.25, floorP: 1,
+        ringA: [1.0, 0.66, 0.54], ringRough: 0.05, heartC: [1.0, 0.90, 0.86], shape: [1.15, 0.2, 0.42, 0], look: [0.3, 0.18, 1, 0],
+        parts: { kind: 'sparkles', count: 90, a: [1.0, 0.85, 0.78], size: 0.045, speed: 1 } } },
     { id: 'midnight', name: 'Midnight', n: [268, 1.3], t: [275, 270, 1], u: [268, 1.1],
-      sky: { n: [[0.0, 0.0, 0.02], [0.02, 0.03, 0.13], [0.22, 0.32, 0.80]], d: [[0.10, 0.24, 0.64], [0.45, 0.60, 0.90], [0.86, 0.88, 1.0]] },
-      floor: { n: [[0.01, 0.01, 0.04], [0.36, 0.41, 0.62]], d: [[0.08, 0.12, 0.30], [0.88, 0.90, 0.98]] },
-      metal: [0.82, 0.84, 0.96], heart: [0.56, 0.66, 1.0], sun: [0.85, 0.88, 1.0] },
+      world: { sky: 'night', floor: 'water', ring: 'metal', heart: 'glass', sunEl: 0.30, sunAz: 2.97, skyP: 0.15,
+        skyTop: [0.0, 0.0, 0.02], skyMid: [0.02, 0.03, 0.13],
+        skyHor: [0.16, 0.24, 0.62], sunCol: [0.85, 0.88, 1.0], stars: 1,
+        floorA: [0.004, 0.006, 0.016], floorP: 0.004, floorScale: 0.9, floorGloss: 0.7,
+        ringA: [0.62, 0.68, 0.95], heartC: [0.56, 0.66, 1.0], shape: [1.15, 0.2, 0.42, 0], look: [0.4, 0.16, 1, 0],
+        parts: { kind: 'meteors', count: 40, a: [0.85, 0.9, 1.0], size: 0.02, speed: 1 } } },
     { id: 'matcha', name: 'Matcha', n: [120, 0.7], t: [130, 120, 1], u: [115, 0.8],
-      sky: { n: [[0.01, 0.015, 0.008], [0.07, 0.10, 0.05], [0.82, 0.88, 0.42]], d: [[0.55, 0.70, 0.65], [0.85, 0.90, 0.78], [1.0, 0.97, 0.85]] },
-      floor: { n: [[0.03, 0.04, 0.02], [0.62, 0.68, 0.50]], d: [[0.35, 0.45, 0.25], [0.97, 0.97, 0.90]] },
-      metal: [0.66, 0.82, 0.34], heart: [0.96, 1.0, 0.76], sun: [1.0, 1.0, 0.85] },
+      world: { sky: 'ridges', floor: 'tatami', ring: 'glaze', heart: 'pearl',
+        skyTop: [0.01, 0.015, 0.008], skyMid: [0.07, 0.10, 0.05],
+        skyHor: [0.70, 0.76, 0.36], sunCol: [1.0, 1.0, 0.85], sunSharp: 400,
+        accA: [0.04, 0.07, 0.03], accB: [0.02, 0.035, 0.015], accP: 0.5,
+        floorA: [0.12, 0.13, 0.06], floorB: [0.20, 0.22, 0.10],
+        floorC: [0.04, 0.07, 0.035], floorScale: 0.55, floorGloss: 0.03,
+        ringA: [0.40, 0.55, 0.22], ringB: [0.10, 0.14, 0.06], ringP: 1, heartC: [0.96, 1.0, 0.82],
+        shape: [1.13, 0.22, 0.42, 0], look: [0.3, 0.2, 1, 0],
+        parts: { kind: 'fireflies', count: 60, a: [0.95, 1.0, 0.55], size: 0.018, speed: 1 } } },
   ];
   const BASE = { n: 266, tl: 48.5, td: 71.6, u: 265 };
   const GROUPS = {
@@ -189,7 +267,8 @@
     // The tint: its hue, then as dark (or light) as reading it on the glass, over this palette's scene, needs.
     const first = (v) => { let rgb = null; recolor(v, (c) => { rgb = rgb || c; return c; }); return rgb; };
     const glassOver = (scene) => (day ? mixRgb(scene, [255, 255, 255], 0.8) : mixRgb(scene, neutral(first(b['--glass']) || [42, 58, 104]), 0.84));
-    const behind = day ? shown(p.floor.d[0]) : shown(p.sky.n[2]);       // (the worst place behind a pane)
+    const wo = p.world;
+    const behind = day ? shown(wo.floorA) : shown(wo.skyHor);          // (the worst place behind a pane, by night)
     const glass = glassOver(behind);
     const hue = day ? tl : td;
     const by = hue - (day ? BASE.tl : BASE.td);
@@ -213,24 +292,26 @@
       out[name] = hex(rgb);
     }
     // Where the scene can't be drawn: its sky, as a gradient.
-    const s = day ? p.sky.d : p.sky.n, f = day ? p.floor.d : p.floor.n;
-    out['--sky'] = `linear-gradient(180deg, ${hex(shown(s[0]))}, ${hex(shown(s[1]))} 45%, ${hex(shown(s[2]))} 72%, ${hex(shown(f[0].map((v, i) => (v + f[1][i]) / 2)))})`;
+    const fb = wo.floorB || wo.floorA;
+    out['--sky'] = `linear-gradient(180deg, ${hex(shown(wo.skyTop))}, ${hex(shown(wo.skyMid))} 45%, ${hex(shown(wo.skyHor))} 72%, ${hex(shown(wo.floorA.map((v, i) => (v + fb[i]) / 2)))})`;
     return out;
   }
   const block = (o) => Object.entries(o).map(([k, v]) => `  ${k}: ${v};`).join('\n');
   function css(id) {
     const p = get(id);
     if (!p) return '';
-    return `:root {\n${block(vars(p, 'light'))}\n}\n@media (prefers-color-scheme: dark) {\n:root {\n${block(vars(p, 'dark'))}\n}\n}\n`;
+    return `:root {\n${block(vars(p, 'dark'))}\n}\n`;                    // (dark in either mode: the scene is by night)
   }
 
   // ---- the chosen one
 
   const get = (id) => P.find((p) => p.id === id) || null;
   function stored() { try { return JSON.parse(localStorage.getItem('pg.palette')); } catch { return null; } }
-  let now = get(stored()) ? stored() : 'gilded';
+  const RENAMED = { patina: 'crimson' };                // (0.0.14: Patina's place is Crimson's)
+  let now = get(RENAMED[stored()] || stored()) ? (RENAMED[stored()] || stored()) : 'gilded';
   const made = {};
   function apply(id) {
+    id = RENAMED[id] || id;
     if (!get(id)) id = 'gilded';
     let text = '';
     try { text = made[id] || (made[id] = css(id)); } catch (e) {
@@ -245,20 +326,16 @@
     try { localStorage.setItem('pg.palette', JSON.stringify(id)); } catch { /* kept for now only */ }
     return id;
   }
-  /* The scene's colours, for the shader. */
-  function scene(id) {
-    const p = get(id) || P[0];
-    const wake = p.metal.map((v) => v + (1 - v) * 0.45);
-    return { skyN: p.sky.n.flat(), skyD: p.sky.d.flat(), floorN: p.floor.n.flat(), floorD: p.floor.d.flat(),
-      metal: p.metal, heart: p.heart, sun: p.sun, wake };
-  }
-  /* A swatch's colours (CSS), as the scene shows them by day or by night. */
-  function swatch(id, day) {
-    const p = get(id) || P[0];
-    const s = day ? p.sky.d : p.sky.n, f = day ? p.floor.d : p.floor.n;
-    return { top: hex(shown(s[0])), mid: hex(shown(s[1])), hor: hex(shown(s[2])), tile1: hex(shown(f[0])),
-      tile2: hex(shown(f[1])), metal: hex(shown(p.metal)), heart: hex(shown(p.heart)),
-      heart2: `rgba(${shown(p.heart).join(', ')}, 0.45)` };      // (the heart's glow, faded: no color-mix, for iOS 16.0)
+  /* The world, for the scene (scene.js). */
+  function scene(id) { return (get(id) || P[0]).world; }
+  /* A swatch: the world's own picture (swatches.js, drawn by the scene itself), and its colours for the CSS one
+     shown should the picture be missing. */
+  function swatch(id) {
+    const p = get(id) || P[0], w = p.world;
+    const pic = window.PG_SWATCHES && window.PG_SWATCHES[p.id];
+    return { pic: pic || '', top: hex(shown(w.skyTop)), mid: hex(shown(w.skyMid)), hor: hex(shown(w.skyHor)),
+      tile1: hex(shown(w.floorA)), tile2: hex(shown(w.floorB || w.floorA)), metal: hex(shown(w.ringA)),
+      heart: hex(shown(w.heartC)), heart2: `rgba(${shown(w.heartC).join(', ')}, 0.45)` };      // (no color-mix, for iOS 16.0)
   }
   try { apply(now); } catch (e) { if (window.PG_BOOT) window.PG_BOOT.errors.push(`The colors couldn't be put in: ${e && e.message}`); }
   window.PG_PALETTES = { list: P, get, current: () => now, apply, css, scene, swatch, contrast, toLch, toRgb, vars };

@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The phone's own look, light (here) or dark (values-night): its background behind the page while it comes, and the
-     page's prefers-color-scheme, which a web view takes from the app's theme. The bars are see-through: the page
-     reaches the screen's edges and keeps clear of the bars itself (see PocketGod.java, "The screen's edges"). -->
+<!-- The app's own look: dark, whatever the phone is set to (its scene is always by night). Its background behind the
+     page while it comes, and the page's prefers-color-scheme, which a web view takes from the app's theme. The bars are
+     see-through: the page reaches the screen's edges and keeps clear of the bars itself (see PocketGod.java, "The
+     screen's edges"). values-night says the same. -->
 <resources>
-  <style name="Page" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+  <style name="Page" parent="@android:style/Theme.DeviceDefault.NoActionBar">
     <item name="android:windowDrawsSystemBarBackgrounds">true</item>
     <item name="android:statusBarColor">@android:color/transparent</item>
     <item name="android:navigationBarColor">@android:color/transparent</item>
-    <item name="android:windowLightStatusBar">true</item>
+    <item name="android:windowLightStatusBar">false</item>
   </style>
 </resources>

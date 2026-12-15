@@ -5,7 +5,7 @@
 <script src="guard.js"></script>
 <script src="ring.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="dark">
 <title>PocketGod</title>
 <link rel="stylesheet" href="style.css">
 <script src="palettes.js"></script>
@@ -140,7 +140,7 @@
       </div>
       <h2 class="section">Colors<span class="section-value" id="palettes-now"></span></h2>
       <div class="group" id="palettes" role="radiogroup" aria-label="Colors"></div>
-      <p class="foot" id="palettes-foot">A palette colors all of PocketGod: the sky and the ring behind, the glass, the buttons, your messages. Light or dark follows your phone.</p>
+      <p class="foot" id="palettes-foot">Each palette is a world of its own: its sky and floor, its ring, what drifts through it, and the colors of everything over it.</p>
       <div class="group" id="scene-group" hidden>
         <div class="row status-row"><span class="st-text"><span class="st-name">The 3D scene is off</span><span class="st-line" id="scene-line"></span></span><button id="scene-on" class="pill quiet" type="button">Turn on</button></div>
       </div>
@@ -221,12 +221,19 @@
   <div class="grabber"></div>
   <header class="sheet-bar"><span></span><h2 id="fence-sheet-title">The fence</h2><button class="text-button" type="button" data-close>Done</button></header>
   <div class="sheet-body">
-    <p id="fence-lead" class="foot lead" role="status"></p>
+    <div id="fence-hero" class="fence-hero" role="status">
+      <svg aria-hidden="true" class="fh-icon"><use href="#i-shield"/></svg>
+      <span class="fh-text"><span id="fence-headline" class="fh-name"></span><span id="fence-sub" class="fh-line"></span></span>
+    </div>
+    <p id="fence-lead" class="foot fence-lead"></p>
+    <div id="fence-folder" class="group" hidden></div>
     <div id="fence-admin" class="group" hidden></div>
     <h3 class="sheet-section" id="fence-tests-title">What it tried, from inside</h3>
-    <ol id="fence-tests" class="checks" aria-label="What the fence tried"></ol>
+    <div id="fence-tests" class="group fence-groups" aria-label="What the fence tried"></div>
     <h3 class="sheet-section" id="fence-cmds-title">What runs inside</h3>
-    <ol id="fence-cmds" class="checks" aria-label="What runs inside the fence"></ol>
+    <ul id="fence-cmds" class="fence-cmds" aria-label="What runs inside the fence"></ul>
+    <h3 class="sheet-section" id="fence-limits-title" hidden>What it can't do</h3>
+    <ul id="fence-limits" class="limits" aria-label="What the fence can't do"></ul>
   </div>
 </section>
 
@@ -266,6 +273,8 @@
 </section>
 
 <div id="shade" hidden></div>
+<script src="swatches.js"></script>
+<script src="scene.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

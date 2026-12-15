@@ -23,14 +23,16 @@ phone's way to this computer over Tailscale, and nothing else (no page here, no 
      the tailnet, whether Tailscale Serve hands /pocket-god to PocketGod (the command that makes it so, when it
      doesn't), the fence, and what the phone asks for.
 
-Its folder (keys.json, pocket-god.json): POCKET_GOD_STATE when set; else runtime\\state\\pocket-god in the nearest
-folder above it that has a runtime\\state folder (a workspace that keeps its tools' state there); else
-~/.pocket-god (its keys in keys\\, which the fence can't read). In the window: "new key" makes a new phone key; "keys" shows the keys made for endpoints again; "find" looks for
-model servers on this computer and adds those found to the settings (discover.py: done by itself at the first start,
-when the settings are made); "reload" reads the settings again (they are also read again when they change). At each
-start the window also says this computer's address on the tailnet, and whether Tailscale Serve hands /pocket-god to
-PocketGod (the command that makes it so, when it doesn't). Closing the window stops it. Python's
-standard library only.
+Its folder (its keys in keys\\, pocket-god.json; labelled so the fence can't read anything in it): POCKET_GOD_STATE
+when set; else runtime\\state\\pocket-god in the nearest folder above it that has a runtime\\state folder (a workspace
+that keeps its tools' state there); else ~/.pocket-god. In the window: "new key" makes a new phone key; "keys" shows
+the keys made for endpoints again; "find" looks for model servers on this computer and adds those found to the
+settings (discover.py: done by itself at the first start, when the settings are made); "reload" reads the settings
+again (they are also read again when they change); "fence" sets the fence up again (after an administrator did by hand
+what its fence-admin.cmd does, say); "fence list" lets the fence list the folders it found another app's sandbox entry
+on, and "fence unlist" takes that back (fence.py, Fence.let_list). At each start the window also says this computer's
+address on the tailnet, and whether Tailscale Serve hands /pocket-god to PocketGod (the command that makes it so, when
+it doesn't). Closing the window stops it. Python's standard library only.
 
     py launch\\serve.py            (play.cmd runs it)
 
@@ -657,10 +659,18 @@ def window_commands(desk):
             desk.settings.stamp = None
             desk.settings.fresh()
             say(f'Settings read again: {desk.settings.summary()}.')
+        elif line == 'fence':
+            desk.fence.again()
+            say('Setting the fence up again.')
+        elif line == 'fence list':
+            say(desk.fence.let_list())
+        elif line == 'fence unlist':
+            say(desk.fence.unlist())
         elif line:
             say('Type "key" to see the phone key again, "new key" for a new one, "keys" for the keys made for endpoints, '
-                '"find" to look for model servers on this computer, or "reload" to read the settings again. Close this '
-                'window to stop.')
+                '"find" to look for model servers on this computer, "reload" to read the settings again, "fence" to '
+                'set the fence up again, or "fence list" to let it list the folders another app\'s sandbox entry keeps '
+                'it from listing ("fence unlist" takes that back). Close this window to stop.')
 
 
 def main():

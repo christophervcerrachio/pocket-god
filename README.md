@@ -7,7 +7,7 @@
 **Your own computer's AI models and agents, on your iPhone or Android phone.**<br>
 Self-hosted and private: everything stays between your phone and your computer, over your own Tailscale network.
 
-[Quick start](#-quick-start) · [Download](#-download) · [Set it up with your agent](#-set-it-up-with-your-agent) · [How it works](#-how-it-works) · [Docs](docs/README.md) · [Changes](CHANGELOG.md)
+[Quick start](#-quick-start) · [Download](#-download) · [Set it up with your agent](#-set-it-up-with-your-agent) · [How it works](#-how-it-works) · [Docs](docs/README.md) · [Changes](CHANGELOG.md) · [Support cerrach](https://ko-fi.com/cerrach)
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-2b7a4b)](LICENSE)
 ![iPhone: iOS 16+](https://img.shields.io/badge/iPhone-iOS_16%2B-111111?logo=apple)
@@ -15,6 +15,7 @@ Self-hosted and private: everything stays between your phone and your computer, 
 ![Your computer: Windows, macOS, Linux](https://img.shields.io/badge/your_computer-Windows_%C2%B7_macOS_%C2%B7_Linux-3776ab?logo=python&logoColor=white)
 ![Tailscale](https://img.shields.io/badge/link-Tailscale-242424?logo=tailscale&logoColor=white)
 ![No cloud, no account](https://img.shields.io/badge/no_cloud-no_account-8a3d04)
+[![Support cerrach on Ko-fi](https://img.shields.io/badge/Ko--fi-Support_cerrach-ff5e5b?logo=ko-fi&logoColor=white)](https://ko-fi.com/cerrach)
 
 <img src="docs/assets/hero.webp" width="820" alt="PocketGod on an iPhone 12 and on an Android phone, each drawn with its own notch or camera hole. On the iPhone, your agent asks before running a command, you tap Allow once, and its answer is written as you watch. On the Android phone, a model is started from the phone, every step shown as the computer takes it">
 
@@ -29,8 +30,21 @@ install) that is your phone's only way in. It works with any model server that s
 servers do, and with any agent that keeps chats and runs. Nothing in it is tied to one model or one agent.
 
 > [!NOTE]
-> PocketGod is young (version 0.0.9): built first for one person's computer and phones, then shared. Expect rough
+> PocketGod is young (version 0.0.14): built first for one person's computer and phones, then shared. Expect rough
 > edges, and say what you find in an issue.
+
+### 🆕 New in 0.0.14
+
+- **Sixteen worlds.** Each palette is now a 3D world of its own behind the app, not a tint: its own sky and floor,
+  its own ring (lava, ice, jade, a cut gem, neon, red lacquer with gold leaf) and what moves through it (embers,
+  snow, petals, bubbles, fireflies), ray-traced live on your phone. [See them](#-make-it-yours)
+- **Smoother and sharper.** The ring is found exactly instead of stepped toward, its edges are antialiased, and the
+  scene is drawn again only when something in it changes.
+- **The tilt has weight.** A few degrees do nothing, a larger tilt starts the ring gently, and level again it coasts
+  to a stop.
+- **More agents run in the fence**, including those that bring their own Python. Always dark, always night.
+
+All changes: [CHANGELOG.md](CHANGELOG.md).
 
 ## ✨ What it does
 
@@ -39,14 +53,16 @@ servers do, and with any agent that keeps chats and runs. Nothing in it is tied 
   on at home; the answer is there when you come back.
 - 🔌 **Start, switch and stop your models** from the phone, by their launchers' names, every step shown as your
   computer takes it.
-- 🧱 **The fence** (Windows): every agent the phone uses runs in Windows' own app sandbox, writing **only** to one work
-  folder. PocketGod proves it at each start, from inside. [More](docs/fence.md)
+- 🧱 **The fence** (Windows): every agent the phone uses runs at low trust with a write-restricted token. It reads as
+  you do and changes **nothing** outside one work folder: no writing, deleting or renaming anywhere else. PocketGod
+  proves it at each start, from inside. [More](docs/fence.md)
 - 📂 **Your phone's files**: agents list and read the folders you pick, and write only in your Downloads.
   [More](docs/phone-files.md)
 - 📎 **Photos and text files** go with a message.
 - 🤖 **Its own agent**, for whoever has none: your model, your files, your skills, the web and commands (those two ask
   you first). [More](docs/harness.md)
-- 🎨 **Make it yours**: sixteen palettes recolor the whole app, in light and dark mode. [See them](#-make-it-yours)
+- 🌌 **Make it yours**: sixteen worlds, each its own scene behind the app (sky, floor, the ring and what drifts
+  through it), with the app's colors to match. [See them](#-make-it-yours)
 - 📱 **iPhone and Android**, the same app on both, each built for the phones you name.
 
 <p align="center"><img src="docs/assets/screens.jpg" width="820" alt="Four screens, each on its own phone: Chats and New chat on an iPhone 12; the fence's proof and this phone's files in Settings on an Android phone"></p>
@@ -55,8 +71,8 @@ servers do, and with any agent that keeps chats and runs. Nothing in it is tied 
 
 | For | File | How |
 | --- | --- | --- |
-| iPhone, iOS 16.6 or newer | [`PocketGod-0.0.9.ipa`](dist/PocketGod-0.0.9.ipa) | Unsigned: [sideload it](#iphone). For an older iPhone (from iOS 16.0), [build it for your phone](#-built-for-your-phone) |
-| Android 10 or newer | [`PocketGod-0.0.9.apk`](dist/PocketGod-0.0.9.apk) | Open it on the phone: [install it](#android) |
+| iPhone, iOS 16.6 or newer | [`PocketGod-0.0.14.ipa`](dist/PocketGod-0.0.14.ipa) | Unsigned: [sideload it](#iphone). For an older iPhone (from iOS 16.0), [build it for your phone](#-built-for-your-phone) |
+| Android 10 or newer | [`PocketGod-0.0.14.apk`](dist/PocketGod-0.0.14.apk) | Open it on the phone: [install it](#android) |
 | Your computer: Windows, macOS or Linux | This repository ([zip](https://github.com/christophervcerrachio/pocket-god/archive/refs/heads/main.zip), or `git clone`) | Python 3.10 or newer; nothing to install |
 
 ## 🚀 Quick start
@@ -76,8 +92,9 @@ servers do, and with any agent that keeps chats and runs. Nothing in it is tied 
    ```
 
 3. **PocketGod on your computer.** Download this repository and open its folder.
-   - **Windows:** double-click `play.cmd`. If its window says the fence needs an administrator, double-click the
-     `fence-admin.cmd` it names, once: Windows asks for permission, and your agents start a few seconds later.
+   - **Windows:** double-click `play.cmd`. Coming from PocketGod 0.0.12 or before, its window may say the fence needs
+     an administrator: double-click the `fence-admin.cmd` it names, once; Windows asks for permission, and your agents
+     start a few seconds later.
    - **macOS or Linux:** run `sh play.sh` (or `python3 launch/serve.py`).
 
    Its window stays open while you use PocketGod; it is your phone's way in, and only that (no page, no browser tab).
@@ -124,7 +141,7 @@ names). Either:
 
 ### Android
 
-1. Copy `PocketGod-0.0.9.apk` to the phone (a cable, a cloud drive, or the phone's browser).
+1. Copy `PocketGod-0.0.14.apk` to the phone (a cable, a cloud drive, or the phone's browser).
 2. Open it. Android asks once to let that app (Files, or the browser) install apps: allow it.
 3. Install, and open **PocketGod**.
 
@@ -154,15 +171,24 @@ its keys in `keys/` beside it. Everything in it is optional; [`docs/pc-side.md`]
 
 ## 🧱 The fence (Windows)
 
-A guardrail that doesn't depend on which agent you use. Each agent the phone uses runs inside an AppContainer, the
-sandbox Windows keeps for apps, in its strictest kind. It and everything it starts can write only to the work folder you
-name: not `AppData\LocalLow`, not temp, not your documents, not another drive, not PocketGod's own settings. It can't
-read PocketGod's keys. Reading elsewhere stays as wide as you allow.
+A guardrail that doesn't depend on which agent you use. Each agent the phone uses, and everything it starts, runs
+with two locks Windows itself keeps: **low trust** (the level browsers' sandboxes use) and a **write-restricted
+token** whose one way to write leads to the work folder you name. It reads as you do, and it can change nothing else:
+not `AppData\LocalLow`, not temp, not your documents, not another drive, not the registry, not PocketGod's own
+settings, and it can't delete or rename your files (only the few files each agent's own settings name: below). It can't
+read PocketGod's keys.
 
-- **Proven at each start.** From inside the fence, PocketGod tries every one of those places, making nothing there: each
-  must refuse, and the work folder must take a file. Until then agents stay off, and the window and the phone say what
-  wasn't refused.
+- **Proven at each start.** From inside the fence, PocketGod tries every one of those places, making and deleting
+  nothing there: each must refuse, and the work folder must take a file. Until then agents stay off, and the window
+  and the phone say what wasn't refused, and what the fence can't do.
 - **The phone uses only fenced agents.** Any agent outside the fence shows as **Not fenced** and can't be picked.
+- **What each agent needs beyond it, named.** One whose own programs must read the folders they run from (a
+  Python of its own that its installer made private), find their packages beside its data, or take a lock in its
+  install says so in its settings (`links`, `reads`, `writes`). PocketGod does exactly that before it starts, the
+  window lists every path the fence may then change outside the work folder, and the phone's fence sheet says how
+  many. ([More](docs/fence.md))
+- **On the phone**, the fence's sheet puts its status first, then the one folder agents can change, then every try
+  from inside, in groups.
 
 ```json
 "fence": {
@@ -178,10 +204,10 @@ read PocketGod's keys. Reading elsewhere stays as wide as you allow.
 }
 ```
 
-Once, as administrator, when PocketGod's window asks: double-click the `fence-admin.cmd` it names, in PocketGod's own
-folder. It lets the fence read the folders programs run from (a Python an administrator installed, say) and reach your
-model server on this computer, which Windows keeps an app sandbox away from otherwise. PocketGod sees it's done within
-seconds and starts your agents. Details: [docs/fence.md](docs/fence.md).
+Nothing to set up as administrator. Coming from PocketGod 0.0.12 or before, the first start takes the old fence's
+permission entry off what it was let into, and may ask you once to double-click the `fence-admin.cmd` it names (where
+an administrator owns the files). If another app's sandbox entry keeps the fence from listing a folder you let it
+read, the window says so; typing `fence list` there lets it. Details: [docs/fence.md](docs/fence.md).
 
 ## 📂 Your phone's files
 
@@ -196,10 +222,14 @@ phone. [More](docs/phone-files.md)
 
 ## 🎨 Make it yours
 
-<p align="center"><img src="docs/assets/palettes.jpg" width="820" alt="The sixteen palettes, as Settings, Colors names them: Gilded, Ember, Glacier, Jade, Amethyst, Sakura, Abyss, Saffron, Noir, Synthwave, Dune, Aurora, Patina, Rose Gold, Midnight and Matcha"></p>
+<p align="center"><img src="docs/assets/palettes.jpg" width="820" alt="The sixteen worlds, as Settings, Colors names them: Gilded, a gold ring over a checkered floor at dusk; Ember, a ring of cooling lava over a lava field; Glacier, an ice ring over a frozen lake; Jade; Amethyst, a cut gem under a nebula; Sakura, a pearl ring over a pond; Abyss, on the seabed; Saffron, a rope of gold; Noir; Synthwave, a neon ring on the grid; Dune; Aurora, obsidian under the northern lights; Crimson, red lacquer and gold leaf under a blood moon; Rose Gold; Midnight; Matcha"></p>
 
-Sixteen palettes in **Settings, Colors**. Each one recolors the whole app, in light and dark mode: the buttons, the
-glass, the text and the 3D ring behind every screen, and keeps every word readable.
+Sixteen worlds in **Settings, Colors**. Each palette changes the scene behind every screen: its sky (dusk, clouds,
+hills, a nebula, the northern lights, the sea from below), its floor (a checkerboard, a lava field, a frozen lake, a
+pond, the seabed, dunes, tatami), the ring's material (gold, lava, ice, jade, a cut gem, glass, neon, obsidian, pearl,
+red lacquer with gold leaf) and what moves through it (embers flung off the spinning ring, snow, petals, bubbles,
+fireflies, shooting stars). The scene is ray-traced live on your phone's graphics chip, and the app's colors follow
+the world, every word kept readable. Always night, always dark.
 
 ## 🔄 Updating
 
@@ -270,6 +300,7 @@ flowchart LR
 | No models in New chat | Start your model server, then type `find` in PocketGod's window |
 | The window: the fence needs an administrator | Double-click the `fence-admin.cmd` it names, once, and say yes when Windows asks |
 | The window: "The fence is NOT ready" | It names what wasn't refused; agents stay off until the fence holds ([docs/fence.md](docs/fence.md)) |
+| The window: "It can't list ..." (another app's sandbox entry) | Type `fence list` in the window to let the fence list those folders; `fence unlist` takes it back |
 | Your agent shows "Not fenced" | Start it inside the fence (`fence.agents`), or set `"required": false` |
 
 More: [docs/setup-for-agents.md](docs/setup-for-agents.md#when-something-is-off).
@@ -294,14 +325,19 @@ is awake with PocketGod's window open.
 work folder, and PocketGod proves that at each start. Elsewhere the fence isn't there yet, and PocketGod says so. Its
 own agent asks you before each command and each web page it opens, unless you tell it not to.
 
-**Does it need an administrator?** Twice, once each: for `tailscale serve` (step 4), and on Windows, when its window
-asks, for `fence-admin.cmd`, which lets the fence read a folder an administrator owns (often Python's) and reach your
-model server. Everything else runs as you.
+**Does it need an administrator?** Once: for `tailscale serve` (step 4). On a Windows computer that ran PocketGod
+0.0.12 or before, its window may ask once for `fence-admin.cmd`, which takes the old fence's entry off a folder an
+administrator owns (often Python's). Everything else runs as you.
 
-**Is it free?** Yes, under the MIT license.
+**Is it free?** Yes, under the MIT license. If you'd like to give something back: [Support cerrach](https://ko-fi.com/cerrach).
+
+## 💛 Support
+
+PocketGod is free and open source. If it's useful to you, you can back its work on Ko-fi:
+[Support cerrach](https://ko-fi.com/cerrach).
 
 ## 📜 License
 
 [MIT](LICENSE).
 
-<sub>[Changes](CHANGELOG.md) · [Docs](docs/README.md) · [Almanac](docs/almanac/README.md)</sub>
+<sub>[Changes](CHANGELOG.md) · [Docs](docs/README.md) · [Support cerrach](https://ko-fi.com/cerrach) · [Almanac](docs/almanac/README.md)</sub>

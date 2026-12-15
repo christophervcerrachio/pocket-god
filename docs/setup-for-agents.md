@@ -126,8 +126,9 @@ files it may read, one folder to write, skills, the web, commands (each asked fo
 "harness": {"read": ["~/projects"], "write": "~/pocket-god-work", "tools": ["files", "write", "skills", "web", "commands", "phone"], "ask": ["commands", "web"]}
 ```
 
-**The fence (Windows): agents with commands, sandboxed by Windows** (`fence.md`). Every agent's work runs in Windows'
-app sandbox, writing only to one folder, proven at each start; the phone then uses no agent outside it:
+**The fence (Windows): agents with commands, kept to one folder by Windows** (`fence.md`). Every agent's work runs at
+low trust with a write-restricted token: it reads as you do and changes nothing outside one folder, proven at each
+start; the phone then uses no agent outside it:
 
 ```json
 "fence": {"write": "C:/agents/pocket-god-work", "read": ["C:/agents"],
@@ -138,9 +139,14 @@ app sandbox, writing only to one folder, proven at each start; the phone then us
 ```
 
 Each agent there must serve the chats-and-runs API (`endpoints.md`, "Agents with chats and runs") on the port it is
-given, asking for the key it is given. Once, as administrator, so that agents inside reach this computer's own
-addresses (the model server, PocketGod's door): the window prints the exact command,
-`CheckNetIsolation.exe LoopbackExempt -a -p=<the fence's SID>`.
+given, asking for the key it is given. One whose own programs need more than the work folder (to read a Python of its
+own that its installer made private, to find its packages beside its data, to take a lock in its install) says so in
+its `links`, `reads` and `writes` (`fence.md`, "What agents need beyond the work folder"). Agents inside reach this
+computer's own addresses (the model server, PocketGod's door) as any program does; nothing is needed as
+administrator. Where a computer ran PocketGod 0.0.12 or before, the first start takes the old fence's entry off what
+it was let into, and may ask once for `fence-admin.cmd` to be double-clicked (the window says so). A folder in `read`
+that another app's sandbox entry keeps the fence from listing is named in the window; `fence list`, typed there, lets
+the fence list it.
 
 **Any agent outside the fence** (not on Windows, or with `"required": false`): add it as an endpoint, its key made by
 PocketGod and shown in the window:
@@ -173,4 +179,7 @@ PocketGod and shown in the window:
 | The window: "Nothing new answers on the usual ports here" | Start the model server, then type `find`; or add it to the settings by hand |
 | The window: "Tailscale Serve doesn't hand /pocket-god to PocketGod yet" | Run the command it shows, as administrator |
 | The window: "The fence is NOT ready" | It says what a program inside could write; agents stay off until it holds (`fence.md`) |
+| The window: "The fence needs an administrator, once" | Windows wouldn't let PocketGod open a folder to the fence. Ask the user to double-click the `fence-admin.cmd` it names and say Yes when Windows asks (only they can); PocketGod goes on by itself |
 | The phone shows "Not fenced" | It runs outside the fence: start it inside (`fence.agents`), or set `"required": false` |
+| The window: "<name> (in the fence) didn't start", its last lines saying a file or folder was refused (`[WinError 5]`, `Access is denied`, a module not found) | Its own programs need something outside the work folder: the folders it runs from (`reads`), its packages where it looks for them (`links`), a lock or lease in its install (`writes`). Add what its lines name to its settings (`fence.md`, "What agents need beyond the work folder"); the window lists what was done |
+| The window: "<name> (in the fence) would not start: ... is there, and is not a link to ..." | Something else is at the place one of its `links` names: move it away, or name another place |

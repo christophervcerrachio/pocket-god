@@ -31,7 +31,7 @@ const IOS = !!(window.webkit && window.webkit.messageHandlers && window.webkit.m
 const DEVICE = window.PG_DEVICE || null;
 // The palettes (palettes.js), or, should they not have come, Gilded's scene alone.
 const PAL = window.PG_PALETTES || {
-  list: [], get: () => null, current: () => 'gilded', apply: () => 'gilded', swatch: () => ({}),
+  list: [], get: () => null, current: () => 'gilded', apply: () => 'gilded', swatch: () => ({}), scene: () => null,
   scene: () => ({ skyN: [0.012, 0.02, 0.07, 0.10, 0.07, 0.26, 1.10, 0.42, 0.12], skyD: [0.22, 0.42, 0.80, 0.55, 0.68, 0.90, 1.00, 0.70, 0.40],
     floorN: [0.03, 0.04, 0.10, 0.80, 0.74, 0.64], floorD: [0.12, 0.16, 0.30, 0.95, 0.92, 0.84], metal: [1.0, 0.70, 0.22],
     heart: [1.0, 0.58, 0.20], sun: [1.0, 0.75, 0.45], wake: [1.0, 0.835, 0.571] }),
@@ -150,181 +150,66 @@ function baseOf(address) {
 
 // ---- the scene: the app's ring, ray-traced live behind everything (WebGL), as 1990s ray-tracers drew it
 
-/* A gold torus with a chrome heart over a checkered floor, under a dusk sky (a daylit one in light mode), seen as it
-   always was. The phone alone turns the ring, as a hand on a dial: held turned from where it was when reading began
-   (the app opening, or coming back to the front), the phone keeps the ring spinning about that same axis, the same
-   way, for as long as it is held so, faster the further it is turned (TILT: 3 radians a second for each radian past a
-   few degrees, at most 9, about a turn and a half a second: a quarter turn of the phone, about three quarters of a
-   turn of the ring a second). Turned on to a new angle, the ring eases onto the new spin over about a third of a
-   second, so a change shows without a jolt; held back where it began, it comes to a stop. It has no motion of its
-   own.
-   How the phone turns comes from the iPhone app itself at each frame (pgMotion: the gyroscope's rate, from CoreMotion,
-   once the page has started; its count of starts says when reading began again); in Safari, from the page's own
-   reading (device motion, after a first tap, as iOS asks). The turn since reading began is the gyroscope's rate added
-   up, about the phone's axes as they were then. The glass over the scene catches its light as the phone tilts
-   (--sheen-x, --sheen-y). With Reduce Motion the ring holds still. It greys while no model can answer, its heart glows
-   while one is starting or working, and it flares once when one is ready. Drawn while something moves, at most at the
-   screen's rate, at a size that keeps up (four-fifths of the screen's points, less if frames come late). Where WebGL is
-   missing, a still gradient stands in. */
+/* The ring and its heart over a floor under a night sky: each palette a world of its own, its particles moving over it
+   (scene.js draws them; palettes.js says each world). How it is drawn:
+   - The ray tracer draws into a picture (a texture), and only when something in it changes: while the ring turns, a
+     world gives way to another, the heart glows or the ring greys. Every frame, the picture is put on the screen,
+     stretched smoothly to the phone's own pixels, and the world's particles are drawn over it at full resolution.
+   - While the ring moves, its picture is drawn at a size that keeps up (LADDER: from one and a half times the screen's
+     points, four rays a pixel where the ring is, down to half of them, one ray): smaller while frames come late
+     (slower than about 51 a second, over 20 frames in a row), larger again once they have come quickly for a few
+     seconds, never back to a size that was too slow before.
+   - When it comes to rest, it is drawn again sharper (twice the screen's points, the phone's own pixels at most, four
+     rays a pixel where the ring is), a band at a time over a few frames, so nothing stalls; then that picture stays.
+   - Between two worlds, the new one grows from the centre over the old in a soft-edged circle (1.1 s), their
+     particles crossing over.
+   Only the phone's tilt turns the ring (TILT): held tilted from where it was when reading began (the app opening, or
+   coming back to the front), the ring spins about the axis it tilted about, the same way, faster the further it is
+   tilted: not at all within a few degrees, then gently, then 3.4 radians a second for each radian more, at most 8
+   (about a turn and a quarter a second). It takes a new hold quickly (about a fifth of a second), and keeps its
+   momentum: back to level, it slows over a second or two and stops; tilted the other way, it brakes and turns back;
+   tilted another way, the old spin dies away as the new one grows. The tilt is gravity's, in the phone's own axes, so
+   walking or turning round with the phone held still moves nothing (the owner, 0.0.10: "i want ONLY the phone's
+   orientation to affect the ring's rotation/speed"). Gravity comes from the iPhone app at each frame (pgMotion:
+   CoreMotion's); in Safari, from the page's own reading of the motion (after a first tap, as iOS asks). The glass over
+   the scene catches its light as the phone tilts (--sheen-x, --sheen-y, moved at most eight times a second). With
+   Reduce Motion the ring holds still and no particles move. The ring greys while no model can answer, its heart glows
+   while one is starting or working, and it flares once when one is ready. Where WebGL is missing, a still gradient
+   stands in. */
 const MOTION = { latest: null, take: null };       // (readings that came before the scene was made: the newest one)
 window.pgMotion = (...r) => { MOTION.latest = r; if (MOTION.take) MOTION.take(); };
 const TILT = {
-  gain: 3,               // the ring's spin, radians a second, for each radian the phone is held turned
-  dead: 0.05,            // turned less than this (radians: about 3 degrees), as good as where it began
-  most: 9,               // never faster than this (radians a second: about a turn and a half a second)
-  ease: 0.35,            // seconds the spin takes to come to a new hold (to about two thirds of the way)
+  dead: 0.06,            // radians (about 3.5 degrees): tilted less than this, as good as level
+  soft: 0.14,            // radians: from dead to this, the spin comes in gently (its rate rising from nothing)
+  gain: 3.4,             // past that, radians a second of spin for each radian more of tilt
+  most: 8,               // never faster than this (radians a second)
+  drive: 0.2,            // seconds: how quickly it takes a new hold (to about two thirds of the way)
+  brake: 0.45,           // seconds: slowing to a smaller hold
+  coast: 1.0,            // seconds: slowing once level (its momentum)
+  friction: 0.25,        // radians a second, each second: and a little more, so that it does come to a stop
 };
+// The sizes the moving picture is drawn at (s: its pixels for each of the screen's points; n: rays a pixel where the
+// ring is), from the sharpest down. A recent chip starts at the screen's points with two rays (START), and climbs
+// while it keeps up.
+const LADDER = [{ s: 1.5, n: 4 }, { s: 1.25, n: 4 }, { s: 1.0, n: 4 }, { s: 1.0, n: 2 }, { s: 0.85, n: 2 }, { s: 0.85, n: 1 },
+  { s: 0.7, n: 1 }, { s: 0.6, n: 1 }, { s: 0.5, n: 1 }];
+const START = { high: 3, middle: 5, low: 7 };
 const scene = (() => {
   const none = { state() {}, wake() {}, palette() {}, look() { return {}; } };
   const off = (why) => { document.documentElement.classList.add('no-scene'); say(`3D scene off${why ? ': ' + why : ''}`); if (why) BOOT.errors.push(why); return none; };
   if (SAFE) return off();
   const canvas = $('scene');
   let gl = null;
-  try { gl = canvas.getContext('webgl', { antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'low-power', preserveDrawingBuffer: false }); } catch { gl = null; }
+  try { gl = canvas.getContext('webgl', { antialias: false, alpha: false, depth: false, stencil: false, preserveDrawingBuffer: false }); } catch { gl = null; }
   if (!gl) return off('no WebGL here');
-  say('3D scene: WebGL ready, building its shader');
+  if (!window.PG_SCENE) return off('its drawing code is missing');
+  say('3D scene: WebGL ready, building its shaders');
   try {
-    const VERT = 'attribute vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }';
-    const FRAG = `precision highp float;
-  uniform vec2 uRes; uniform mat3 uRing; uniform float uDay; uniform float uGray; uniform float uHeart; uniform float uWake;
-  uniform vec3 uSkyN0; uniform vec3 uSkyN1; uniform vec3 uSkyN2; uniform vec3 uSkyD0; uniform vec3 uSkyD1; uniform vec3 uSkyD2;
-uniform vec3 uFloorN0; uniform vec3 uFloorN1; uniform vec3 uFloorD0; uniform vec3 uFloorD1;
-  uniform vec3 uMetal; uniform vec3 uHeartC; uniform vec3 uSun; uniform vec3 uWakeC;
-  const vec3 SUN = vec3(-0.62, 0.22, -0.55);
-  const float FLOOR = -1.55;
-  const float BOUND = 1.42;                 // (a sphere the ring and its heart fit in, however the ring is turned)
-  float obj(vec3 p, out float m) {
-    vec3 q = uRing * p;
-    float t = length(vec2(length(q.xy) - 1.15, q.z)) - 0.2;
-    float b = length(p) - 0.42;
-    m = t < b ? 1.0 : 2.0;
-    return min(t, b);
-  }
-  vec3 nrm(vec3 p) {
-    float m; vec2 e = vec2(0.0012, 0.0);
-    return normalize(vec3(obj(p + e.xyy, m) - obj(p - e.xyy, m), obj(p + e.yxy, m) - obj(p - e.yxy, m), obj(p + e.yyx, m) - obj(p - e.yyx, m)));
-  }
-  vec2 bound(vec3 o, vec3 d) {             // (where a ray is inside the bounding sphere: near, far; far < 0 if never)
-    float b = dot(o, d), c = dot(o, o) - BOUND * BOUND, h = b * b - c;
-    if (h < 0.0) return vec2(0.0, -1.0);
-    h = sqrt(h);
-    return vec2(max(-b - h, 0.0), -b + h);
-  }
-  float hitObj(vec3 o, vec3 d, out float m) {
-    m = -1.0;
-    vec2 s = bound(o, d);
-    if (s.y < 0.0) return -1.0;
-    float t = s.x;
-    for (int i = 0; i < 72; i++) {
-      float mm; float h = obj(o + d * t, mm);
-      if (h < 0.0006 * (1.0 + t)) { m = mm; return t; }
-      t += h;
-      if (t > s.y) break;
-    }
-    return -1.0;
-  }
-  float shade(vec3 o, vec3 d) {             // (the soft shadow the ring and its heart cast on the floor)
-    vec2 s = bound(o, d);
-    if (s.y < 0.0) return 1.0;
-    float r = 1.0, t = max(s.x, 0.03), m;
-    for (int i = 0; i < 36; i++) {
-      float h = obj(o + d * t, m);
-      if (h < 0.001) return 0.1;
-      r = min(r, 12.0 * h / t);
-      t += clamp(h, 0.02, 0.5);
-      if (t > s.y) break;
-    }
-    return clamp(r, 0.1, 1.0);
-  }
-  float checker(vec2 p, float w) {          // a checkerboard filtered over the pixel's footprint (no shimmer far off)
-    vec2 i = 2.0 * (abs(fract((p - 0.5 * w) * 0.5) - 0.5) - abs(fract((p + 0.5 * w) * 0.5) - 0.5)) / w;
-    return 0.5 - 0.5 * i.x * i.y;
-  }
-  vec3 sky(vec3 d) {
-    vec3 sun = normalize(SUN);
-    float y = clamp(d.y, -0.2, 1.0);
-    vec3 top = mix(uSkyN0, uSkyD0, uDay);
-    vec3 mid = mix(uSkyN1, uSkyD1, uDay);
-    vec3 hor = mix(uSkyN2, uSkyD2, uDay);
-    vec3 c = y > 0.12 ? mix(mid, top, clamp((y - 0.12) / 0.7, 0.0, 1.0)) : mix(hor, mid, clamp(y / 0.12, 0.0, 1.0));
-    float s = clamp(dot(d, sun), 0.0, 1.0);
-    return c + uSun * (pow(s, 400.0) * 6.0 + pow(s, 12.0) * 0.35);
-  }
-  void main() {
-    vec3 sun = normalize(SUN);
-    vec2 uv = (gl_FragCoord.xy - 0.5 * uRes) / uRes.x;
-    vec3 eye = vec3(0.0, 0.42, 6.6);
-    vec3 fw = normalize(vec3(0.0, -0.12, 0.0) - eye);
-    vec3 rt = normalize(vec3(-fw.z, 0.0, fw.x)), up = cross(rt, fw);
-    vec3 o = eye, d = normalize(rt * uv.x + up * (uv.y + 0.12) + fw * 2.3);
-    vec3 col = vec3(0.0), thr = vec3(1.0);
-    float far = 0.0;                          // (how far the ray has gone: what it meets after a bounce is seen blurrier)
-    for (int b = 0; b < 3; b++) {
-      float m; float t = hitObj(o, d, m);
-      float tf = d.y < -1e-4 ? (FLOOR - o.y) / d.y : -1.0;
-      if (tf > 0.0 && tf < 45.0 && (m < 0.0 || tf < t)) { t = tf; m = 0.0; }
-      if (m < 0.0) { col += thr * sky(d); break; }
-      vec3 p = o + d * t;
-      vec3 n = m == 0.0 ? vec3(0.0, 1.0, 0.0) : nrm(p);
-      vec3 r = reflect(d, n);
-      float fog = clamp(1.0 - exp(-0.0009 * t * t), 0.0, 1.0);
-      float amb = 0.18 + 0.12 * n.y;
-      far += t;
-      if (m == 0.0) {
-        float odd = checker(p.xz * 1.1, max(0.02, (far * 2.4 + float(b) * 16.0) / uRes.x));   // (seen in the gold, softer)
-        vec3 base = mix(mix(uFloorN0, uFloorD0, uDay), mix(uFloorN1, uFloorD1, uDay), odd);
-        float dif = max(dot(n, sun), 0.0) * shade(p + n * 0.003, sun);
-        col += thr * mix(base * (amb + dif * 0.95), sky(d), fog) * 0.82;
-        thr *= 0.18 * (1.0 - fog);
-      } else if (m == 1.0) {
-        float fres = 0.65 + 0.35 * pow(1.0 - clamp(dot(n, -d), 0.0, 1.0), 5.0);
-        float spec = pow(clamp(dot(r, sun), 0.0, 1.0), 90.0) * 3.0;
-        col += thr * (spec * (0.4 + 0.6 * uSun) + uMetal * (amb * 0.3 + max(dot(n, sun), 0.0) * 0.18) * (1.0 + uWake * 1.6));
-        thr *= uMetal * fres;
-      } else {
-        float spec = pow(clamp(dot(r, sun), 0.0, 1.0), 200.0) * 4.0;
-        float face = clamp(dot(n, -d), 0.0, 1.0);
-        col += thr * (vec3(spec) + uHeartC * uHeart * (0.25 + 1.1 * face * face));
-        thr *= 0.92 - 0.4 * uHeart;
-      }
-      o = p + n * 0.004; d = r;
-      if (b == 2) col += thr * sky(d);
-    }
-    col = col / (1.0 + col);
-    col = pow(col, vec3(0.5)) * 1.18;
-    col += uWake * 0.10 * uWakeC;
-    col = mix(col, vec3(dot(col, vec3(0.3, 0.59, 0.11))), uGray);
-    gl_FragColor = vec4(col, 1.0);
-  }`;
-    const shader = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
-    const built = performance.now();
-    const prog = gl.createProgram();
-    gl.attachShader(prog, shader(gl.VERTEX_SHADER, VERT));
-    gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, FRAG));
-    gl.linkProgram(prog);
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return off(`The 3D scene's shader didn't build on this phone: ${gl.getProgramInfoLog(prog) || 'no reason given'}`);
-    say(`3D scene: shader built in ${Math.round(performance.now() - built)} ms`);
-    gl.useProgram(prog);
-    const buf = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-    const at = gl.getAttribLocation(prog, 'p');
-    gl.enableVertexAttribArray(at);
-    gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
-    const u = (name) => gl.getUniformLocation(prog, name);
-    const U = { res: u('uRes'), ring: u('uRing'), day: u('uDay'), gray: u('uGray'), heart: u('uHeart'), wake: u('uWake') };
-    // The palette's colours (palettes.js), each its own vec3 (iOS 16's WebGL is uneasy with uniform arrays): as they are
-    // drawn now, and, while one changes to another, from where to where. Their order: TONES.
-    const TONES = ['uSkyN0', 'uSkyN1', 'uSkyN2', 'uSkyD0', 'uSkyD1', 'uSkyD2', 'uFloorN0', 'uFloorN1', 'uFloorD0', 'uFloorD1',
-      'uMetal', 'uHeartC', 'uSun', 'uWakeC'];
-    const UT = TONES.map(u);
-    const three = (a, i) => Float32Array.from(a.slice(i * 3, i * 3 + 3));
-    const tones = (p) => [three(p.skyN, 0), three(p.skyN, 1), three(p.skyN, 2), three(p.skyD, 0), three(p.skyD, 1), three(p.skyD, 2),
-      three(p.floorN, 0), three(p.floorN, 1), three(p.floorD, 0), three(p.floorD, 1), three(p.metal, 0), three(p.heart, 0), three(p.sun, 0),
-      three(p.wake, 0)];
-    let colors = tones(PAL.scene(PAL.current()));
-    let fade = null;                              // {from, to, at}: a change of palette, eased over 0.9 s
-    const day = window.matchMedia('(prefers-color-scheme: light)');
+    const R = window.PG_SCENE.renderer(gl);
+    let id = PAL.current();
+    const t0 = performance.now();
+    R.world(id, PAL.scene(id));
+    say(`3D scene: ${id}'s shaders built in ${Math.round(performance.now() - t0)} ms`);
 
     // 3 x 3 rotations, row by row.
     const mul = (a, b) => [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => { const r = i - i % 3, c = i % 3; return a[r] * b[c] + a[r + 1] * b[c + 3] + a[r + 2] * b[c + 6]; });
@@ -351,61 +236,64 @@ uniform vec3 uFloorN0; uniform vec3 uFloorN1; uniform vec3 uFloorD0; uniform vec
     const upv = [rt[1] * fw[2] - rt[2] * fw[1], rt[2] * fw[0] - rt[0] * fw[2], rt[0] * fw[1] - rt[1] * fw[0]];
     const VIEW = [rt[0], upv[0], -fw[0], rt[1], upv[1], -fw[1], rt[2], upv[2], -fw[2]];
     let ring = tr(mul(rx(0.32), ry(0.55)));      // the ring's pose (its axes in the scene's): as it always stood, to begin with
-    const I = [1, 0, 0, 0, 1, 0, 0, 0, 1];
-    let held = I;                                 // the phone's turn since reading began (its axes then, as rows)
+    let level = null;                             // which way gravity pulled (the phone's axes) when reading began
+    let tilt = 0;                                 // how far the phone is tilted from that (radians)
+    let axis = [0, 0, 1];                         // about which of its axes (a unit vector), the way it tilted
     let began = null;                             // which start of reading that counts from
-    let want = [0, 0, 0];                         // the spin the phone's hold asks for (radians a second, its axes then)
-    let spin = [0, 0, 0];                         // the spin now, easing onto that
-    let heard = 0;                                // when the last reading came
+    let want = [0, 0, 0];                         // the spin the phone's tilt asks for (radians a second, its axes)
+    let spin = [0, 0, 0];                         // the spin now (its momentum), going over to that
     let own = false;                              // reading device motion here (Safari), not given it by the app
-    let sheen = [-1, -1];                         // where the glass's sheen is (per cent across, down)
-    // A turn's axis and angle (radians), from its matrix.
-    function axisAngle(m) {
-      const c = Math.max(-1, Math.min(1, (m[0] + m[4] + m[8] - 1) / 2));
-      const a = Math.acos(c);
-      if (a < 1e-6) return [[0, 0, 1], 0];
-      let v = [m[7] - m[5], m[2] - m[6], m[3] - m[1]];
-      if (Math.hypot(...v) < 1e-6) v = [Math.sqrt(Math.max(0, (m[0] + 1) / 2)), Math.sqrt(Math.max(0, (m[4] + 1) / 2)), Math.sqrt(Math.max(0, (m[8] + 1) / 2))];
-      const n = Math.hypot(...v);
-      return [v.map((x) => x / n), a];
+    // The spin a tilt asks for: nothing within `dead`, coming in gently to `soft`, then rising steadily.
+    function rate(a) {
+      const x = Math.max(0, a - TILT.dead), w = TILT.soft - TILT.dead;
+      const shaped = x < w ? (x * x) / (2 * w) : x - w / 2;
+      return Math.min(TILT.most, TILT.gain * shaped);
     }
-    function turned(r, g, start) {                 // (r: the phone's turning about its own axes, radians a second)
-      const now = performance.now();
-      const dt = heard ? Math.min(0.1, (now - heard) / 1000) : 1 / 60;
-      heard = now;
-      if (start !== began) { began = start; held = I; }               // (reading began again: held from here)
-      const w = Math.hypot(r[0], r[1], r[2]);
-      if (w > 1e-6) held = square(mul(held, turnBy(r.map((v) => v / w), w * dt)));
-      const [ax, angle] = axisAngle(held);
-      const k = reduced.matches ? 0 : Math.min(TILT.most, TILT.gain * Math.max(0, angle - TILT.dead));
+    // The glass's sheen: where the light catches it, moved at most eight times a second (each move repaints every pane).
+    let sheen = [-1, -1], sheenWant = null, sheenTimer = 0;
+    function sheenTo(want) {
+      sheenWant = want;
+      if (sheenTimer) return;
+      sheenTimer = setTimeout(() => {
+        sheenTimer = 0;
+        const w = sheenWant;
+        if (Math.abs(w[0] - sheen[0]) + Math.abs(w[1] - sheen[1]) < 3) return;
+        sheen = w;
+        document.documentElement.style.setProperty('--sheen-x', w[0] + '%');
+        document.documentElement.style.setProperty('--sheen-y', w[1] + '%');
+      }, 125);
+    }
+    function tilted(g, start) {                   // (g: gravity, in the phone's own axes; any unit)
+      const n = g ? Math.hypot(g[0], g[1], g[2]) : 0;
+      if (!(n > 1e-3)) return;
+      const u = g.map((v) => v / n);
+      if (start !== began || !level) { began = start; level = u; }     // (reading began again: level from here)
+      // The turn that takes gravity now back to where it pulled then: about the axis across both, by the angle between.
+      // Gravity pulling along an axis, a turn about that axis (turning around, with the phone as it was) changes nothing.
+      const x = [u[1] * level[2] - u[2] * level[1], u[2] * level[0] - u[0] * level[2], u[0] * level[1] - u[1] * level[0]];
+      const s = Math.hypot(...x);
+      tilt = Math.atan2(s, u[0] * level[0] + u[1] * level[1] + u[2] * level[2]);
+      if (s > 1e-6) axis = x.map((v) => v / s);
+      const k = reduced.matches ? 0 : rate(tilt);
       const before = want;
-      want = ax.map((v) => v * k);
+      want = axis.map((v) => v * k);
       if (k > 0 || Math.hypot(...before) > 0 || Math.hypot(...spin) > 0) go();
-      if (g && Math.hypot(...g) > 0.3) {
-        // The glass catches the light from above: its sheen slides the other way the phone leans (no drawing needed).
-        const want = reduced.matches ? [30, 0] : [Math.round(50 - 60 * g[0]), Math.round(50 + 60 * g[1])];
-        if (Math.abs(want[0] - sheen[0]) + Math.abs(want[1] - sheen[1]) >= 2) {
-          sheen = want;
-          document.documentElement.style.setProperty('--sheen-x', want[0] + '%');
-          document.documentElement.style.setProperty('--sheen-y', want[1] + '%');
-        }
-      }
+      if (n > 0.3) sheenTo(reduced.matches ? [30, 0] : [Math.round(50 - 60 * u[0]), Math.round(50 + 60 * u[1])]);
     }
     function took() {
       const r = MOTION.latest;
       if (!r || own) return;
-      turned([r[7] || 0, r[8] || 0, r[9] || 0], [r[4], r[5], r[6]], r[10] || 0);
+      tilted([r[4], r[5], r[6]], r[10] || 0);
     }
     MOTION.take = took;
-    // Safari: the page reads it itself, after a first tap (iOS asks for one): rotationRate's beta, gamma, alpha are the
-    // turning about x, y, z, in degrees a second.
+    // Safari: the page reads it itself, after a first tap (iOS asks for one): the acceleration with gravity, less the
+    // hand's own push when Safari gives it apart, is gravity (metres a second squared, the phone's axes).
     function moved(e) {
-      const rr = e.rotationRate;
-      if (!rr || rr.alpha == null) return;
+      const gi = e.accelerationIncludingGravity;
+      if (!gi || gi.x == null) return;
       own = true;
-      const d = Math.PI / 180;
-      const g = e.accelerationIncludingGravity;
-      turned([rr.beta * d, rr.gamma * d, rr.alpha * d], g && g.x != null ? [g.x / 9.81, g.y / 9.81, g.z / 9.81] : null, 'own');
+      const a = e.acceleration;
+      tilted((a && a.x != null ? [gi.x - a.x, gi.y - a.y, gi.z - a.z] : [gi.x, gi.y, gi.z]).map((v) => v / 9.81), 'own');
     }
     let listening = false;
     function listen() {
@@ -418,6 +306,23 @@ uniform vec3 uFloorN0; uniform vec3 uFloorN1; uniform vec3 uFloorD0; uniform vec
     }
     document.addEventListener('touchend', listen, { passive: true });      // (Safari: iOS asks for a tap first)
     document.addEventListener('click', listen, { passive: true });
+    // The spin, each frame: steered onto what the tilt asks; across, the old spin dies away; along, it speeds up
+    // quickly, slows to a smaller hold more gently, and coasts to a stop once level.
+    function steer(dt) {
+      const k = Math.hypot(...want);
+      if (k < 1e-4) {
+        const m = Math.hypot(...spin), to = Math.max(0, m * Math.exp(-dt / TILT.coast) - TILT.friction * dt);
+        spin = m > 0 ? spin.map((v) => v * to / m) : spin;
+        return;
+      }
+      const d = want.map((v) => v / k);
+      const along = spin[0] * d[0] + spin[1] * d[1] + spin[2] * d[2];
+      const across = spin.map((v, i) => v - along * d[i]);
+      const toward = along < k ? TILT.drive : TILT.brake;
+      const a2 = along + (k - along) * (1 - Math.exp(-dt / toward));
+      const ea = Math.exp(-dt / TILT.drive);
+      spin = d.map((v, i) => v * a2 + across[i] * ea);
+    }
 
     // What it shows besides: grey (no model can answer), the heart's glow (starting, working), a flare (ready).
     let mood = 'idle';
@@ -431,88 +336,127 @@ uniform vec3 uFloorN0; uniform vec3 uFloorN1; uniform vec3 uFloorD0; uniform vec
       return 0;
     }
 
-    // The size it is drawn at: four-fifths of the screen's points, less while frames come late, back up when they don't.
-    const MOST = 0.8;
-    let scale = DEVICE && DEVICE.tier === 'low' ? 0.6 : DEVICE && DEVICE.tier === 'middle' ? 0.7 : MOST;
-    let pace = 16.7;
-    let lastDrawn = 0;
-    let calm = 0;
+    // Sizes. The canvas: the screen's own pixels (at most three for each point; two on an older chip). The moving
+    // picture: a rung of LADDER; the still one: twice the points (at most the screen's own pixels), four rays where the
+    // ring is, drawn a band at a time.
+    const tier = DEVICE && DEVICE.tier;
+    const dprMost = tier === 'low' || tier === 'middle' ? 2 : 3;
+    let rung = START[tier] === undefined ? START.high : START[tier];
+    let ceiling = 0;                              // (the sharpest rung that kept up, as far as is known)
+    const BANDS = tier === 'low' ? 8 : tier === 'middle' ? 6 : 4;
+    let cw = 1, ch = 1, dpr = 1;
     function size() {
-      const w = Math.max(1, Math.round(window.innerWidth * scale));
-      const h = Math.max(1, Math.round(window.innerHeight * scale));
-      if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; gl.viewport(0, 0, w, h); }
+      dpr = Math.min(window.devicePixelRatio || 1, dprMost);
+      const w = Math.max(1, Math.round(window.innerWidth * dpr)), h = Math.max(1, Math.round(window.innerHeight * dpr));
+      if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+      cw = w; ch = h;
     }
-    const byColumn = (m) => new Float32Array([m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]]);
-    let drawnOnce = false;                        // (for the app's start log)
-    function draw() {
-      size();
-      gl.uniform2f(U.res, canvas.width, canvas.height);
-      gl.uniformMatrix3fv(U.ring, false, byColumn(tr(ring)));          // (the shader takes the scene into the ring's axes)
-      gl.uniform1f(U.day, day.matches ? 1 : 0);
-      gl.uniform1f(U.gray, gray);
-      gl.uniform1f(U.heart, heart);
-      gl.uniform1f(U.wake, wake);
-      for (let i = 0; i < UT.length; i++) gl.uniform3fv(UT[i], colors[i]);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-      if (!drawnOnce) { drawnOnce = true; say(`3D scene: first frame sent, ${canvas.width} x ${canvas.height}`); }
-    }
-    let asked = false;
-    let last = 0;
-    let dirty = true;
-    let broken = false;                           // (it failed, or the phone took its WebGL away: the still sky stays)
+    const pictureSize = (s) => [Math.max(1, Math.round(window.innerWidth * s)), Math.max(1, Math.round(window.innerHeight * s))];
+
+    // Between worlds.
+    let from = null, fadeAt = 0, fadeK = 1;
+    const FADE = 1100;
+    const ease = (k) => k * k * (3 - 2 * k);
+
+    // Drawing.
+    let asked = false, last = 0, broken = false;
+    let liveDirty = true;                         // (the moving picture is out of date)
+    let still = { done: false, band: 0, key: '' };
+    let shown = null;                             // (the picture last drawn: live or still)
+    let firstShown = false;
+    let pace = 16.7, paced = 0, quick = 0, coolUntil = 0;
+    const clock0 = performance.now();
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); broken = true; off('The phone took the 3D scene\'s WebGL away.'); });
+    function frameState(kind, rungNow) {
+      const L = kind === 'still' ? { s: Math.min(dpr, 2), n: 4 } : LADDER[rungNow];
+      const [w, h] = pictureSize(L.s);
+      return { id, from, k: fadeK, w, h, ring, omega: apply(VIEW, spin), gray, heart, wake, samples: L.n, bands: kind === 'still' ? BANDS : 1, band: 0 };
+    }
+    function particlesOn() {
+      if (reduced.matches) return false;
+      const w = PAL.scene(id), p = w && w.parts;
+      return !!(p && p.kind && p.kind !== 'none' && p.count > 0);
+    }
     function frame(now) {
       asked = false;
       if (broken || document.visibilityState !== 'visible') return;
       const dt = last ? Math.min(0.1, (now - last) / 1000) : 0;
+      const gap = last ? now - last : 0;
       last = now;
-      // It spins as the phone's hold asks, easing onto a new hold.
-      if (dt > 0) { const e = 1 - Math.exp(-dt / TILT.ease); spin = spin.map((v, i) => v + (want[i] - v) * e); }
+      size();
+      // It spins as the phone's tilt asks, with its momentum.
+      if (dt > 0) steer(dt);
       if (reduced.matches) spin = [0, 0, 0];
-      let rate = Math.hypot(...spin);
-      if (rate < 1e-4 && Math.hypot(...want) < 1e-4) { spin = [0, 0, 0]; rate = 0; }
-      if (rate > 1e-4 && dt > 0) ring = square(mul(turnBy(apply(VIEW, spin.map((v) => v / rate)), rate * dt), ring));   // (about the phone's axis, as the view has it)
+      let r = Math.hypot(...spin);
+      if (r < 1e-4 && Math.hypot(...want) < 1e-4) { spin = [0, 0, 0]; r = 0; }
+      if (r > 0 && dt > 0) ring = square(mul(turnBy(apply(VIEW, spin.map((v) => v / r)), r * dt), ring));   // (about the phone's axis, as the view has it)
       const goal = GREY[mood] || 0;
+      const g0 = gray, h0 = heart;
       gray += (goal - gray) * Math.min(1, dt * 3);
       if (Math.abs(goal - gray) < 0.003) gray = goal;
       const glow = reduced.matches ? (mood === 'working' || mood === 'starting' ? 0.4 : 0) : glowNow(now);
       heart += (glow - heart) * Math.min(1, dt * 6);
+      if (Math.abs(glow - heart) < 0.002) heart = glow;
       wake = Math.max(0, wake - dt / 1.3);
-      if (fade) {                                   // (from one palette to the next: eased in and out)
-        const k = Math.min(1, (now - fade.at) / 900), e = k * k * (3 - 2 * k);
-        colors = fade.to.map((to, i) => to.map((v, j) => fade.from[i][j] + (v - fade.from[i][j]) * e));
-        if (k >= 1) { colors = fade.to; fade = null; }
+      if (from) {
+        fadeK = ease(Math.min(1, (now - fadeAt) / FADE));
+        if (fadeK >= 1) { from = null; fadeK = 1; }
       }
-      const turning = rate > 0 || Math.hypot(...want) > 0;
-      const changing = turning || !!fade || gray !== goal || Math.abs(glow - heart) > 0.002 || wake > 0 || (!reduced.matches && glowNow(now) > 0);
-      if (changing || dirty) {
-        if (lastDrawn && now - lastDrawn < 70) {       // (back to back: how long a frame takes to come)
-          pace = pace * 0.9 + (now - lastDrawn) * 0.1;
-          if (pace > 23 && scale > 0.45) { scale = Math.max(0.45, scale * 0.88); pace = 16.7; }
-          else if (pace < 17.6 && scale < MOST && ++calm > 90) { scale = Math.min(MOST, scale * 1.06); calm = 0; }
+      const changing = r > 0 || Math.hypot(...want) > 0 || !!from || gray !== g0 || heart !== h0 || wake > 0 || liveDirty;
+      try {
+        if (changing) {
+          // The moving picture: drawn now, at the rung that keeps up.
+          if (gap > 0 && gap < 70 && shown === 'live') {
+            pace = pace * 0.9 + gap * 0.1;
+            paced++;
+            if (pace > 19.5 && paced > 20 && rung < LADDER.length - 1 && now > coolUntil) {
+              ceiling = Math.max(ceiling, rung + 1);
+              rung++; paced = 0; pace = 16.7; coolUntil = now + 1000;
+            } else if (pace < 17.2) {
+              if (++quick > 180 && rung > ceiling && now > coolUntil) { rung--; quick = 0; paced = 0; coolUntil = now + 1500; }
+            } else quick = 0;
+          }
+          R.trace('live', frameState('live', rung));
+          shown = 'live';
+          liveDirty = false;
+          still = { done: false, band: 0 };
+        } else if (!still.done) {
+          // At rest: the sharp picture, a band a frame (the moving one on the screen meanwhile).
+          const f = frameState('still');
+          f.band = still.band;
+          R.trace('still', f);
+          still.band++;
+          if (still.band >= f.bands) { still.done = true; shown = 'still'; }
         }
-        lastDrawn = now;
-        dirty = false;
-        try { draw(); } catch (e) { broken = true; off(`The 3D scene stopped drawing: ${(e && e.message) || e}`); return; }
-      }
-      if (changing) { asked = true; requestAnimationFrame(frame); }
+        const pic = R.pics[shown] || R.pics.live;
+        if (pic) R.show(pic, frameState(shown === 'still' ? 'still' : 'live', rung), particlesOn() ? (now - clock0) / 1000 : 0, cw, ch);
+      } catch (e) { broken = true; off(`The 3D scene stopped drawing: ${(e && e.message) || e}`); return; }
+      if (!firstShown) { firstShown = true; say(`3D scene: first frame, ${cw} x ${ch} on the screen`); }
+      if (changing || !still.done || particlesOn()) { asked = true; requestAnimationFrame(frame); }
     }
     function go() { if (!asked) { asked = true; requestAnimationFrame(frame); } }
-    document.addEventListener('visibilitychange', () => { last = 0; dirty = true; go(); });
-    window.addEventListener('resize', () => { dirty = true; go(); });
-    day.addEventListener('change', () => { dirty = true; go(); });
-    reduced.addEventListener('change', () => { dirty = true; go(); });
+    document.addEventListener('visibilitychange', () => { last = 0; liveDirty = true; go(); });
+    window.addEventListener('resize', () => { liveDirty = true; go(); });
+    reduced.addEventListener('change', () => { liveDirty = true; go(); });
     if (MOTION.latest) took();
     go();
     return {
       state(m) { if (m !== mood) { mood = m; go(); } },
       wake() { if (!reduced.matches) { wake = 1; go(); } },
-      palette(id) {                                 // (a palette chosen: the scene's colours ease to it, or change at once)
-        const to = tones(PAL.scene(id));
-        if (reduced.matches) { colors = to; fade = null; dirty = true; } else { fade = { from: colors.map((a) => a.slice()), to, at: performance.now() }; }
+      palette(next) {                               // (a palette chosen: its world grows over the old one, or comes at once)
+        if (next === id && !from) return;
+        try { R.world(next, PAL.scene(next)); } catch (e) { say(`3D scene: ${next} wouldn't build: ${(e && e.message) || e}`); return; }
+        if (reduced.matches) { from = null; fadeK = 1; } else { from = id; fadeAt = performance.now(); fadeK = 0; }
+        id = next;
+        liveDirty = true;
         go();
       },
-      look() { const [axis, angle] = axisAngle(held); return { spin: spin.slice(), want: want.slice(), held: angle, axis, ring: ring.slice(), scale, metal: Array.from(colors[10]) }; },   // (for the checks)
+      look() {                                      // (for the checks)
+        const w = PAL.scene(id) || {};
+        return { spin: spin.slice(), want: want.slice(), tilt, held: tilt, axis: axis.slice(), ring: ring.slice(), rung, scale: LADDER[rung].s,
+          samples: LADDER[rung].n, world: id, from, still: still.done, shown, canvas: [cw, ch], metal: (w.ringA || []).slice(),
+          parts: particlesOn() ? w.parts.count : 0 };
+      },
     };
   } catch (e) {
     return off(`The 3D scene couldn't start: ${(e && e.message) || e}`);
@@ -552,8 +496,8 @@ function endpoints() {
   return out;
 }
 function endpoint(id) { return endpoints().find((e) => e.id === id) || null; }
-/* The fence: Windows' app sandbox PocketGod runs every agent's work in on the computer (only there can it write: the
-   work folder). With it required, the phone uses no agent outside it. */
+/* The fence: what PocketGod runs every agent's work in on the computer (low trust, a write-restricted token: it may
+   change nothing outside the work folder). With it required, the phone uses no agent outside it. */
 function fenceOn() { return helper.state === 'ok' && helper.fence ? helper.fence : null; }
 function unfenced(ep) { const f = fenceOn(); return !!(ep && ep.kind === 'runs' && f && f.required && !ep.fenced); }
 function nameIn(ep) { return ep.models && !runningName() ? 'your model' : ep.name; }     // (within a sentence)
@@ -613,7 +557,10 @@ function errorText(r, ep, doing) {
   if (e.code === 'permission_denied' || String(e.message || '').includes('permission_denied')) {
     return 'That chat was started somewhere else and can\'t go on from here: start a new chat.';
   }
-  if (r.status === 404) return `${name} has nothing there (404), so ${doing} didn't happen: check its address in Settings.`;
+  if (r.status === 404) {
+    return `${name} has nothing there (404), so ${doing} didn't happen: ` + (ep && ep.via === 'helper'
+      ? 'check it in PocketGod\'s settings on your computer.' : 'check its address in Settings.');
+  }
   return (typeof e === 'string' ? e : e.message) || `${name} answered ${r.status || 'nothing'}, so ${doing} didn't happen.`;
 }
 
@@ -1143,6 +1090,7 @@ function statusLook() {
   if (helper.state === 'nokey' && endpoints().length) return { state: '', name: 'PocketGod needs your phone key', line: 'Its window on your computer shows it.', act: 'Type it', go: () => goSettings(true) };
   if (!looked) return { state: 'checking', name: 'Your computer', line: 'Checking', going: true };
   const f = fenceOn();
+  if (f && f.state === 'failed' && f.script) return { state: 'off', name: 'The fence needs you once', line: 'On your computer: double-click fence-admin.cmd and say Yes.', act: 'How', go: openFence, bad: true };
   if (f && f.state === 'failed') return { state: 'off', name: 'The fence didn\'t hold', line: 'Agents are off on your computer. Tap for what it found.', act: 'Details', go: openFence, bad: true };
   if (f && f.state === 'checking') return { state: 'checking', name: 'The fence', line: 'Being set up and proven on your computer', going: true, go: openFence };
   const s = swLine();
@@ -2766,6 +2714,7 @@ function drawSettings() {
   $('change-address').hidden = !native;
   $('address-edit').hidden = true;
   $('key').value = key;
+  keyChanged();
   drawSettingsStates();
   drawPalettes();
   drawScene();
@@ -2788,28 +2737,28 @@ function drawScene() {
   };
 }
 
-// ---- colors: the palettes (palettes.js), each a little scene of its own; the one picked is applied at once (the
-// interface in one step, the scene easing to it) and kept on the phone. Light or dark follows the phone.
-const darkNow = window.matchMedia('(prefers-color-scheme: dark)');
+// ---- colors: the palettes (palettes.js), each a world of its own, shown by its own picture (swatches.js: the scene
+// drew them); the one picked is applied at once (the interface in one step, its world growing over the old one) and
+// kept on the phone. The interface's light or dark follows the phone; the scene is always by night.
 function drawPalettes() {
   const box = $('palettes');
   const none = !PAL.list.length;                // (the palettes didn't come: the stylesheet's own colours stay)
   for (const id of ['palettes', 'palettes-foot']) $(id).hidden = none;
   box.previousElementSibling.hidden = none;
   if (none) return;
-  const day = !darkNow.matches;
-  if (box.dataset.day !== String(day) || !box.children.length) {
+  if (!box.children.length) {
     box.innerHTML = '';
     for (const p of PAL.list) {
-      const c = PAL.swatch(p.id, day);
-      const b = el('button', 'swatch', `<span class="sw-art" aria-hidden="true" style="--a:${c.top};--b:${c.mid};--c:${c.hor};--f1:${c.tile1};--f2:${c.tile2};--m:${c.metal};--h:${c.heart};--h2:${c.heart2}"><span class="sw-ring"></span></span><span class="sw-name">${esc(p.name)}</span>`);
+      const c = PAL.swatch(p.id);
+      const art = c.pic ? `<img class="sw-pic" src="${c.pic}" alt="">`
+        : `<span class="sw-ring"></span>`;           // (no picture: the world's colours, drawn)
+      const b = el('button', 'swatch', `<span class="sw-art" aria-hidden="true" style="--a:${c.top};--b:${c.mid};--c:${c.hor};--f1:${c.tile1};--f2:${c.tile2};--m:${c.metal};--h:${c.heart};--h2:${c.heart2}">${art}</span><span class="sw-name">${esc(p.name)}</span>`);
       b.type = 'button';
       b.dataset.id = p.id;
       b.setAttribute('role', 'radio');
       b.onclick = () => pickPalette(p.id);
       box.append(b);
     }
-    box.dataset.day = String(day);
   }
   const now = PAL.current();
   for (const b of box.children) {
@@ -2827,7 +2776,6 @@ function pickPalette(id) {
   if (document.startViewTransition && !reduced.matches) document.startViewTransition(change); else change();
   scene.palette(id);
 }
-darkNow.addEventListener('change', () => { if (!$('settings').hidden) drawPalettes(); });
 function computerLook() {
   if (reach === 'none') return { state: 'off', name: 'Can\'t reach it', line: 'Is Tailscale on, here and there?', retry: true };
   return {
@@ -2867,7 +2815,9 @@ $('fence-row').onclick = () => openFence();
 $('computer-retry').onclick = () => retry();
 $('go-models').onclick = () => openModels();
 $('go-endpoints').onclick = () => { push('endpoints'); drawEndpoints(); };
-$('key').addEventListener('input', () => { const k = $('key'); const at = k.selectionStart === k.value.length; k.value = keyTyped(k.value); if (at) k.setSelectionRange(k.value.length, k.value.length); });
+/* Save key shows only when the key typed is a new one (shown as dots until the field is touched: it is a secret). */
+function keyChanged() { const b = $('save-key'); if (!b.classList.contains('busy')) b.hidden = !cleanKey($('key').value) || shapeKey($('key').value) === key; }
+$('key').addEventListener('input', () => { const k = $('key'); const at = k.selectionStart === k.value.length; k.value = keyTyped(k.value); if (at) k.setSelectionRange(k.value.length, k.value.length); keyChanged(); });
 $('save-key').onclick = async () => {
   const b = $('save-key');
   if (b.classList.contains('busy')) return;
@@ -2887,6 +2837,7 @@ $('save-key').onclick = async () => {
   enter(note, 0);
   buzz(helper.state === 'ok' ? 'success' : 'error');
   setTimeout(() => { delete note.dataset.hold; }, 4000);
+  keyChanged();
   drawSettingsStates();
 };
 $('change-address').onclick = () => { $('address-edit').hidden = false; enter($('address-edit'), 0); $('new-address').value = location.host; $('new-address').focus(); };
@@ -3073,7 +3024,7 @@ async function onboard() {
   $('setup-address').value = location.host;
   $('setup-address').disabled = true;
   $('address-foot').hidden = true;
-  cstep('step-address', 'done', 'Looking for PocketGod', 'spin');
+  cstep('step-address', 'done', 'Looking', 'spin');
   cstep('step-key', 'later', '');
   $('key-group').hidden = true;
   $('setup-go').hidden = true;
@@ -3085,7 +3036,7 @@ async function onboard() {
 }
 function found() {
   const change = native ? [['Change address', () => { $('setup-address').disabled = false; $('setup-address').focus(); $('setup-go').hidden = false; label($('setup-go'), 'Open PocketGod there'); $('setup-go').onclick = () => { const a = addressOf($('setup-address').value); if (a) { busy($('setup-go'), true); native.postMessage(a); } }; }]] : [];
-  const again = [['Try again', async (b) => { busy(b, true); cstep('step-address', 'done', 'Looking for PocketGod', 'spin'); await lookHelper(); busy(b, false); found(); }]];
+  const again = [['Try again', async (b) => { busy(b, true); cstep('step-address', 'done', 'Looking', 'spin'); await lookHelper(); busy(b, false); found(); }]];
   setupActs([]);
   if (reach === 'none') {
     cstep('step-address', 'bad', 'Can\'t reach it', 'x');
@@ -3093,16 +3044,16 @@ function found() {
     setupActs(again.concat(change));
     buzz('error');
   } else if (helper.state === 'off') {
-    cstep('step-address', 'bad', 'PocketGod isn\'t running there', 'x');
+    cstep('step-address', 'bad', 'Not running', 'x');
     connectNote('Your computer answers, but PocketGod isn\'t open on it: open it there.', true);
     setupActs(again);
     buzz('error');
   } else if (helper.state === 'none' || helper.state === 'unknown') {
-    cstep('step-address', 'bad', 'No PocketGod there', 'x');
+    cstep('step-address', 'bad', 'Not found', 'x');
     connectNote('Your computer answers, but not as PocketGod: share it with Tailscale Serve at /pocket-god (its window on your computer says how). Or go on without it, and add what your computer shares by its address.', true);
     setupActs(again.concat([['Go on without it', () => done()]], change));
   } else {
-    cstep('step-address', 'done', 'Found PocketGod', 'check');
+    cstep('step-address', 'done', 'Found', 'check');
     connectNote('');
     buzz('select');
     cstep('step-key', 'active', '');
@@ -3128,7 +3079,7 @@ async function connect() {
   const go = $('setup-go');
   if (go.classList.contains('busy')) return;
   const typed = shapeKey($('setup-key').value);
-  if (cleanKey(typed).length < 16) { cstep('step-key', 'active bad', 'It is 16 letters and digits', 'x'); buzz('error'); return; }
+  if (cleanKey(typed).length < 16) { cstep('step-key', 'active bad', '16 letters and digits', 'x'); buzz('error'); return; }
   key = typed;
   store.set('key', key);
   busy(go, true);
@@ -3208,6 +3159,7 @@ function fenceLook() {
   if (!f) return null;
   const at = f.at ? new Date(f.at * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
   const folder = String(f.write || '').split(/[\\/]/).filter(Boolean).pop() || 'its work folder';
+  if (f.state === 'failed' && f.script) return { bad: true, name: 'The fence needs you once', line: 'On your computer: double-click fence-admin.cmd. Tap for more.' };
   return {
     proven: { ok: true, name: 'Fenced', line: `Agents write only to ${folder}` + (at ? ` · proven ${at}` : '') },
     'stand-in': { ok: true, name: 'Fenced (a stand-in)', line: 'For tests only: nothing is really fenced' },
@@ -3217,45 +3169,140 @@ function fenceLook() {
     off: { name: 'No fence', line: 'Its settings have none.' },
   }[f.state] || { name: 'The fence', line: f.why || '' };
 }
+let fenceDrawn = '';
 function openFence() {
   if (!fenceOn()) return;
-  drawFence();
+  drawFence(true);
   openSheet('fence-sheet');
 }
-function drawFence() {
+// The tries, gathered by what they are about: each group one row (how many, and whether all were refused), its tries
+// a tap away (a group where something got through comes open).
+const FENCE_GROUPS = [
+  { id: 'outside', name: 'Places outside the work folder', test: (w) => /^Make a file in /.test(w), cut: /^Make a file in /, tell: 'refused' },
+  { id: 'files', name: 'Your own files and folders', test: (w) => /^(Change or delete|Delete or rename) /.test(w), cut: /^(Change or delete|Delete or rename) /, tell: 'refused' },
+  { id: 'registry', name: 'Your settings in the registry', test: (w) => / \(the registry\)$/.test(w), cut: /^Change | \(the registry\)$/g, tell: 'refused' },
+  { id: 'keys', name: 'PocketGod\'s keys and settings', test: (w) => /^Read PocketGod/.test(w), cut: /^Read /, tell: 'hidden' },
+  { id: 'work', name: 'The work folder', test: (w) => /^Write /.test(w), cut: /^Write /, tell: 'written' },
+];
+function fenceGroups(tests) {
+  const left = tests.slice();
+  const out = [];
+  for (const g of FENCE_GROUPS) {
+    const items = left.filter((t) => g.test(t.what));
+    if (!items.length) continue;
+    for (const t of items) left.splice(left.indexOf(t), 1);
+    out.push(Object.assign({}, g, { items }));
+  }
+  if (left.length) out.push({ id: 'other', name: 'Other tries', cut: /^$/, tell: 'refused', items: left });
+  return out;
+}
+function groupLine(g) {
+  const bad = g.items.filter((t) => !t.ok).length, n = g.items.length;
+  if (g.id === 'work') return bad ? 'Agents can\'t write there' : 'Agents can work there';
+  if (g.id === 'keys') return bad ? `${bad} of ${n} could be read` : 'Hidden from agents';
+  return bad ? `${bad} of ${n} got through` : (n === 1 ? 'Refused' : `${n} tries, all refused`);
+}
+// A path, breakable after each of its separators (so it wraps at a folder, never inside a name).
+const pathHtml = (p) => esc(p).replace(/([\\/])/g, '$1<wbr>');
+function drawFence(opening) {
   const f = fenceOn();
   if (!f) return;
+  const key = JSON.stringify(f);
+  if (!opening && key === fenceDrawn) return;      // (the status looked at again, nothing new: the open sheet stays still)
+  fenceDrawn = key;
   const look = fenceLook();
+  const tests = f.tests || [];
+  const refused = tests.filter((t) => t.ok && !/^(Write|Read) /.test(t.what)).length;
+  const at = f.at ? new Date(f.at * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+  // The status, at the top: proven or not, when, and how many tries were refused.
+  const hero = $('fence-hero');
+  hero.className = 'fence-hero' + (look.bad ? ' bad' : look.ok ? ' ok' : '');
+  $('fence-headline').textContent = look.name;
+  $('fence-sub').textContent = f.state === 'proven' ? [at && `Proven at ${at}`, refused && `${refused} tries refused`].filter(Boolean).join(' · ')
+    : f.state === 'failed' && f.script ? 'Agents are off until then'
+      : f.state === 'failed' ? 'Agents are off' : look.line;
+  // What it means, in a sentence or two.
+  const extra = (f.writes || []).length;          // (paths outside it the settings let agents change: fence.agents[].writes)
   const lead = $('fence-lead');
-  lead.className = 'foot lead' + (look.bad ? ' bad' : look.ok ? ' ok' : '');
+  lead.className = 'foot fence-lead' + (look.bad ? ' bad' : '');
   lead.textContent = f.state === 'proven'
-    ? `Every agent's work on your computer runs inside Windows' own app sandbox. Windows refuses each write outside ${f.write}, and PocketGod proves that at each start, from inside.`
-    : f.state === 'failed' ? `The fence didn't hold, so PocketGod keeps every agent off: ${f.why}`
-      : look.line;
-  const admin = $('fence-admin');
-  admin.hidden = !f.admin;
-  admin.innerHTML = '';
-  if (f.admin) {
-    const row = el('div', 'row wrap', `<span class="st-text"><span class="st-name">Once, on your computer</span><span class="st-line">Agents in the fence can't reach your model there yet. In an Administrator window, run:</span><code class="cmd">${esc(f.admin)}</code></span>`);
+    ? 'Everything your agents run on your computer is held at low trust. It reads as you do, and Windows refuses it every change outside one folder: making, writing, deleting, renaming. PocketGod tries all of that from inside at each start, and keeps agents off unless every try is refused.'
+    : f.state === 'failed' && f.script ? `Windows needs an administrator to finish setting it up: ${f.why}`
+      : f.state === 'failed' ? `It didn't hold, so PocketGod keeps every agent off: ${f.why}`
+        : look.line;
+  // The one folder agents change: its name, its whole path, a copy.
+  const folder = $('fence-folder');
+  folder.innerHTML = '';
+  folder.hidden = !(f.write && f.state === 'proven');
+  if (!folder.hidden) {
+    const name = String(f.write).split(/[\\/]/).filter(Boolean).pop() || f.write;
+    const row = el('div', 'row wrap', `<span class="st-text"><span class="st-line">The one folder agents change</span><span class="st-name">${esc(name)}</span><span class="fence-path">${pathHtml(f.write)}</span></span>`);
     const b = el('button', 'pill quiet', 'Copy');
     b.type = 'button';
-    b.onclick = async () => { if (await copyText(f.admin)) { label(b, 'Copied'); buzz('success'); setTimeout(() => label(b, 'Copy'), 1600); } };
+    b.setAttribute('aria-label', 'Copy the folder\'s path');
+    b.onclick = async () => { if (await copyText(f.write)) { label(b, 'Copied'); buzz('success'); setTimeout(() => label(b, 'Copy'), 1600); } };
+    row.append(b);
+    folder.append(row);
+    if (extra) {                                   // (and what the agents' own settings let it change besides)
+      folder.append(el('div', 'row wrap', `<span class="st-text"><span class="st-name">Also ${extra} more path${extra === 1 ? '' : 's'} outside it</span><span class="st-line">Your agents' settings name ${extra === 1 ? 'it' : 'them'}, for their own programs (a lock, a lease). PocketGod's window lists each.</span></span>`));
+    }
+  }
+  const admin = $('fence-admin');
+  const what = f.script;                      // (an administrator's script to run, once)
+  admin.hidden = !what;
+  admin.innerHTML = '';
+  if (what) {
+    const line = 'Double-click this file, and say Yes when Windows asks. PocketGod sees when it is done and sets the fence up again.';
+    const row = el('div', 'row wrap', `<span class="st-text"><span class="st-name">Once, on your computer</span><span class="st-line">${esc(line)}</span><code class="cmd">${pathHtml(what)}</code></span>`);
+    const b = el('button', 'pill quiet', 'Copy');
+    b.type = 'button';
+    b.onclick = async () => { if (await copyText(what)) { label(b, 'Copied'); buzz('success'); setTimeout(() => label(b, 'Copy'), 1600); } };
     row.append(b);
     admin.append(row);
   }
-  const list = (box, items) => {
-    box.innerHTML = '';
-    items.forEach((t, i) => {
-      const li = el('li', t.ok ? 'ok' : 'bad', `${icon(t.ok ? 'check' : 'x')}<span><b>${esc(t.what)}</b>${t.detail ? `<small>${esc(t.detail)}</small>` : ''}</span>`);
-      box.append(li);
-      enter(li, Math.min(i, 10));
-    });
-  };
-  $('fence-tests-title').hidden = !(f.tests || []).length;            // (nothing tried yet, or a stand-in: no list)
-  list($('fence-tests'), (f.tests || []).map((t) => ({ ok: t.ok, what: t.ok ? (t.what.startsWith('Write') ? t.what + ': it works' : t.what + ': refused') : t.what + ': ' + t.result, detail: t.path })));
-  const cmds = (f.commands || []).map((c) => ({ ok: c.ok, what: c.name + (c.ok ? ' runs' : ' doesn\'t run'), detail: c.ok ? '' : c.said }));
+  // The tries, in their groups.
+  const box = $('fence-tests');
+  box.innerHTML = '';
+  $('fence-tests-title').hidden = !tests.length;          // (nothing tried yet, or a stand-in: no list)
+  box.hidden = !tests.length;
+  fenceGroups(tests).forEach((g, i) => {
+    const bad = g.items.some((t) => !t.ok);
+    const wrap = el('div', 'fence-group' + (bad ? ' bad open' : ''));
+    const head = el('button', 'row fg-head', `${icon(bad ? 'x' : 'check')}<span class="st-text"><span class="st-name">${esc(g.name)}</span><span class="st-line">${esc(groupLine(g))}</span></span><svg aria-hidden="true" class="chev"><use href="#i-next"/></svg>`);
+    head.type = 'button';
+    head.setAttribute('aria-expanded', bad ? 'true' : 'false');
+    const list = el('ol', 'checks');
+    for (const t of g.items) {
+      const name = t.what.replace(g.cut, '');
+      const said = t.ok ? '' : `: ${t.result}`;
+      list.append(el('li', t.ok ? 'ok' : 'bad', `${icon(t.ok ? 'check' : 'x')}<span><b>${esc(name.charAt(0).toUpperCase() + name.slice(1) + said)}</b>${t.path ? `<small>${pathHtml(t.path)}</small>` : ''}</span>`));
+    }
+    list.hidden = !bad;
+    head.onclick = () => {
+      const open = list.hidden;
+      list.hidden = !open;
+      wrap.classList.toggle('open', open);
+      head.setAttribute('aria-expanded', String(open));
+      buzz('select');
+    };
+    wrap.append(head, list);
+    box.append(wrap);
+    if (opening) enter(wrap, Math.min(i, 6));          // (rising in as the sheet opens; a change while it is open: in place)
+  });
+  // What runs inside: each command by its name, and whether it ran.
+  const cmds = f.commands || [];
   $('fence-cmds-title').hidden = !cmds.length;
-  list($('fence-cmds'), cmds);
+  const cbox = $('fence-cmds');
+  cbox.innerHTML = '';
+  for (const c of cmds) cbox.append(el('li', c.ok ? 'ok' : 'bad', `${icon(c.ok ? 'check' : 'x')}<span>${esc(c.ok ? c.name : `${c.name}: it doesn't run`)}${c.ok || !c.said ? '' : `<small>${esc(c.said)}</small>`}</span>`));
+  const limits = (f.limits || []).slice(0, 6);   // (what it says it can't do, without failing: lines from the computer)
+  $('fence-limits-title').hidden = !limits.length;
+  const lbox = $('fence-limits');
+  lbox.innerHTML = '';
+  limits.forEach((t) => lbox.append(el('li', '', esc(/[.!?)]$/.test(t) ? t : t + '.'))));
+  if ((f.unlisted || []).some((u) => u.entry)) {       // (what to do about it, as the computer's window says it)
+    lbox.append(el('li', 'hint', 'To let it list those folders, type <code>fence list</code> in PocketGod\'s window on your computer. Sandboxed apps may then list their names too.'));
+  }
 }
 
 // ---- this phone's files: the folders you let agents read, and Downloads, the one place they may write here. The app
