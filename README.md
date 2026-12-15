@@ -7,7 +7,7 @@
 **Your own computer's AI models and agents, on your iPhone or Android phone.**<br>
 Self-hosted and private: everything stays between your phone and your computer, over your own Tailscale network.
 
-[Quick start](#-quick-start) · [Download](#-download) · [Set it up with your agent](#-set-it-up-with-your-agent) · [How it works](#-how-it-works) · [Docs](docs/README.md) · [Changes](CHANGELOG.md) · [Support cerrach](https://ko-fi.com/cerrach)
+[Quick start](#-quick-start) · [Download](#-download) · [Set it up with your agent](#-set-it-up-with-your-agent) · [How it works](#-how-it-works) · [Docs](docs/README.md) · [Changes](CHANGELOG.md)
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-2b7a4b)](LICENSE)
 ![iPhone: iOS 16+](https://img.shields.io/badge/iPhone-iOS_16%2B-111111?logo=apple)
@@ -329,15 +329,10 @@ own agent asks you before each command and each web page it opens, unless you te
 0.0.12 or before, its window may ask once for `fence-admin.cmd`, which takes the old fence's entry off a folder an
 administrator owns (often Python's). Everything else runs as you.
 
-**Is it free?** Yes, under the MIT license. If you'd like to give something back: [Support cerrach](https://ko-fi.com/cerrach).
-
-## 💛 Support
-
-PocketGod is free and open source. If it's useful to you, you can back its work on Ko-fi:
-[Support cerrach](https://ko-fi.com/cerrach).
+**Is it free?** Yes, under the MIT license.
 
 ## 📜 License
 
 [MIT](LICENSE).
 
-<sub>[Changes](CHANGELOG.md) · [Docs](docs/README.md) · [Support cerrach](https://ko-fi.com/cerrach) · [Almanac](docs/almanac/README.md)</sub>
+<sub>[Changes](CHANGELOG.md) · [Docs](docs/README.md) · [Almanac](docs/almanac/README.md)</sub>

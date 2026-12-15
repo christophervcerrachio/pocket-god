@@ -20,7 +20,7 @@ over your private [Tailscale](https://tailscale.com) network. No cloud, no accou
   nothing outside one work folder, proven at each start.
 - **Sixteen worlds**: each palette is a 3D scene of its own behind the app (its sky, floor, ring and particles),
   ray-traced live on the phone.
-- **MIT licensed**, free. [Support cerrach](https://ko-fi.com/cerrach) on Ko-fi.
+- **MIT licensed.**
 
 [Get PocketGod on GitHub](https://github.com/christophervcerrachio/pocket-god) ·
 [Quick start](https://github.com/christophervcerrachio/pocket-god#-quick-start) ·
