@@ -1,4 +1,4 @@
-"""The file tools an agent of PocketGod's uses, kept apart so the same code runs in two places: inside the fence
+"""The file tools PocketGod's own agent uses, kept apart so the same code runs in two places: inside the fence
 (fenced.py tool, the usual way: Windows itself then keeps every write in the work folder) and in PocketGod's own
 process (harness.py, when the settings have no fence). Each takes the folders it may read and the one it may write,
 checks a path against them after its links are followed, and returns (ok, text). Standard library only.

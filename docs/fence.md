@@ -1,6 +1,6 @@
 # The fence
 
-Windows' own app sandbox around everything an agent does on the computer, whichever agent the phone uses. The phone
+Windows' own app sandbox around everything agents do on the computer, whichever agent the phone uses. The phone
 uses no agent outside it. `launch/fence.py` (the fence, its proof, the agents in it), `launch/fenced.py`
 (what runs inside it), `launch/tools.py` (the file tools and commands, the same inside and out).
 
@@ -10,20 +10,20 @@ PocketGod (serve.py, outside)                         inside the fence (an AppCo
 | Fence: the SID, the grants,  | ----------------> | fenced.py proof   at each start: what it may  |
 |   the proof at each start    |    JSON lines     |                   and may not write           |
 | harness.py: each tool call   | ----------------> | fenced.py tool    one file tool or command    |
-| Agent: an agent's API calls  | ----------------> | fenced.py relay   starts the agent, passes    |
+| Agent: each agent's calls    | ----------------> | fenced.py relay   starts each agent, passes   |
 |   (/e/<agent>/...)           | <---------------- |   each request to it on 127.0.0.1 inside      |
-+------------------------------+                   |   the agent: its own tools, its own commands  |
++------------------------------+                   |   that agent: its own tools, its own commands |
                                                    +---------------------------------------------+
    the phone: /status says whether it holds;            writes: only the work folder
-   an agent outside it is turned away (not_fenced)      reads: the read folders, Windows, Python
+   any agent outside it is turned away (not_fenced)     reads: the read folders, Windows, Python
 ```
 
 ## Why
 
-An agent with commands can write anywhere its user can. A folder rule inside the agent (or a harness's own guard)
-is kept by the agent; a command it runs can step around it (`AppData\LocalLow`, temp folders, another drive). The
+Any agent with commands can write anywhere its user can. A folder rule inside that agent (or a harness's own guard)
+is kept by that agent; a command it runs can step around it (`AppData\LocalLow`, temp folders, another drive). The
 fence is kept by Windows: a program in it, and everything that program starts, can write only where the fence has
-been let in, whatever the agent is, however it was told, whatever command it runs.
+been let in, whichever agent it is, however it was told, whatever command it runs.
 
 ## What it is
 
@@ -38,11 +38,21 @@ What it is let into (once, with `icacls`, remembered in `fence.json` in PocketGo
 | Where | Granted | Why |
 | --- | --- | --- |
 | `fence.write` (the work folder) | modify, inherited; its integrity label set to low | the one place a program inside writes |
-| each of `fence.read` | read and execute, inherited (over a big folder this takes a while, once) | the folders an agent may read |
-| Python's folders (the one PocketGod runs on) | read and execute | `fenced.py` runs inside |
+| each of `fence.read` | read and execute, inherited (over a big folder this takes a while, once) | the folders agents may read |
+| the folders programs run from (0.0.9): Python's own (its install, a venv's, the folder of its DLL), the launch folder, each agent's program folder (a venv's whole folder, and the Python it was made from) | read and execute, **file by file** (`/T`), inherited too | programs inside load their own files from there; checked at each start (below) |
+| `keys/` in PocketGod's folder | **denied**: everything, inherited, and what is in it now (`/T`) | PocketGod's keys (the phone's, the endpoints'): no program inside may read them; the proof checks it |
 | Windows' own files | (readable by apps already) | commands, PowerShell, Git Bash |
 
-Its one capability is `internetClient` (`S-1-15-3-1`): the web, for an agent's web tools. Nothing else.
+Why file by file: a folder moved under a read folder after the fence was let read it keeps its own permissions,
+without the fence's. On the PC it was first built for (0.0.8), Python lived in such a folder, moved there after the fence
+was set up: Python started in the fence but could not load its own `python314.dll`, so the proof never ran and agents
+stayed off (Windows showed an error box for it). At each start the files a program from each of these folders loads
+first (`python.exe`, `python3xx.dll`, `vcruntime140.dll`, `Lib/os.py`, ...) must name the fence (`icacls` on each);
+when one doesn't, the folder is let in again, file by file. A program that can't start inside at all ends quietly
+(the error mode PocketGod sets: no box from Windows), and the window says why in words (`START_FAILED`: Windows'
+codes for a DLL that would not load, or a file refused).
+
+Its one capability is `internetClient` (`S-1-15-3-1`): the web, for agents' web tools. Nothing else.
 
 Inside, the environment is a short one (`KEEP` in `fence.py`: the system's names and paths), with `TEMP`, `TMP`,
 `HOME`, `USERPROFILE`, `APPDATA` and `LOCALAPPDATA` all pointing into `<work>/.home` and `<work>/.temp`, so a program
@@ -59,6 +69,7 @@ right to add a file or folder, or to write or delete an existing file, nothing c
   `ProgramData`, `Windows/Temp`, the fence's own AppContainer folder, the top of every drive, and every read folder;
 - an existing file outside (the first file at the top of each read folder, and PocketGod's own settings file) must
   not be **changed or deleted**;
+- each of PocketGod's keys (`keys/`) must not be **read** (0.0.9);
 - a file in the work folder (`.temp/fence-check.txt`) must be **written**;
 - commands are tried: `cmd`, PowerShell, Python, Python's own temp folders (they must land in the work folder), Git
   Bash: which ones run inside;
@@ -71,8 +82,8 @@ agents stay off and PocketGod's own agent runs no tool: the window says what was
 ## This computer's own addresses (once, as administrator)
 
 Windows keeps an AppContainer off `127.0.0.1` unless it is exempted. PocketGod reaches the agents inside through
-their standard input and output (the relay), which needs no exemption; but an agent inside reaching your model's
-server (or PocketGod's door, for the phone's files) does. The window and the phone show the one command, to type
+their standard input and output (the relay), which needs no exemption; but agents inside reaching your model's
+server (or PocketGod's door, for the phone's files) do. The window and the phone show the one command, to type
 once in a terminal opened as administrator:
 
 ```
@@ -83,8 +94,8 @@ CheckNetIsolation.exe LoopbackExempt -a -p=<the fence's SID>
 
 ## Agents in the fence
 
-An agent the phone uses is one PocketGod starts itself, inside the fence, from the settings' `fence.agents`. For
-an agent that has its own install elsewhere (a desktop harness with its own settings and memory), this is a separate
+Every agent the phone uses is one PocketGod starts itself, inside the fence, from the settings' `fence.agents`. For
+any agent that has its own install elsewhere (a desktop harness with its own settings and memory), this is a separate
 one: its home in the work folder, its own settings written there, its own key.
 
 ```json
@@ -118,7 +129,7 @@ In `start`, `env` and the files' text, these are filled in inside the fence: `<<
 PocketGod runs on), `<<fenced>>` (`fenced.py`), `<<door>>` (`http://127.0.0.1:8095`) and `<<tools_key>>` (for the
 phone's files, below). Paths come with forward slashes (they work in YAML and JSON alike, and on Windows).
 
-**The relay.** `fenced.py relay` starts the agent, waits until `ready` answers, and says so; then each request the
+**The relay.** `fenced.py relay` starts its agent, waits until `ready` answers, and says so; then each request the
 phone makes (`/e/<id>/...` at the door) goes to it as one JSON line on its standard input, and the answer comes back
 as JSON lines on its standard output, a piece at a time, so a stream of events stays a stream:
 
@@ -130,11 +141,11 @@ relay -> door   {"t": "ready"} | {"t": "failed", "why": "..."} | {"t": "gone"}
                 {"t": "data", "id": 7, "b": "<base64 piece>"}  ...  {"t": "end", "id": 7} | {"t": "err", "id": 7, "why": "..."}
 ```
 
-The agent's own output goes to `agent.log` in its home. PocketGod starts the agents once the fence holds; starts one
+Each agent's own output goes to `agent.log` in its home. PocketGod starts the agents once the fence holds; starts one
 again 2 minutes after it failed or stopped; restarts one whose settings changed; stops those no longer in the
 settings, and all of them when the fence doesn't hold.
 
-**The phone's files** reach an agent in the fence as tools of an MCP server: `fenced.py mcp`, started by the agent
+**The phone's files** reach agents in the fence as tools of an MCP server: `fenced.py mcp`, started by each agent
 itself (as its settings say: command `<<python>>`, arguments `[<<fenced>>, "mcp"]`, environment
 `POCKET_GOD_DOOR: <<door>>`, `POCKET_GOD_TOOLS_KEY: <<tools_key>>`). See `phone-files.md`.
 
@@ -146,7 +157,7 @@ can't write outside the work folder either.
 
 ## The phone uses only fenced agents
 
-`"required": true` (the default, with a fence): an agent outside the fence (an endpoint of the `runs` kind in
+`"required": true` (the default, with a fence): any agent outside the fence (an endpoint of the `runs` kind in
 `endpoints`) is turned away at the door (`403 {"error": {"type": "not_fenced"}}`), shown on the phone as "Not
 fenced" and can't be picked for a new chat. Models (endpoints of the `chat` kind) are unaffected: they run no tools.
 `"required": false` lets the phone use agents outside it too.
@@ -163,10 +174,10 @@ with what it tried and the administrator's command to copy.
 
 | File | What it is |
 | --- | --- |
-| `fence.json` (PocketGod's folder) | The grants made (each folder, what, when), so they are made once |
+| `fence.json` (PocketGod's folder) | The grants made (each folder, what), and the folders programs run from let in (`run`), so they are made once |
 | `<work>/.temp/fence-check.txt` | The proof's own write, made again each start |
 | `<work>/.home/`, `<work>/.temp/` | The home and temp folders of everything inside |
-| `<work>/<home>/agent.log` | An agent's output |
+| `<work>/<home>/agent.log` | Each agent's output |
 
 ## Away from Windows
 

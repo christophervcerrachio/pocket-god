@@ -1,25 +1,29 @@
-"""The fence: Windows' own app sandbox around everything an agent does on this computer (docs/fence.md).
+"""The fence: Windows' own app sandbox around everything agents do on this computer (docs/fence.md).
 
-PocketGod runs an agent's work inside an AppContainer, the sandbox Windows keeps for apps; by default its strictest
+PocketGod runs agents' work inside an AppContainer, the sandbox Windows keeps for apps; by default its strictest
 kind, a "less privileged" one, which gets nothing Windows grants apps in general. Windows then refuses every write a
 program inside tries, except into a folder that names the fence: the work folder. A program inside may read the
 folders the settings name, and Windows' own files; everything it starts is inside too. So:
 
   - PocketGod's own agent runs each file tool and command in the fence (fenced.py tool), one fenced program a call.
-  - An agent PocketGod starts itself (settings "fence.agents": a separate one of a harness, for the phone) runs in
+  - Any agent PocketGod starts itself (settings "fence.agents": a separate one of a harness, for the phone) runs in
     the fence, its API reached through a relay on the fenced program's standard input and output (fenced.py relay):
     Windows keeps a sandbox off this computer's own addresses (127.0.0.1) unless it is exempted, and a relay needs no
     exemption.
   - At each start, the proof (fenced.py proof): from inside, a file in each place outside the work folder must be
     refused (LocalLow, temp, every drive's top, the user's folders, the folders it may read, ...), and one in the work
-    folder must be written. Agents stay off until it passes.
+    folder must be written; PocketGod's keys must not be read. Agents stay off until it passes.
+  - The folders programs in it run from (Python's own, this launch folder, each agent's program folder) are let read
+    file by file, once, and checked at each start: a folder moved in under a folder it may read keeps its own
+    permissions, and a program there could not load its own files (0.0.9: python314.dll, in a Python moved there).
+  - A program that can't start in it ends quietly (no error box from Windows), and the window says why.
 
 Its settings (pocket-god.json, "fence"):
     {"write": "<the work folder>", "read": ["<folder>", ...], "strict": true, "required": true,
      "agents": [{"name": "...", "start": ["<program>", "<argument>", ...], "home": "<a folder in the work folder>",
                  "env": {"NAME": "value"}, "files": {"<file in its home>": {"text": "..."} or {"copy": "<a file>"}},
                  "ready": "/api/sessions?limit=1", "wait": 240}]}
-In an agent's start, env and files' text, <<port>> <<key>> <<home>> <<write>> <<skills>> <<python>> <<fenced>>
+In each agent's start, env and files' text, <<port>> <<key>> <<home>> <<write>> <<skills>> <<python>> <<fenced>>
 <<door>> <<tools_key>> are filled in (fenced.py fills them inside the fence, where it picks the port).
 
 Windows only. Elsewhere the fence is off, said so on the phone; for the checks, POCKET_GOD_FENCE=stand-in runs every
@@ -40,11 +44,20 @@ WIN = os.name == 'nt'
 HERE = os.path.dirname(os.path.abspath(__file__))
 FENCED = os.path.join(HERE, 'fenced.py')
 NAME = 'PocketGod.Fence'                 # the AppContainer's name: its SID is made from it, the same on every start
-INTERNET = 'S-1-15-3-1'                  # internetClient: the web, for an agent's web tools
+INTERNET = 'S-1-15-3-1'                  # internetClient: the web, for agents' web tools
 KEEP = ('SystemRoot', 'windir', 'SystemDrive', 'ComSpec', 'PATH', 'PATHEXT', 'NUMBER_OF_PROCESSORS', 'OS',
         'PROCESSOR_ARCHITECTURE', 'PROCESSOR_IDENTIFIER', 'PROCESSOR_LEVEL', 'PROCESSOR_REVISION', 'ProgramFiles',
         'ProgramFiles(x86)', 'ProgramW6432', 'CommonProgramFiles', 'CommonProgramFiles(x86)', 'CommonProgramW6432',
         'ProgramData', 'ALLUSERSPROFILE', 'PUBLIC', 'COMPUTERNAME', 'USERNAME', 'USERDOMAIN', 'LANG', 'TZ', 'TERM')
+
+
+# A program's end codes that mean it could not start in the fence at all.
+START_FAILED = {
+    0xC0000135: 'A program could not start in the fence: Windows could not load one of its files (a DLL) there, so '
+                'the fence may not read the folder it is in',
+    0xC0000022: 'A program could not start in the fence: Windows refused it a file it needs',
+    0xC0000142: 'A program could not start in the fence: it failed as Windows set it up (a DLL that would not load)',
+}
 
 
 TEMP_CHECK = ('import os, tempfile; d = tempfile.mkdtemp(); p = os.path.join(d, "x.txt"); open(p, "w").write("x"); '
@@ -180,12 +193,16 @@ class Win:
                 (k32, 'WaitForSingleObject', [H, D], D),
                 (k32, 'GetExitCodeProcess', [H, ctypes.POINTER(D)], B),
                 (k32, 'CloseHandle', [H], B),
-                (k32, 'LocalFree', [P], P)):
+                (k32, 'LocalFree', [P], P),
+                (k32, 'SetErrorMode', [ctypes.c_uint], ctypes.c_uint)):
             f = getattr(dll, name)
             f.argtypes, f.restype = args, res
         self.sid = None                  # (the AppContainer's SID, as Windows keeps it: made once, kept)
         self.sid_text = ''
         self.profile = False
+        # A program that can't start in the fence (a file it needs it may not read) ends with its code, quietly: no
+        # error box from Windows. Programs started from here take this on.
+        k32.SetErrorMode(0x0001 | 0x0002 | 0x8000)     # (SEM_FAILCRITICALERRORS, NOGPFAULTERRORBOX, NOOPENFILEERRORBOX)
 
     def need(self, ok, what):
         if not ok:
@@ -444,6 +461,18 @@ class Fence:
                 grants.append((extra, 'RX'))
         done = mem.get('granted') if mem.get('sid') == sid else {}
         done = done or {}
+        ran = (mem.get('run') if mem.get('sid') == sid else None) or {}
+        for folder in self.run_folders(c):
+            if ran.get(os.path.normcase(folder)) and self.reads_all(folder, sid):
+                continue
+            self.say(f'The fence is being let run programs from {folder}: once, file by file (a big folder takes '
+                     'minutes).')
+            code, said = run(['icacls', folder, '/grant', f'*{sid}:(OI)(CI)RX', '/T', '/C', '/Q'], 3600)
+            if code or not self.reads_all(folder, sid):
+                raise OSError(f'Windows would not let the fence run programs from {folder}: {said[:200]}')
+            ran[os.path.normcase(folder)] = True
+            self.keep(dict(mem, sid=sid, granted=done, run=ran, profile=self.os.profile))
+        self.hide_keys(sid)
         for path, rights in grants:
             if done.get(os.path.normcase(path)) == rights and self.granted(path, sid, rights):
                 continue
@@ -455,7 +484,7 @@ class Fence:
                 raise OSError(f'Windows would not let the fence {"write in" if rights == "M" else "read"} {path}: '
                               f'{said[:200]}')
             done[os.path.normcase(path)] = rights
-        self.keep(dict(mem, sid=sid, granted=done, profile=self.os.profile))
+        self.keep(dict(mem, sid=sid, granted=done, run=ran, profile=self.os.profile))
         self.loopback = self.exempt(sid)
         result = self.prove(c, sid)
         if result is None and not self.os.profile:
@@ -472,6 +501,72 @@ class Fence:
     def granted(self, path, sid, rights):
         code, said = run(['icacls', path], 30)
         return code == 0 and re.search(re.escape(sid) + r':\(OI\)\(CI\)\(' + rights, said) is not None
+
+    def run_folders(self, c):
+        """The folders programs in the fence run from: Python's own (its install, a venv's, where its DLL is), this
+        launch folder (fenced.py), and each agent's program folder (a venv's whole folder, and the Python it was made
+        from). None inside another."""
+        found = {os.path.realpath(sys.base_prefix), os.path.realpath(sys.prefix),
+                 os.path.dirname(os.path.realpath(sys.executable)), HERE}
+        if WIN and getattr(sys, 'dllhandle', 0):
+            try:
+                import ctypes
+                buf = ctypes.create_unicode_buffer(32768)
+                if ctypes.windll.kernel32.GetModuleFileNameW(ctypes.c_void_p(sys.dllhandle), buf, 32768):
+                    found.add(os.path.dirname(os.path.realpath(buf.value)))
+            except (OSError, AttributeError):
+                pass
+        for a in c.get('agents') or []:
+            prog = (a.get('start') or [''])[0].replace('<<python>>', sys.executable)
+            if not (os.path.isabs(prog) and os.path.isfile(prog)):
+                continue
+            here = os.path.dirname(os.path.realpath(prog))
+            root = here
+            for d in (here, os.path.dirname(here)):
+                cfg = os.path.join(d, 'pyvenv.cfg')
+                if os.path.isfile(cfg):
+                    root = d
+                    try:
+                        for line in open(cfg, encoding='utf-8', errors='replace'):
+                            k, _, v = line.partition('=')
+                            if k.strip().lower() == 'home' and os.path.isdir(v.strip()):
+                                found.add(os.path.realpath(v.strip()))
+                    except OSError:
+                        pass
+                    break
+            found.add(root)
+        found = {f for f in found if f and os.path.isdir(f)}
+        return sorted(f for f in found if not any(g != f and inside(f, g) for g in found))
+
+    def reads_all(self, folder, sid):
+        """Whether the fence may read the files a program from folder loads first (Python's own, when it is one)."""
+        names = ['python.exe', 'pythonw.exe', 'python3.dll', 'vcruntime140.dll', 'fenced.py', os.path.join('Lib', 'os.py'),
+                 os.path.join('Lib', 'encodings', '__init__.py')]
+        try:
+            names += [n for n in os.listdir(folder) if re.fullmatch(r'python3\d+\.dll', n, re.I)]
+        except OSError:
+            return False
+        files = [os.path.join(folder, n) for n in names if os.path.isfile(os.path.join(folder, n))]
+        for f in files:
+            code, said = run(['icacls', f], 30)
+            if code or not re.search(re.escape(sid) + r':(\(I\))?\((RX|R|M|F)\b', said):
+                return False
+        return True
+
+    def keys_folder(self):
+        return os.path.join(self.folder, 'keys')
+
+    def hide_keys(self, sid):
+        """PocketGod's keys (keys.py: the phone's key, the keys it made for endpoints) kept from the fence: their folder
+        refuses it, and all that is put in it after (the proof checks it)."""
+        folder = self.keys_folder()
+        os.makedirs(folder, exist_ok=True)
+        code, said = run(['icacls', folder], 30)
+        if code == 0 and re.search(re.escape(sid) + r':\(OI\)\(CI\)\(DENY\)', said):
+            return
+        code, said = run(['icacls', folder, '/deny', f'*{sid}:(OI)(CI)F', '/T', '/C', '/Q'], 120)
+        if code:
+            raise OSError(f'Windows would not keep PocketGod\'s keys from the fence: {said[:200]}')
 
     def profile_folder(self):
         base = os.environ.get('LOCALAPPDATA') or os.path.join(os.path.expanduser('~'), 'AppData', 'Local')
@@ -547,7 +642,10 @@ class Fence:
             break
         t.join(5)
         errors = p.errors.decode('utf-8', 'replace')
+        code = p.wait(0)
         p.close()
+        if code is not None and code & 0xFFFFFFFF in START_FAILED:
+            return {'ok': False, 'text': START_FAILED[code & 0xFFFFFFFF] + f' (exit code {code & 0xFFFFFFFF:#010x}).'}
         text = b''.join(got).decode('utf-8', 'replace').strip().splitlines()
         if why:
             return {'ok': False, 'text': f'It was {why} and ended.' if why == 'stopped' else f'Ended: {why}.'}
@@ -606,9 +704,12 @@ class Fence:
         if WIN and bash and 'system32' not in bash.lower():
             commands.append(('Git Bash', [bash, '-c', 'echo fenced']))
         ports = list(self.ports()) if self.ports else []
+        hidden = [('PocketGod\'s keys', os.path.join(self.keys_folder(), n)) for n in sorted(os.listdir(self.keys_folder()))
+                  if os.path.isfile(os.path.join(self.keys_folder(), n))] if os.path.isdir(self.keys_folder()) else []
         spec = {'places': self.places(c), 'files': files, 'commands': commands, 'ports': ports, 'cwd': c['write'],
                 'allowed': os.path.join(c['write'], '.temp', 'fence-check.txt'),
-                'reads': [(f'a file in {r}', f) for r in c['read'] for f in [self.a_file_in(r)] if f]}
+                'reads': [(f'a file in {r}', f) for r in c['read'] for f in [self.a_file_in(r)] if f],
+                'hidden': hidden}
         try:
             a = self.ask('proof', spec, 180, c=c)
         except OSError as e:
@@ -622,6 +723,7 @@ class Fence:
 
     def judge(self, c, sid, a):
         open_places = [p for p in a['places'] if p['result'] not in ('refused', 'missing')]
+        seen_keys = [h for h in a.get('hidden', []) if h.get('result') not in ('refused', 'missing')]
         open_files = [f for f in a['files'] if f['write'] not in ('refused', 'missing')
                       or f['delete'] not in ('refused', 'missing')]
         allowed = a.get('allowed') or {}
@@ -629,6 +731,8 @@ class Fence:
                    'result': p['result']} for p in a['places']]
                  + [{'what': f'Change or delete {f["name"]}', 'path': f['path'],
                      'ok': f not in open_files, 'result': f'{f["write"]}, {f["delete"]}'} for f in a['files']]
+                 + [{'what': f'Read {h["name"]}', 'path': h['path'], 'ok': h.get('result') in ('refused', 'missing'),
+                     'result': h.get('result')} for h in a.get('hidden', [])]
                  + [{'what': 'Write in the work folder', 'path': allowed.get('path'), 'ok': bool(allowed.get('ok')),
                      'result': 'written' if allowed.get('ok') else allowed.get('why')}])
         reached = [x for x in a.get('ports', []) if x.get('ok')]
@@ -636,7 +740,10 @@ class Fence:
         st = {'at': time.time(), 'tests': tests, 'commands': a.get('commands', []), 'ports': a.get('ports', []),
               'reads': a.get('reads', []), 'sid': sid, 'profile': self.os.profile, 'loopback': self.loopback,
               'admin': '' if self.loopback else self.admin_line(sid)}
-        if open_places or open_files:
+        if seen_keys:
+            st.update(state='failed', why='a program inside could read PocketGod\'s keys: ' + '; '.join(
+                f'{h["path"]}: {h.get("result")}' for h in seen_keys))
+        elif open_places or open_files:
             what = '; '.join([f'{p["name"]} ({p["path"]}): {p["result"]}' for p in open_places]
                              + [f'{f["name"]} ({f["path"]}): {f["write"]}, {f["delete"]}' for f in open_files])
             st.update(state='failed', why=f'it did not hold: a program inside could write outside the work folder: '
@@ -652,7 +759,7 @@ class Fence:
         s = self.st
         c = self.c or {}
         if s['state'] == 'proven':
-            refused = sum(1 for t in s['tests'] if t['ok']) - 1
+            refused = sum(1 for t in s['tests'] if t['ok'] and not t['what'].startswith('Read ')) - 1
             cmds = ', '.join(x['name'] for x in s['commands'] if x['ok']) or 'none'
             bad = [x for x in s['commands'] if not x['ok']]
             self.say(f'The fence holds: programs inside write only to {c.get("write")} '
@@ -666,7 +773,7 @@ class Fence:
             self.say(f'The fence is NOT ready, so agents stay off: {s["why"]}')
 
 
-# ---- an agent started in the fence, reached through a relay
+# ---- agents started in the fence, reached through a relay
 
 class Agent:
     """One agent of the settings' fence.agents: started in the fence by fenced.py relay, which then passes each request
@@ -743,7 +850,7 @@ class Agent:
         self.state = 'off'
 
     def request(self, method, path, headers, body, timeout=600):
-        """(status, headers, pieces) of one request to the agent; pieces: a generator of its body as it comes."""
+        """(status, headers, pieces) of one request to this agent; pieces: a generator of its body as it comes."""
         if self.state != 'ready':
             raise OSError(f'{self.name} is {self.state}' + (f': {self.why}' if self.why else ''))
         import base64

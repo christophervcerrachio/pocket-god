@@ -1,6 +1,6 @@
 """The phone's files, for the agents: a queue the phone answers while PocketGod is open on it (docs/phone-files.md).
 
-An agent asks (PocketGod's own agent directly; an agent in the fence through its phone-files tools, fenced.py mcp,
+Agents ask (PocketGod's own agent directly; one in the fence through its phone-files tools, fenced.py mcp,
 which ask the door at /phone-tools/call with the key PocketGod gave it); the request waits here; the app, while it is
 open, asks the door for the next one (/phone/next, waiting up to 25 s), does it on the phone and answers
 (/phone/answer). The phone itself keeps the rules: it reads only the folders the user let it, and writes only in

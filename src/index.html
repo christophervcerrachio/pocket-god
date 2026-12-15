@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<script src="guard.js"></script>
+<script src="ring.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="color-scheme" content="light dark">
 <title>PocketGod</title>
@@ -138,7 +140,10 @@
       </div>
       <h2 class="section">Colors<span class="section-value" id="palettes-now"></span></h2>
       <div class="group" id="palettes" role="radiogroup" aria-label="Colors"></div>
-      <p class="foot">A palette colors all of PocketGod: the sky and the ring behind, the glass, the buttons, your messages. Light or dark follows your phone.</p>
+      <p class="foot" id="palettes-foot">A palette colors all of PocketGod: the sky and the ring behind, the glass, the buttons, your messages. Light or dark follows your phone.</p>
+      <div class="group" id="scene-group" hidden>
+        <div class="row status-row"><span class="st-text"><span class="st-name">The 3D scene is off</span><span class="st-line" id="scene-line"></span></span><button id="scene-on" class="pill quiet" type="button">Turn on</button></div>
+      </div>
       <h2 class="section">This phone's files</h2>
       <div class="group" id="phone-files"></div>
       <p class="foot" id="phone-files-foot"></p>
@@ -151,6 +156,7 @@
       <div class="group">
         <div class="row"><span>PocketGod</span><span id="version" class="value">%VERSION%</span></div>
         <div class="row"><span>On your computer</span><span id="desk-version" class="value">-</span></div>
+        <div class="row" id="built-row" hidden><span>Built for</span><span id="built-for" class="value"></span></div>
       </div>
     </div>
   </section>

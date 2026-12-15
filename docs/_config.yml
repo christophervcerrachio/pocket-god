@@ -1,0 +1,20 @@
+# PocketGod's web page, when GitHub Pages serves this folder (main, /docs): the page index.md, the docs beside it.
+title: PocketGod
+description: >-
+  Your own computer's AI models and agents on your iPhone or Android phone: a free, open-source, self-hosted app for
+  local LLMs and AI agents, private over Tailscale. No cloud, no account.
+lang: en
+logo: /assets/icon.png
+plugins:
+  - jekyll-seo-tag
+  - jekyll-sitemap
+defaults:
+  - scope:
+      path: ""
+    values:
+      image: /assets/social.png
+  - scope:
+      path: "almanac"
+    values:
+      layout: almanac
+      sitemap: false

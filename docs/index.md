@@ -1,0 +1,42 @@
+---
+title: "PocketGod: your computer's AI models and agents, on your phone"
+description: >-
+  A free, open-source iPhone and Android app for the local LLMs and AI agents on your own computer: chat with them
+  from anywhere, start and stop models, and keep agents in a sandbox. Self-hosted and private, over Tailscale.
+---
+
+<p align="center"><img src="assets/hero.webp" width="820" alt="PocketGod on an iPhone 12 and on an Android phone: a chat with your agent, a new chat, and the app's gold ring turning behind both"></p>
+
+**PocketGod** is a free, open-source phone app for the **local LLMs and AI agents you run on your own computer**. Chat
+with them from anywhere, start and stop your models, and let your agents work on your computer inside a sandbox, all
+over your private [Tailscale](https://tailscale.com) network. No cloud, no account, no port open to the internet.
+
+- **Any model server that speaks OpenAI's API**, as most local model servers do, and any agent that keeps chats and
+  runs. Nothing in it is tied to one model or one agent.
+- **iPhone (iOS 16 and newer) and Android (10 and newer)**: the iPhone app is built without Xcode and sideloaded; the
+  Android app installs from its `.apk`.
+- **Your computer: Windows, macOS or Linux**, with Python 3.10 or newer and nothing to install.
+- **The fence** (Windows): every agent the phone uses runs in Windows' own app sandbox, writing only to one work
+  folder, proven at each start.
+- **MIT licensed.**
+
+[Get PocketGod on GitHub](https://github.com/christophervcerrachio/pocket-god) ·
+[Quick start](https://github.com/christophervcerrachio/pocket-god#-quick-start) ·
+[Download](https://github.com/christophervcerrachio/pocket-god#-download) ·
+[How it works](README.md)
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "PocketGod",
+  "description": "A phone app for the local LLMs and AI agents on your own computer, private over Tailscale.",
+  "applicationCategory": "UtilitiesApplication",
+  "operatingSystem": "iOS 16, Android 10",
+  "softwareVersion": "0.0.9",
+  "license": "https://opensource.org/licenses/MIT",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+  "codeRepository": "https://github.com/christophervcerrachio/pocket-god",
+  "downloadUrl": "https://github.com/christophervcerrachio/pocket-god/tree/main/dist"
+}
+</script>

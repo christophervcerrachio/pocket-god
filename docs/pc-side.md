@@ -1,20 +1,19 @@
 # PocketGod on the computer
 
 Optional, and what makes the most of the app: a small server, `launch/serve.py` (Python's standard library
-only), that a build's `play.cmd` runs in a window that stays open while the phone needs it. Closing the window stops
-it. Its parts: `serve.py` (the door and the window), `settings.py` (its settings), `keys.py` (the keys), `models.py`
-(the launchers), `harness.py` (its own agent: `harness.md`), `discover.py` (what it finds on the computer, and
-Tailscale), `fence.py`, `fenced.py` and `tools.py` (the fence: `fence.md`), `phone.py` (the phone's files:
-`phone-files.md`). Setting it up on a new computer, step by step: `setup-for-agents.md`.
+only), that a build's `play.cmd` runs in a window that stays open while the phone needs it. It is the phone's way to
+this computer over Tailscale, and only that (0.0.9: no page on this computer, no browser tab; the app carries the
+page). Closing the window stops it. Its parts: `serve.py` (the door and the window), `settings.py` (its settings),
+`keys.py` (the keys), `models.py` (the launchers), `harness.py` (its own agent: `harness.md`), `discover.py` (what it
+finds on the computer, and Tailscale), `fence.py`, `fenced.py` and `tools.py` (the fence: `fence.md`), `phone.py`
+(the phone's files: `phone-files.md`). Setting it up on a new computer, step by step: `setup-for-agents.md`.
 
 ## What it does
 
-1. **The page, on this computer only**: `http://127.0.0.1:8770/index.html` (the next free port up to 8780 when that
-   one is taken), opened in the browser, with the same door behind it at `/pocket-god/...`.
-2. **The phone's way in**: `http://127.0.0.1:8095`, which Tailscale Serve hands to your devices as
+1. **The phone's way in**: `http://127.0.0.1:8095`, which Tailscale Serve hands to your devices as
    `https://<computer>.<tailnet>.ts.net/pocket-god`. Serve takes `/pocket-god` off before
    passing a request on; PocketGod answers with or without it.
-3. **Behind the door**, every request with the phone key (`X-PocketGod-Key`); a missing or wrong one gets
+2. **Behind the door**, every request with the phone key (`X-PocketGod-Key`); a missing or wrong one gets
    `401 {"error": {"type": "key"}}`:
 
 | Route | What it does |
@@ -28,12 +27,12 @@ Tailscale), `fence.py`, `fenced.py` and `tools.py` (the fence: `fence.md`), `pho
 | `POST /models/stop {"force"}` | Stop the one running, the same answers |
 | `GET /skills` | `{"skills": [{"name", "description"}]}` from each `<name>/SKILL.md` in the skills folder |
 | `GET /media?path=<path>` | A picture an answer named: only a picture (png, jpg, gif, webp), only from inside the pictures folders, else 404 |
-| `/e/<agent>/<path>` | An agent PocketGod started in the fence, through its relay (`fence.md`) |
+| `/e/<agent>/<path>` | Any agent PocketGod started in the fence, through its relay (`fence.md`) |
 | `GET /phone/next`, `POST /phone/answer {"id", "ok", "text"}` | The phone takes the agents' requests for its files, one at a time (held 25 s when there is none), and answers (`phone-files.md`) |
-| `POST /phone-tools/call {"tool", "args"}` | (the agents' tools key, `X-PocketGod-Tools-Key`, not the phone's) an agent in the fence asks for the phone's files: the phone's answer comes back |
+| `POST /phone-tools/call {"tool", "args"}` | (the agents' tools key, `X-PocketGod-Tools-Key`, not the phone's) agents in the fence ask for the phone's files: the phone's answer comes back |
 
 `/status` also has `fence` (whether it holds, what its proof found: `fence.md`), each endpoint's `fenced`, and
-`phone_files`. With a fence that is required, an agent outside it (`runs`) is turned away: `403 not_fenced`.
+`phone_files`. With a fence that is required, any agent outside it (`runs`) is turned away: `403 not_fenced`.
 
 It listens on `127.0.0.1` only: the phone reaches it through Serve, nothing else does.
 
@@ -48,20 +47,23 @@ says "no model is running", not "isn't answering".
 `runtime/state` folder (a workspace that keeps its tools' state there); else `~/.pocket-god`. In it:
 
 - `pocket-god.json`, its settings (below). Made with nothing in it when missing; read again whenever it changes.
-- `keys.json`: the phone key as a salted hash (`phone`: `salt`, `hash`, `made`), so it is written nowhere and nothing
-  on the computer can use the door with it; and the keys it made for endpoints (`made`: `{"<id>": "<48 hex>"}`).
+- `keys/keys.json`: the phone key (`phone`: `key`, to show it at each start; `salt` and `hash`, to check one sent;
+  `made`) and the keys it made for endpoints (`made`: `{"<id>": "<48 hex>"}`). The `keys` folder is denied to the
+  fence, so no agent's program can read them (`fence.md`). Before 0.0.9 the file was `keys.json` beside the settings
+  and the phone key only its hash: it is moved at the first start, and the phone key made again, to be shown.
 - `harness/`: its own agent's chats, one file each, and `lock-check-outside.txt`, the file its lock for commands must
   fail to write at each start (`harness.md`).
 - `fence.json`: the fence's grants, made once (`fence.md`).
 
 ## The window
 
-- The first start makes the phone key and shows it once (four groups of four letters and digits, nothing easy to
-  misread); you type it in the app's Settings. It shows where its settings are, what they hold, and a line for each
-  endpoint as it answers or stops answering, with what to do (the key to give it, from its `key_note`).
-- Typed in the window: `new key` (a new phone key; the old one stops working), `keys` (the keys made for endpoints,
-  with their notes, again), `find` (look for model servers on this computer, below), `reload` (read the settings
-  again).
+- Each start shows the phone key (four groups of four letters and digits, nothing easy to misread), made at the first
+  start; you type it once in the app's Settings, which keeps it. It shows where its settings are, what they hold, and
+  a line for each endpoint as it answers or stops answering, with what to do (the key to give it, from its
+  `key_note`).
+- Typed in the window: `key` (the phone key again), `new key` (a new phone key; the old one stops working), `keys`
+  (the keys made for endpoints, with their notes, again), `find` (look for model servers on this computer, below),
+  `reload` (read the settings again).
 - At each start it says this computer's name on the tailnet (`https://<name>`, what the phone's app asks for) and
   whether Tailscale Serve hands `/pocket-god` to it; when it doesn't, the one command that makes it so (as
   administrator). With no `tailscale` command found (on the PATH, `C:\Program Files\Tailscale`, `C:\Tailscale`),
@@ -75,7 +77,7 @@ At the first start (when it makes its settings), and whenever `find` is typed in
 computer's usual ports for model servers (8080, 8000, 1234, 11434, 1337, 5000, 5001, 8081, 8082, 8888, 3000; whatever
 answers `GET /v1/models` with a list) and adds each one not already in the settings as an endpoint (`"kind": "chat"`,
 named by the first model it serves and its port); and on 8642 to 8644 for agents' servers (whatever answers
-`/api/sessions`, or asks for a key there), which it only names: the phone uses an agent inside the fence, which
+`/api/sessions`, or asks for a key there), which it only names: the phone uses agents inside the fence, which
 PocketGod starts itself. Its own ports, and those the settings already name, are left out. The window says what it
 found and what it added; the settings stay yours to change.
 
@@ -141,6 +143,6 @@ at most), matched to a launcher's file or command. On Windows with `netstat`, Po
 
 ## For a test
 
-`POCKET_GOD_STATE` (its folder), `POCKET_GOD_PHONE_PORT` (the door's port), `POCKET_GOD_NO_BROWSER=1`,
+`POCKET_GOD_STATE` (its folder), `POCKET_GOD_PHONE_PORT` (the door's port),
 `POCKET_GOD_TEST_COMMANDS=1` (away from Windows: its own agent's commands run unlocked, for its checks),
 `POCKET_GOD_FENCE=stand-in` (away from Windows: the fence's stand-in, `fence.md`).

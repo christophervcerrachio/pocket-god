@@ -2,6 +2,260 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<script>
+'use strict';
+/*
+ * The page's start, watched: the first thing in the page, before anything else runs (iOS 16's Safari is older than
+ * the browsers the page is tried in here, so a part it can't run must never leave a blank screen).
+ *
+ * window.PG_BOOT: {errors, ok, safe, done(), failed, log(text)}
+ *   errors  what went wrong while the page started (each a line)
+ *   ok      the page has started: app.js called done() and the screen then drew twice
+ *   safe    'no-scene' when the 3D scene is off (the iPhone app turned it off: window.PG_SAFE, set before the page
+ *           runs; or it was turned off here: pg.safe), else null
+ *   done()  app.js, at the end of its start: two frames later the page counts as started, and the app is told
+ *           ({started: true}); a notice shown meanwhile goes
+ *   log()   a line for the app's start log (0.0.8: the iPhone app shows it; {log: text}): the page's own steps, what
+ *           went wrong (at any time), its 3D scene, its first screen. And each second, {beat: 1}: the page is alive
+ *           (a page whose work is stuck stops saying so)
+ *
+ * Not started 8 seconds after the page was read, or an error before it started that it doesn't get past within 2
+ * seconds: a notice says so, and offers to try again or to open without the 3D scene, with what went wrong a tap away;
+ * the app is told ({failed: true}), so it doesn't step in itself. The notice has the app's own look, and needs
+ * nothing else of the page's to have run: the scene's sky and checkered floor, drawn here as the scene draws them
+ * (without WebGL, which may be what failed), the ring as the scene draws it at rest (ring.js: pictures), and a glass
+ * card; the stylesheet's colours where it came, else the same colours written here.
+ * The iPhone app steps in only when the page says nothing at all (a stopped or stuck web process): ios/app.c.
+ */
+(function () {
+  var boot = { errors: [], ok: false, safe: null, failed: false };
+  window.PG_BOOT = boot;
+  try { boot.safe = window.PG_SAFE || JSON.parse(localStorage.getItem('pg.safe') || 'null'); } catch (e) { boot.safe = window.PG_SAFE || null; }
+
+  function tell(message) {
+    try {
+      var w = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.pocketgod;
+      if (w) w.postMessage(message);
+      else if (window.PocketGodAndroid) window.PocketGodAndroid.post(JSON.stringify(message));
+    } catch (e) { /* no app around the page */ }
+  }
+  function log(text) { tell({ log: String(text).slice(0, 220) }); }
+  boot.log = log;
+  try {
+    log('guard running: ' + window.innerWidth + ' x ' + window.innerHeight + ' @' + (window.devicePixelRatio || 1) + 'x' +
+      (boot.safe ? ', 3D scene off' : '') + ', ' + (String(navigator.userAgent).match(/OS [\d_]+/) || [''])[0].replace(/_/g, '.'));
+  } catch (e) { /* (only words for the log) */ }
+  setInterval(function () { tell({ beat: 1 }); }, 1000);
+  document.addEventListener('visibilitychange', function () { log('page ' + document.visibilityState); });
+
+  var notice = null;
+  function hide() { if (notice && notice.parentNode) notice.parentNode.removeChild(notice); notice = null; }
+  /* The notice's look (above), drawn only when it shows. Night, and day in light mode, as the app is. */
+  function look() {
+    var ring = window.PG_RING || {};
+    return '.pgb{position:fixed;inset:0;z-index:2147483647;overflow:auto;-webkit-overflow-scrolling:touch;display:flex;' +
+      'box-sizing:border-box;padding:max(28px,calc(env(safe-area-inset-top) + 20px)) 20px max(28px,calc(env(safe-area-inset-bottom) + 20px));' +
+      'background:var(--sky,linear-gradient(180deg,#03050f,#1a1240 45%,#e0702a 72%,#241d33));color:var(--label,#f5f7fc);' +
+      'font:17px/1.35 -apple-system,system-ui,sans-serif;-webkit-font-smoothing:antialiased;animation:pgb-show .35s ease both}' +
+      '.pgb-ground{position:fixed;top:0;left:0;width:100%;height:100%;z-index:-1;pointer-events:none}' +
+      // the ring, standing still, floating a little
+      (ring.night ? '.pgb-ring{flex:none;width:' + ring.size[0] + 'px;height:' + ring.size[1] + 'px;background:url(' + ring.night + ') center/contain no-repeat;' +
+        'filter:drop-shadow(0 16px 24px rgba(0,0,0,.4));animation:pgb-ring .8s cubic-bezier(.2,.9,.25,1) both,pgb-float 6s .8s ease-in-out infinite}' : '') +
+      '.pgb-stack{margin:auto 0;width:100%;max-width:420px;display:flex;flex-direction:column;align-items:center;gap:26px}' +
+      '.pgb-card{width:100%;box-sizing:border-box;padding:22px 20px 20px;border-radius:22px;' +
+      'background:var(--glass,linear-gradient(180deg,rgba(42,58,104,.84),rgba(14,22,48,.86)));border:1px solid var(--glass-line,rgba(190,210,255,.3));' +
+      'box-shadow:var(--glass-shadow,0 8px 22px rgba(0,0,0,.45));-webkit-backdrop-filter:blur(14px) saturate(160%);backdrop-filter:blur(14px) saturate(160%);' +
+      'animation:pgb-in .55s .1s cubic-bezier(.2,.9,.25,1) both}' +
+      '.pgb h1{margin:0 0 8px;font-size:1.32rem;line-height:1.2;font-weight:700;letter-spacing:-.01em}' +
+      '.pgb p{margin:0;font-size:.94rem;line-height:1.42;color:var(--label2,#d3d9ea)}' +
+      '.pgb details{margin:14px 0 0;border-radius:12px;background:var(--fill2,rgba(160,180,230,.1))}' +
+      '.pgb summary{list-style:none;cursor:pointer;padding:11px 14px;font-size:.84rem;font-weight:600;color:var(--label2,#d3d9ea)}' +
+      '.pgb summary::-webkit-details-marker{display:none}' +
+      '.pgb summary::after{content:"";float:right;width:7px;height:7px;margin-top:5px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);transition:transform .2s}' +
+      '.pgb details[open] summary::after{transform:rotate(-135deg);margin-top:8px}' +
+      '.pgb pre{margin:0;padding:0 14px 13px;white-space:pre-wrap;word-break:break-word;font:.74rem/1.45 ui-monospace,"SF Mono",Menlo,monospace;color:var(--cyan,#8fe6ee)}' +
+      '.pgb-acts{display:flex;flex-direction:column;gap:10px;margin-top:18px}' +
+      '.pgb button{appearance:none;-webkit-appearance:none;border:0;margin:0;min-height:50px;border-radius:25px;font:600 1rem/1.2 -apple-system,system-ui,sans-serif;' +
+      'text-align:center;cursor:pointer;transition:transform .18s cubic-bezier(.3,1.45,.45,1),opacity .18s}' +
+      '.pgb button:active{transform:scale(.97);opacity:.85}' +
+      '.pgb .pgb-go{background:var(--tint,#f7b867);color:var(--on-tint,#1d0f00);box-shadow:var(--bevel,0 1px 3px rgba(0,0,0,.45))}' +
+      '.pgb .pgb-quiet{background:var(--fill2,rgba(160,180,230,.1));color:var(--tint,#f7b867)}' +
+      '@keyframes pgb-show{from{opacity:0}}' +
+      '@keyframes pgb-in{from{opacity:0;transform:translateY(14px)}}' +
+      '@keyframes pgb-ring{from{opacity:0;transform:translateY(12px) scale(.94)}}' +
+      '@keyframes pgb-float{50%{transform:translateY(-7px)}}' +
+      '.pgb{--pgb-day:0}' +
+      '@media (prefers-color-scheme:light){' +
+      '.pgb{--pgb-day:1;background:var(--sky,linear-gradient(180deg,#5f86cc,#f2c48d 70%,#e8e2d2));color:var(--label,#0e1830)}' +
+      (ring.day ? '.pgb-ring{background-image:url(' + ring.day + ')}' : '') +
+      '.pgb-card{background:var(--glass,linear-gradient(180deg,rgba(255,255,255,.9),rgba(255,255,255,.8)));border-color:var(--glass-line,rgba(255,255,255,.95));' +
+      'box-shadow:var(--glass-shadow,0 6px 18px rgba(20,30,60,.16))}' +
+      '.pgb p,.pgb summary{color:var(--label2,#3a4766)}.pgb pre{color:var(--cyan,#08545c)}.pgb details{background:var(--fill2,rgba(20,30,60,.07))}' +
+      '.pgb .pgb-go{background:var(--tint,#8a3d04);color:var(--on-tint,#fff)}.pgb .pgb-quiet{background:var(--fill2,rgba(20,30,60,.07));color:var(--tint,#8a3d04)}}' +
+      '@media (prefers-reduced-motion:reduce){.pgb,.pgb-ring,.pgb-card{animation:none}.pgb button{transition:none}}';
+  }
+  /* The ground the ring stands over, as the scene draws it (app.js: its camera, sky, checkered floor, light and fog,
+     Gilded's colours), a row of pixels at a time on a plain canvas. */
+  var GROUND = {
+    night: { top: [0.012, 0.02, 0.07], mid: [0.10, 0.07, 0.26], hor: [1.10, 0.42, 0.12], tiles: [[0.03, 0.04, 0.10], [0.80, 0.74, 0.64]] },
+    day: { top: [0.22, 0.42, 0.80], mid: [0.55, 0.68, 0.90], hor: [1.00, 0.70, 0.40], tiles: [[0.12, 0.16, 0.30], [0.95, 0.92, 0.84]] }
+  };
+  function ground(canvas, day) {
+    var s = GROUND[day ? 'day' : 'night'];
+    var k = Math.min(window.devicePixelRatio || 1, 2);
+    var W = Math.max(1, Math.round(window.innerWidth * k)), H = Math.max(1, Math.round(window.innerHeight * k));
+    var g = canvas.getContext && canvas.getContext('2d');
+    if (!g) return;
+    canvas.width = W; canvas.height = H;
+    function mix(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
+    function sky(y) {                         // (its sun is off to the side, out of view)
+      y = Math.max(-0.2, Math.min(1, y));
+      return y > 0.12 ? mix(s.mid, s.top, Math.min(1, (y - 0.12) / 0.7)) : mix(s.hor, s.mid, Math.max(0, y / 0.12));
+    }
+    function shown(c) {                       // (the scene's tone: c / (1 + c), then its curve)
+      var o = [];
+      for (var i = 0; i < 3; i++) o.push(Math.round(255 * Math.min(1, Math.sqrt(c[i] / (1 + c[i])) * 1.18)));
+      return 'rgb(' + o.join(',') + ')';
+    }
+    function fr(x) { return x - Math.floor(x); }
+    function across(p, w) {                   // (the checks across a row, softened over w as the scene softens them)
+      return 2 * (Math.abs(fr((p - 0.5 * w) * 0.5) - 0.5) - Math.abs(fr((p + 0.5 * w) * 0.5) - 0.5)) / w;
+    }
+    // The camera: from (0, 0.42, 6.6) toward (0, -0.12, 0), 2.3 deep; a pixel's ray by its place over the width.
+    var L = Math.sqrt(0.54 * 0.54 + 6.6 * 6.6), FY = -0.54 / L, FZ = -6.6 / L, UY = -FZ, UZ = FY;
+    var res = window.innerWidth * 0.8;        // (the scene's own width in pixels, as it softens far checks for)
+    for (var row = 0; row < H; row++) {
+      var v = (H / 2 - row - 0.5) / W + 0.12;
+      var dy = UY * v + FY * 2.3, dz = UZ * v + FZ * 2.3, len = Math.sqrt(dy * dy + dz * dz);
+      var y = dy / len, t = y < -1e-4 ? -1.97 / y : -1;
+      if (t < 0 || t >= 45) { g.fillStyle = shown(sky(y)); g.fillRect(0, row, W, 1); continue; }
+      var fog = Math.min(1, Math.max(0, 1 - Math.exp(-0.0009 * t * t)));
+      var cz = across((6.6 + dz / len * t) * 1.1, Math.max(0.02, t * 2.4 / res));
+      var lit = [];
+      for (var j = 0; j < 2; j++) {
+        var base = mix(s.tiles[0], s.tiles[1], 0.5 - 0.5 * (j ? -cz : cz));
+        var c = mix([base[0] * 0.5438, base[1] * 0.5438, base[2] * 0.5438], sky(y), fog), r = sky(-y);
+        lit.push(shown([c[0] * 0.82 + 0.18 * (1 - fog) * r[0], c[1] * 0.82 + 0.18 * (1 - fog) * r[1], c[2] * 0.82 + 0.18 * (1 - fog) * r[2]]));
+      }
+      g.fillStyle = lit[0];
+      g.fillRect(0, row, W, 1);
+      if (Math.abs(cz) < 0.02) continue;
+      g.fillStyle = lit[1];
+      var wide = t / len, n0 = Math.floor(-0.5 * wide * 1.1), n1 = Math.ceil(0.5 * wide * 1.1);
+      for (var n = n0; n <= n1; n++) {        // (odd tiles across the row: the other colour)
+        if (!(n & 1)) continue;
+        var x0 = W * (n / (1.1 * wide) + 0.5), x1 = W * ((n + 1) / (1.1 * wide) + 0.5);
+        if (x1 > 0 && x0 < W) g.fillRect(Math.max(0, x0), row, Math.min(W, x1) - Math.max(0, x0), 1);
+      }
+    }
+    g.fillStyle = day ? 'rgba(240,244,251,.22)' : 'rgba(5,9,22,.22)';   // (veiled a little, as the app's lists veil it)
+    g.fillRect(0, 0, W, H);
+  }
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text) e.textContent = text;
+    return e;
+  }
+  function show() {
+    if (boot.ok || notice || !document.body) return;
+    boot.failed = true;
+    tell({ failed: true });
+    var safe = boot.safe === 'no-scene';
+    notice = el('div', 'pgb');
+    notice.setAttribute('role', 'alert');
+    var style = el('style');
+    style.textContent = look();
+    notice.appendChild(style);
+    var land = el('canvas', 'pgb-ground');
+    notice.appendChild(land);
+    var stack = el('div', 'pgb-stack');
+    if (window.PG_RING && window.PG_RING.night) stack.appendChild(el('div', 'pgb-ring'));
+    var card = el('div', 'pgb-card');
+    card.appendChild(el('h1', '', 'PocketGod couldn’t start'));
+    card.appendChild(el('p', '', safe ? 'Even with its 3D scene off, it didn’t come up on this\u00a0phone. Try\u00a0again.'
+      : boot.errors.length ? 'Something went wrong while it opened. Try again, or open it without the\u00a03D\u00a0scene.'
+        : 'It didn’t come up in time. Try again, or open it without the\u00a03D\u00a0scene.'));
+    if (boot.errors.length) {
+      var more = el('details');
+      more.appendChild(el('summary', '', 'What stopped it'));
+      more.appendChild(el('pre', '', boot.errors.slice(0, 6).join('\n')));
+      card.appendChild(more);
+    }
+    var acts = el('div', 'pgb-acts');
+    var again = el('button', 'pgb-go', 'Try again');
+    again.type = 'button';
+    again.onclick = function () { location.reload(); };
+    acts.appendChild(again);
+    if (!safe) {
+      var plain = el('button', 'pgb-quiet', 'Open without the 3D scene');
+      plain.type = 'button';
+      plain.onclick = function () {
+        try { localStorage.setItem('pg.safe', JSON.stringify('no-scene')); } catch (e) { /* the app keeps it */ }
+        if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.pocketgod) tell({ safe: true });
+        else location.reload();
+      };
+      acts.appendChild(plain);
+    }
+    card.appendChild(acts);
+    stack.appendChild(card);
+    notice.appendChild(stack);
+    document.body.appendChild(notice);
+    var mine = notice;
+    function draw() {
+      if (notice !== mine) return;
+      try { ground(land, getComputedStyle(mine).getPropertyValue('--pgb-day').trim() === '1'); } catch (e) { /* the sky alone */ }
+    }
+    draw();
+    window.addEventListener('resize', draw);
+  }
+
+  function note(text) {
+    if (boot.ok) return;
+    if (boot.errors.length < 20) boot.errors.push(String(text).slice(0, 300));
+    setTimeout(show, 2000);
+  }
+  window.addEventListener('error', function (e) {
+    if (!e || !e.message) return;                       // (a picture that didn't load, not the page's code)
+    log('error: ' + e.message + (e.lineno ? ' (line ' + e.lineno + ')' : ''));
+    note(e.message + (e.lineno ? ' (line ' + e.lineno + ')' : ''));
+  }, true);
+  window.addEventListener('unhandledrejection', function (e) {
+    var r = e && e.reason;
+    log('refused: ' + ((r && (r.message || r)) || 'a promise was refused'));
+    note((r && (r.message || r)) || 'a promise was refused');
+  });
+  boot.note = note;
+
+  boot.done = function () {
+    log('the page has run its start; drawing');
+    var raf = window.requestAnimationFrame || function (f) { return setTimeout(f, 16); };
+    raf(function () {
+      raf(function () {
+        if (boot.ok) return;
+        boot.ok = true;
+        hide();
+        log('two frames drawn: started');
+        tell({ started: true });
+      });
+    });
+  };
+  document.addEventListener('DOMContentLoaded', function () { log('document read'); setTimeout(show, 8000); });
+  window.addEventListener('load', function () { log('everything loaded'); });
+})();
+</script>
+<script>
+'use strict';
+/* The ring as the 3D scene draws it at rest (app.js: the same torus and heart, pose, light and Gilded's colours),
+   ray-traced from the scene's own maths with nothing behind it, by night and by day: two WebP pictures, 300 x 324
+   pixels (shown at half that). For the start notice (guard.js), which shows when the scene itself may be what
+   failed. Drawn again when the scene's look changes. */
+window.PG_RING = {
+  size: [150, 162],
+  night: 'data:image/webp;base64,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',
+  day: 'data:image/webp;base64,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',
+};
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="color-scheme" content="light dark">
 <title>PocketGod</title>
@@ -674,7 +928,7 @@ button.row:active, .model:active { background: var(--fill2); }
   box-shadow: var(--bevel); transition: transform .3s var(--spring), box-shadow .25s var(--ease); }
 .sw-ring { position: absolute; left: 50%; top: 47%; width: 58%; aspect-ratio: 1; border-radius: 50%;
   transform: translate(-50%, -50%) rotate(-18deg) scaleY(.84);
-  background: radial-gradient(circle, var(--h) 0 13%, color-mix(in srgb, var(--h) 45%, transparent) 19%, transparent 27% 47%,
+  background: radial-gradient(circle, var(--h) 0 13%, var(--h2) 19%, transparent 27% 47%,
               var(--m) 52% 68%, transparent 73%);
   filter: drop-shadow(0 0 3px var(--m)); }
 .sw-name { font-size: .78rem; line-height: 1.15; color: var(--label2); text-align: center; }
@@ -692,7 +946,10 @@ button.row:active, .model:active { background: var(--fill2); }
  * the phone (pg.palette).
  *
  * This runs in the page's head, before anything is drawn, so the app never shows other colours first: the chosen one's
- * CSS (its own <style id="pg-palette">, after the stylesheet's) is made from the stylesheet itself.
+ * CSS (its own <style id="pg-palette">, after the stylesheet's) is made from the stylesheet itself. Should that fail on
+ * a phone, the stylesheet's own colours stay (Gilded's), the reason goes to the start's record (guard.js), and
+ * window.PG_PALETTES is there all the same. The stylesheet is read with plain counted loops (iOS 16's Safari is the
+ * oldest it must run on).
  *
  * A palette names the scene's colours outright, in the shader's own light (linear; past 1 for a glow), and the
  * interface's by hue (OKLCH): the stylesheet's own colours, Gilded's, are turned to the palette's hues, each keeping its
@@ -840,13 +1097,19 @@ button.row:active, .model:active { background: var(--fill2); }
     if (base) return base;
     base = { light: {}, dark: {} };
     const take = (style, into) => { for (const name of [...GROUPS.n, ...GROUPS.t, ...GROUPS.u, ...Object.keys(WORDS)]) { const v = style.getPropertyValue(name).trim(); if (v) into[name] = v; } };
-    for (const sheet of document.styleSheets) {
+    const sheets = document.styleSheets;
+    for (let s = 0; s < sheets.length; s++) {
       let rules;
-      try { rules = sheet.cssRules; } catch { continue; }
-      for (const rule of rules) {
-        if (rule.selectorText === ':root' && rule.style.getPropertyValue('--tint')) take(rule.style, base.light);
-        if (rule.media && /dark/.test(rule.media.mediaText || rule.conditionText || '')) {
-          for (const inner of rule.cssRules) if (inner.selectorText === ':root') take(inner.style, base.dark);
+      try { rules = sheets[s].cssRules; } catch { continue; }
+      if (!rules) continue;
+      for (let r = 0; r < rules.length; r++) {
+        const rule = rules[r];
+        if (rule.selectorText === ':root' && rule.style && rule.style.getPropertyValue('--tint')) take(rule.style, base.light);
+        if (rule.media && rule.cssRules && /dark/.test(rule.media.mediaText || rule.conditionText || '')) {
+          for (let i = 0; i < rule.cssRules.length; i++) {
+            const inner = rule.cssRules[i];
+            if (inner.selectorText === ':root' && inner.style) take(inner.style, base.dark);
+          }
         }
       }
       if (base.light['--tint']) break;
@@ -909,11 +1172,16 @@ button.row:active, .model:active { background: var(--fill2); }
   const made = {};
   function apply(id) {
     if (!get(id)) id = 'gilded';
+    let text = '';
+    try { text = made[id] || (made[id] = css(id)); } catch (e) {
+      if (window.PG_BOOT) window.PG_BOOT.errors.push(`The colors of ${id} couldn't be made: ${e && e.message}`);
+      return now;
+    }
     now = id;
     let el = document.getElementById('pg-palette');
-    if (!el) { el = document.createElement('style'); el.id = 'pg-palette'; document.head.appendChild(el); }
-    el.textContent = made[id] || (made[id] = css(id));
-    document.documentElement.dataset.palette = id;
+    if (!el) { el = document.createElement('style'); el.id = 'pg-palette'; (document.head || document.documentElement).appendChild(el); }
+    el.textContent = text;
+    document.documentElement.setAttribute('data-palette', id);
     try { localStorage.setItem('pg.palette', JSON.stringify(id)); } catch { /* kept for now only */ }
     return id;
   }
@@ -929,9 +1197,10 @@ button.row:active, .model:active { background: var(--fill2); }
     const p = get(id) || P[0];
     const s = day ? p.sky.d : p.sky.n, f = day ? p.floor.d : p.floor.n;
     return { top: hex(shown(s[0])), mid: hex(shown(s[1])), hor: hex(shown(s[2])), tile1: hex(shown(f[0])),
-      tile2: hex(shown(f[1])), metal: hex(shown(p.metal)), heart: hex(shown(p.heart)) };
+      tile2: hex(shown(f[1])), metal: hex(shown(p.metal)), heart: hex(shown(p.heart)),
+      heart2: `rgba(${shown(p.heart).join(', ')}, 0.45)` };      // (the heart's glow, faded: no color-mix, for iOS 16.0)
   }
-  apply(now);
+  try { apply(now); } catch (e) { if (window.PG_BOOT) window.PG_BOOT.errors.push(`The colors couldn't be put in: ${e && e.message}`); }
   window.PG_PALETTES = { list: P, get, current: () => now, apply, css, scene, swatch, contrast, toLch, toRgb, vars };
 })();
 </script>
@@ -1066,7 +1335,10 @@ button.row:active, .model:active { background: var(--fill2); }
       </div>
       <h2 class="section">Colors<span class="section-value" id="palettes-now"></span></h2>
       <div class="group" id="palettes" role="radiogroup" aria-label="Colors"></div>
-      <p class="foot">A palette colors all of PocketGod: the sky and the ring behind, the glass, the buttons, your messages. Light or dark follows your phone.</p>
+      <p class="foot" id="palettes-foot">A palette colors all of PocketGod: the sky and the ring behind, the glass, the buttons, your messages. Light or dark follows your phone.</p>
+      <div class="group" id="scene-group" hidden>
+        <div class="row status-row"><span class="st-text"><span class="st-name">The 3D scene is off</span><span class="st-line" id="scene-line"></span></span><button id="scene-on" class="pill quiet" type="button">Turn on</button></div>
+      </div>
       <h2 class="section">This phone's files</h2>
       <div class="group" id="phone-files"></div>
       <p class="foot" id="phone-files-foot"></p>
@@ -1077,8 +1349,9 @@ button.row:active, .model:active { background: var(--fill2); }
       <p class="foot">PocketGod on your computer passes on what it shares by itself. Add a model's server or one of your agents here only if it isn't one of those.</p>
       <h2 class="section">About</h2>
       <div class="group">
-        <div class="row"><span>PocketGod</span><span id="version" class="value">0.0.6</span></div>
+        <div class="row"><span>PocketGod</span><span id="version" class="value">0.0.9</span></div>
         <div class="row"><span>On your computer</span><span id="desk-version" class="value">-</span></div>
+        <div class="row" id="built-row" hidden><span>Built for</span><span id="built-for" class="value"></span></div>
       </div>
     </div>
   </section>
@@ -1211,6 +1484,22 @@ const HOME = location.origin;
 const native = (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.pocketgod)
   || (window.PocketGodAndroid ? { postMessage: (m) => window.PocketGodAndroid.post(typeof m === 'string' ? m : JSON.stringify(m)) } : null);
 const SETUP = location.hostname === 'pocketgod.invalid';      // (the app, opened before it has an address)
+// The start, watched (guard.js): what went wrong while starting, and whether the 3D scene is off on this phone (the
+// iPhone app turns it off when the page stopped or stuck as it opened: ios/app.c).
+const BOOT = window.PG_BOOT || { errors: [], safe: null, done() {}, note() {}, log() {} };
+const say = (text) => { try { if (BOOT.log) BOOT.log(text); } catch { /* (only words for the app's start log) */ } };
+const SAFE = BOOT.safe === 'no-scene';
+const IOS = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.pocketgod);
+// The phone the app was built for, as the iPhone or Android app tells it before the page runs (devices.json, at the
+// build): {model, system, tier}. Shown in Settings; the 3D scene starts smaller on an older chip.
+const DEVICE = window.PG_DEVICE || null;
+// The palettes (palettes.js), or, should they not have come, Gilded's scene alone.
+const PAL = window.PG_PALETTES || {
+  list: [], get: () => null, current: () => 'gilded', apply: () => 'gilded', swatch: () => ({}),
+  scene: () => ({ skyN: [0.012, 0.02, 0.07, 0.10, 0.07, 0.26, 1.10, 0.42, 0.12], skyD: [0.22, 0.42, 0.80, 0.55, 0.68, 0.90, 1.00, 0.70, 0.40],
+    floorN: [0.03, 0.04, 0.10, 0.80, 0.74, 0.64], floorD: [0.12, 0.16, 0.30, 0.95, 0.92, 0.84], metal: [1.0, 0.70, 0.22],
+    heart: [1.0, 0.58, 0.20], sun: [1.0, 0.75, 0.45], wake: [1.0, 0.835, 0.571] }),
+};
 const $ = (id) => document.getElementById(id);
 
 // ---- what the phone keeps (storage may throw or come back empty: then it lives in memory only)
@@ -1326,354 +1615,371 @@ function baseOf(address) {
 // ---- the scene: the app's ring, ray-traced live behind everything (WebGL), as 1990s ray-tracers drew it
 
 /* A gold torus with a chrome heart over a checkered floor, under a dusk sky (a daylit one in light mode), seen as it
-   always was. The ring spins like a flywheel on a breathing drive, with momentum: the first turn of the phone sets it
-   spinning the same way, about the same axis, and from then on its own speed swings from very fast to very slow and
-   back, over and over (a cycle of 14 s, easing in and out: a cosine, on a log scale, so the slow end lasts as long as
-   the fast one). A turn or a flick pushes it by as much as the phone turned, and pushes add up as a real spin's would:
-   one the same way spins it much faster, one across tips its spin over (the new tilt stays), one against it brakes it
-   or swings it back. The extra speed a push gave eases off (a third of it left after 3 s), back onto the drive's
-   speed, about the same axis, so each flick shows plainly and passes. Only a deliberate turn pushes (a hand's tremor
-   doesn't); nothing else ever turns it.
+   always was. The phone alone turns the ring, as a hand on a dial: held turned from where it was when reading began
+   (the app opening, or coming back to the front), the phone keeps the ring spinning about that same axis, the same
+   way, for as long as it is held so, faster the further it is turned (TILT: 3 radians a second for each radian past a
+   few degrees, at most 9: a quarter turn of the phone, about one and a quarter turns of the ring a second). Turned on
+   to a new angle, the ring eases onto the new spin over about a third of a second, so a change shows without a jolt;
+   held back where it began, it comes to a stop. It has no motion of its own.
    How the phone turns comes from the iPhone app itself at each frame (pgMotion: the gyroscope's rate, from CoreMotion,
-   there from the first frame, no tap first); in Safari, from the page's own reading (device motion, after a first tap,
-   as iOS asks). The glass over the scene catches its light as the phone tilts (--sheen-x, --sheen-y). With Reduce
-   Motion the ring holds still. It greys while no model can answer, its heart glows while one is starting or working,
-   and it flares once when one is ready. Drawn while something moves, at most at the screen's rate, at a size that
-   keeps up (four-fifths of the screen's points, less if frames come late). Where WebGL is missing, a still gradient
-   stands in. */
+   once the page has started; its count of starts says when reading began again); in Safari, from the page's own
+   reading (device motion, after a first tap, as iOS asks). The turn since reading began is the gyroscope's rate added
+   up, about the phone's axes as they were then. The glass over the scene catches its light as the phone tilts
+   (--sheen-x, --sheen-y). With Reduce Motion the ring holds still. It greys while no model can answer, its heart glows
+   while one is starting or working, and it flares once when one is ready. Drawn while something moves, at most at the
+   screen's rate, at a size that keeps up (four-fifths of the screen's points, less if frames come late). Where WebGL is
+   missing, a still gradient stands in. */
 const MOTION = { latest: null, take: null };       // (readings that came before the scene was made: the newest one)
 window.pgMotion = (...r) => { MOTION.latest = r; if (MOTION.take) MOTION.take(); };
-const SPIN = {
-  push: 4,               // the spin a turn of the phone gives: radians a second of spin for each radian it turned
-  slow: 0.3,             // the drive's slowest (radians a second: a turn in about 20 s)
-  fast: 9,               // the drive's fastest (radians a second: about a turn and a half a second)
-  cycle: 14,             // seconds from fast to slow and back to fast
-  settle: 3,             // how long the extra speed a push gave takes to ease off (seconds, to a third of it)
-  most: 16,              // never faster than this (radians a second: about two and a half turns a second)
-  deliberate: 0.3,       // the phone turning faster than this pushes (radians a second); slower is a hand's tremor
+const TILT = {
+  gain: 3,               // the ring's spin, radians a second, for each radian the phone is held turned
+  dead: 0.05,            // turned less than this (radians: about 3 degrees), as good as where it began
+  most: 9,               // never faster than this (radians a second: about a turn and a half a second)
+  ease: 0.35,            // seconds the spin takes to come to a new hold (to about two thirds of the way)
 };
-// The drive's speed at t seconds of its own clock (which starts at the first push, a quarter of the way in: half-way
-// between slow and fast, on its way up).
-const drive = (t) => SPIN.slow * (SPIN.fast / SPIN.slow) ** ((1 - Math.cos(2 * Math.PI * t / SPIN.cycle)) / 2);
 const scene = (() => {
+  const none = { state() {}, wake() {}, palette() {}, look() { return {}; } };
+  const off = (why) => { document.documentElement.classList.add('no-scene'); say(`3D scene off${why ? ': ' + why : ''}`); if (why) BOOT.errors.push(why); return none; };
+  if (SAFE) return off();
   const canvas = $('scene');
   let gl = null;
   try { gl = canvas.getContext('webgl', { antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'low-power', preserveDrawingBuffer: false }); } catch { gl = null; }
-  const none = { state() {}, wake() {}, palette() {}, look() { return {}; } };
-  if (!gl) { document.documentElement.classList.add('no-scene'); return none; }
-  const VERT = 'attribute vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }';
-  const FRAG = `precision highp float;
-uniform vec2 uRes; uniform mat3 uRing; uniform float uDay; uniform float uGray; uniform float uHeart; uniform float uWake;
-uniform vec3 uSkyN[3]; uniform vec3 uSkyD[3]; uniform vec3 uFloorN[2]; uniform vec3 uFloorD[2];
-uniform vec3 uMetal; uniform vec3 uHeartC; uniform vec3 uSun; uniform vec3 uWakeC;
-const vec3 SUN = vec3(-0.62, 0.22, -0.55);
-const float FLOOR = -1.55;
-const float BOUND = 1.42;                 // (a sphere the ring and its heart fit in, however the ring is turned)
-float obj(vec3 p, out float m) {
-  vec3 q = uRing * p;
-  float t = length(vec2(length(q.xy) - 1.15, q.z)) - 0.2;
-  float b = length(p) - 0.42;
-  m = t < b ? 1.0 : 2.0;
-  return min(t, b);
-}
-vec3 nrm(vec3 p) {
-  float m; vec2 e = vec2(0.0012, 0.0);
-  return normalize(vec3(obj(p + e.xyy, m) - obj(p - e.xyy, m), obj(p + e.yxy, m) - obj(p - e.yxy, m), obj(p + e.yyx, m) - obj(p - e.yyx, m)));
-}
-vec2 bound(vec3 o, vec3 d) {             // (where a ray is inside the bounding sphere: near, far; far < 0 if never)
-  float b = dot(o, d), c = dot(o, o) - BOUND * BOUND, h = b * b - c;
-  if (h < 0.0) return vec2(0.0, -1.0);
-  h = sqrt(h);
-  return vec2(max(-b - h, 0.0), -b + h);
-}
-float hitObj(vec3 o, vec3 d, out float m) {
-  m = -1.0;
-  vec2 s = bound(o, d);
-  if (s.y < 0.0) return -1.0;
-  float t = s.x;
-  for (int i = 0; i < 72; i++) {
-    float mm; float h = obj(o + d * t, mm);
-    if (h < 0.0006 * (1.0 + t)) { m = mm; return t; }
-    t += h;
-    if (t > s.y) break;
+  if (!gl) return off('no WebGL here');
+  say('3D scene: WebGL ready, building its shader');
+  try {
+    const VERT = 'attribute vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }';
+    const FRAG = `precision highp float;
+  uniform vec2 uRes; uniform mat3 uRing; uniform float uDay; uniform float uGray; uniform float uHeart; uniform float uWake;
+  uniform vec3 uSkyN0; uniform vec3 uSkyN1; uniform vec3 uSkyN2; uniform vec3 uSkyD0; uniform vec3 uSkyD1; uniform vec3 uSkyD2;
+uniform vec3 uFloorN0; uniform vec3 uFloorN1; uniform vec3 uFloorD0; uniform vec3 uFloorD1;
+  uniform vec3 uMetal; uniform vec3 uHeartC; uniform vec3 uSun; uniform vec3 uWakeC;
+  const vec3 SUN = vec3(-0.62, 0.22, -0.55);
+  const float FLOOR = -1.55;
+  const float BOUND = 1.42;                 // (a sphere the ring and its heart fit in, however the ring is turned)
+  float obj(vec3 p, out float m) {
+    vec3 q = uRing * p;
+    float t = length(vec2(length(q.xy) - 1.15, q.z)) - 0.2;
+    float b = length(p) - 0.42;
+    m = t < b ? 1.0 : 2.0;
+    return min(t, b);
   }
-  return -1.0;
-}
-float shade(vec3 o, vec3 d) {             // (the soft shadow the ring and its heart cast on the floor)
-  vec2 s = bound(o, d);
-  if (s.y < 0.0) return 1.0;
-  float r = 1.0, t = max(s.x, 0.03), m;
-  for (int i = 0; i < 36; i++) {
-    float h = obj(o + d * t, m);
-    if (h < 0.001) return 0.1;
-    r = min(r, 12.0 * h / t);
-    t += clamp(h, 0.02, 0.5);
-    if (t > s.y) break;
+  vec3 nrm(vec3 p) {
+    float m; vec2 e = vec2(0.0012, 0.0);
+    return normalize(vec3(obj(p + e.xyy, m) - obj(p - e.xyy, m), obj(p + e.yxy, m) - obj(p - e.yxy, m), obj(p + e.yyx, m) - obj(p - e.yyx, m)));
   }
-  return clamp(r, 0.1, 1.0);
-}
-float checker(vec2 p, float w) {          // a checkerboard filtered over the pixel's footprint (no shimmer far off)
-  vec2 i = 2.0 * (abs(fract((p - 0.5 * w) * 0.5) - 0.5) - abs(fract((p + 0.5 * w) * 0.5) - 0.5)) / w;
-  return 0.5 - 0.5 * i.x * i.y;
-}
-vec3 sky(vec3 d) {
-  vec3 sun = normalize(SUN);
-  float y = clamp(d.y, -0.2, 1.0);
-  vec3 top = mix(uSkyN[0], uSkyD[0], uDay);
-  vec3 mid = mix(uSkyN[1], uSkyD[1], uDay);
-  vec3 hor = mix(uSkyN[2], uSkyD[2], uDay);
-  vec3 c = y > 0.12 ? mix(mid, top, clamp((y - 0.12) / 0.7, 0.0, 1.0)) : mix(hor, mid, clamp(y / 0.12, 0.0, 1.0));
-  float s = clamp(dot(d, sun), 0.0, 1.0);
-  return c + uSun * (pow(s, 400.0) * 6.0 + pow(s, 12.0) * 0.35);
-}
-void main() {
-  vec3 sun = normalize(SUN);
-  vec2 uv = (gl_FragCoord.xy - 0.5 * uRes) / uRes.x;
-  vec3 eye = vec3(0.0, 0.42, 6.6);
-  vec3 fw = normalize(vec3(0.0, -0.12, 0.0) - eye);
-  vec3 rt = normalize(vec3(-fw.z, 0.0, fw.x)), up = cross(rt, fw);
-  vec3 o = eye, d = normalize(rt * uv.x + up * (uv.y + 0.12) + fw * 2.3);
-  vec3 col = vec3(0.0), thr = vec3(1.0);
-  float far = 0.0;                          // (how far the ray has gone: what it meets after a bounce is seen blurrier)
-  for (int b = 0; b < 3; b++) {
-    float m; float t = hitObj(o, d, m);
-    float tf = d.y < -1e-4 ? (FLOOR - o.y) / d.y : -1.0;
-    if (tf > 0.0 && tf < 45.0 && (m < 0.0 || tf < t)) { t = tf; m = 0.0; }
-    if (m < 0.0) { col += thr * sky(d); break; }
-    vec3 p = o + d * t;
-    vec3 n = m == 0.0 ? vec3(0.0, 1.0, 0.0) : nrm(p);
-    vec3 r = reflect(d, n);
-    float fog = clamp(1.0 - exp(-0.0009 * t * t), 0.0, 1.0);
-    float amb = 0.18 + 0.12 * n.y;
-    far += t;
-    if (m == 0.0) {
-      float odd = checker(p.xz * 1.1, max(0.02, (far * 2.4 + float(b) * 16.0) / uRes.x));   // (seen in the gold, softer)
-      vec3 base = mix(mix(uFloorN[0], uFloorD[0], uDay), mix(uFloorN[1], uFloorD[1], uDay), odd);
-      float dif = max(dot(n, sun), 0.0) * shade(p + n * 0.003, sun);
-      col += thr * mix(base * (amb + dif * 0.95), sky(d), fog) * 0.82;
-      thr *= 0.18 * (1.0 - fog);
-    } else if (m == 1.0) {
-      float fres = 0.65 + 0.35 * pow(1.0 - clamp(dot(n, -d), 0.0, 1.0), 5.0);
-      float spec = pow(clamp(dot(r, sun), 0.0, 1.0), 90.0) * 3.0;
-      col += thr * (spec * (0.4 + 0.6 * uSun) + uMetal * (amb * 0.3 + max(dot(n, sun), 0.0) * 0.18) * (1.0 + uWake * 1.6));
-      thr *= uMetal * fres;
-    } else {
-      float spec = pow(clamp(dot(r, sun), 0.0, 1.0), 200.0) * 4.0;
-      float face = clamp(dot(n, -d), 0.0, 1.0);
-      col += thr * (vec3(spec) + uHeartC * uHeart * (0.25 + 1.1 * face * face));
-      thr *= 0.92 - 0.4 * uHeart;
+  vec2 bound(vec3 o, vec3 d) {             // (where a ray is inside the bounding sphere: near, far; far < 0 if never)
+    float b = dot(o, d), c = dot(o, o) - BOUND * BOUND, h = b * b - c;
+    if (h < 0.0) return vec2(0.0, -1.0);
+    h = sqrt(h);
+    return vec2(max(-b - h, 0.0), -b + h);
+  }
+  float hitObj(vec3 o, vec3 d, out float m) {
+    m = -1.0;
+    vec2 s = bound(o, d);
+    if (s.y < 0.0) return -1.0;
+    float t = s.x;
+    for (int i = 0; i < 72; i++) {
+      float mm; float h = obj(o + d * t, mm);
+      if (h < 0.0006 * (1.0 + t)) { m = mm; return t; }
+      t += h;
+      if (t > s.y) break;
     }
-    o = p + n * 0.004; d = r;
-    if (b == 2) col += thr * sky(d);
+    return -1.0;
   }
-  col = col / (1.0 + col);
-  col = pow(col, vec3(0.5)) * 1.18;
-  col += uWake * 0.10 * uWakeC;
-  col = mix(col, vec3(dot(col, vec3(0.3, 0.59, 0.11))), uGray);
-  gl_FragColor = vec4(col, 1.0);
-}`;
-  const shader = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
-  const prog = gl.createProgram();
-  gl.attachShader(prog, shader(gl.VERTEX_SHADER, VERT));
-  gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, FRAG));
-  gl.linkProgram(prog);
-  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { document.documentElement.classList.add('no-scene'); return none; }
-  gl.useProgram(prog);
-  const buf = gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-  const at = gl.getAttribLocation(prog, 'p');
-  gl.enableVertexAttribArray(at);
-  gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
-  const u = (name) => gl.getUniformLocation(prog, name);
-  const U = { res: u('uRes'), ring: u('uRing'), day: u('uDay'), gray: u('uGray'), heart: u('uHeart'), wake: u('uWake'),
-    skyN: u('uSkyN'), skyD: u('uSkyD'), floorN: u('uFloorN'), floorD: u('uFloorD'), metal: u('uMetal'), heartC: u('uHeartC'),
-    sun: u('uSun'), wakeC: u('uWakeC') };
-  // The palette's colours (palettes.js): as they are drawn now, and, while one changes to another, from where to where.
-  const tones = (p) => [p.skyN, p.skyD, p.floorN, p.floorD, p.metal, p.heart, p.sun, p.wake].map((a) => Float32Array.from(a));
-  let colors = tones(window.PG_PALETTES.scene(window.PG_PALETTES.current()));
-  let fade = null;                              // {from, to, at}: a change of palette, eased over 0.9 s
-  const day = window.matchMedia('(prefers-color-scheme: light)');
+  float shade(vec3 o, vec3 d) {             // (the soft shadow the ring and its heart cast on the floor)
+    vec2 s = bound(o, d);
+    if (s.y < 0.0) return 1.0;
+    float r = 1.0, t = max(s.x, 0.03), m;
+    for (int i = 0; i < 36; i++) {
+      float h = obj(o + d * t, m);
+      if (h < 0.001) return 0.1;
+      r = min(r, 12.0 * h / t);
+      t += clamp(h, 0.02, 0.5);
+      if (t > s.y) break;
+    }
+    return clamp(r, 0.1, 1.0);
+  }
+  float checker(vec2 p, float w) {          // a checkerboard filtered over the pixel's footprint (no shimmer far off)
+    vec2 i = 2.0 * (abs(fract((p - 0.5 * w) * 0.5) - 0.5) - abs(fract((p + 0.5 * w) * 0.5) - 0.5)) / w;
+    return 0.5 - 0.5 * i.x * i.y;
+  }
+  vec3 sky(vec3 d) {
+    vec3 sun = normalize(SUN);
+    float y = clamp(d.y, -0.2, 1.0);
+    vec3 top = mix(uSkyN0, uSkyD0, uDay);
+    vec3 mid = mix(uSkyN1, uSkyD1, uDay);
+    vec3 hor = mix(uSkyN2, uSkyD2, uDay);
+    vec3 c = y > 0.12 ? mix(mid, top, clamp((y - 0.12) / 0.7, 0.0, 1.0)) : mix(hor, mid, clamp(y / 0.12, 0.0, 1.0));
+    float s = clamp(dot(d, sun), 0.0, 1.0);
+    return c + uSun * (pow(s, 400.0) * 6.0 + pow(s, 12.0) * 0.35);
+  }
+  void main() {
+    vec3 sun = normalize(SUN);
+    vec2 uv = (gl_FragCoord.xy - 0.5 * uRes) / uRes.x;
+    vec3 eye = vec3(0.0, 0.42, 6.6);
+    vec3 fw = normalize(vec3(0.0, -0.12, 0.0) - eye);
+    vec3 rt = normalize(vec3(-fw.z, 0.0, fw.x)), up = cross(rt, fw);
+    vec3 o = eye, d = normalize(rt * uv.x + up * (uv.y + 0.12) + fw * 2.3);
+    vec3 col = vec3(0.0), thr = vec3(1.0);
+    float far = 0.0;                          // (how far the ray has gone: what it meets after a bounce is seen blurrier)
+    for (int b = 0; b < 3; b++) {
+      float m; float t = hitObj(o, d, m);
+      float tf = d.y < -1e-4 ? (FLOOR - o.y) / d.y : -1.0;
+      if (tf > 0.0 && tf < 45.0 && (m < 0.0 || tf < t)) { t = tf; m = 0.0; }
+      if (m < 0.0) { col += thr * sky(d); break; }
+      vec3 p = o + d * t;
+      vec3 n = m == 0.0 ? vec3(0.0, 1.0, 0.0) : nrm(p);
+      vec3 r = reflect(d, n);
+      float fog = clamp(1.0 - exp(-0.0009 * t * t), 0.0, 1.0);
+      float amb = 0.18 + 0.12 * n.y;
+      far += t;
+      if (m == 0.0) {
+        float odd = checker(p.xz * 1.1, max(0.02, (far * 2.4 + float(b) * 16.0) / uRes.x));   // (seen in the gold, softer)
+        vec3 base = mix(mix(uFloorN0, uFloorD0, uDay), mix(uFloorN1, uFloorD1, uDay), odd);
+        float dif = max(dot(n, sun), 0.0) * shade(p + n * 0.003, sun);
+        col += thr * mix(base * (amb + dif * 0.95), sky(d), fog) * 0.82;
+        thr *= 0.18 * (1.0 - fog);
+      } else if (m == 1.0) {
+        float fres = 0.65 + 0.35 * pow(1.0 - clamp(dot(n, -d), 0.0, 1.0), 5.0);
+        float spec = pow(clamp(dot(r, sun), 0.0, 1.0), 90.0) * 3.0;
+        col += thr * (spec * (0.4 + 0.6 * uSun) + uMetal * (amb * 0.3 + max(dot(n, sun), 0.0) * 0.18) * (1.0 + uWake * 1.6));
+        thr *= uMetal * fres;
+      } else {
+        float spec = pow(clamp(dot(r, sun), 0.0, 1.0), 200.0) * 4.0;
+        float face = clamp(dot(n, -d), 0.0, 1.0);
+        col += thr * (vec3(spec) + uHeartC * uHeart * (0.25 + 1.1 * face * face));
+        thr *= 0.92 - 0.4 * uHeart;
+      }
+      o = p + n * 0.004; d = r;
+      if (b == 2) col += thr * sky(d);
+    }
+    col = col / (1.0 + col);
+    col = pow(col, vec3(0.5)) * 1.18;
+    col += uWake * 0.10 * uWakeC;
+    col = mix(col, vec3(dot(col, vec3(0.3, 0.59, 0.11))), uGray);
+    gl_FragColor = vec4(col, 1.0);
+  }`;
+    const shader = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+    const built = performance.now();
+    const prog = gl.createProgram();
+    gl.attachShader(prog, shader(gl.VERTEX_SHADER, VERT));
+    gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, FRAG));
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return off(`The 3D scene's shader didn't build on this phone: ${gl.getProgramInfoLog(prog) || 'no reason given'}`);
+    say(`3D scene: shader built in ${Math.round(performance.now() - built)} ms`);
+    gl.useProgram(prog);
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    const at = gl.getAttribLocation(prog, 'p');
+    gl.enableVertexAttribArray(at);
+    gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
+    const u = (name) => gl.getUniformLocation(prog, name);
+    const U = { res: u('uRes'), ring: u('uRing'), day: u('uDay'), gray: u('uGray'), heart: u('uHeart'), wake: u('uWake') };
+    // The palette's colours (palettes.js), each its own vec3 (iOS 16's WebGL is uneasy with uniform arrays): as they are
+    // drawn now, and, while one changes to another, from where to where. Their order: TONES.
+    const TONES = ['uSkyN0', 'uSkyN1', 'uSkyN2', 'uSkyD0', 'uSkyD1', 'uSkyD2', 'uFloorN0', 'uFloorN1', 'uFloorD0', 'uFloorD1',
+      'uMetal', 'uHeartC', 'uSun', 'uWakeC'];
+    const UT = TONES.map(u);
+    const three = (a, i) => Float32Array.from(a.slice(i * 3, i * 3 + 3));
+    const tones = (p) => [three(p.skyN, 0), three(p.skyN, 1), three(p.skyN, 2), three(p.skyD, 0), three(p.skyD, 1), three(p.skyD, 2),
+      three(p.floorN, 0), three(p.floorN, 1), three(p.floorD, 0), three(p.floorD, 1), three(p.metal, 0), three(p.heart, 0), three(p.sun, 0),
+      three(p.wake, 0)];
+    let colors = tones(PAL.scene(PAL.current()));
+    let fade = null;                              // {from, to, at}: a change of palette, eased over 0.9 s
+    const day = window.matchMedia('(prefers-color-scheme: light)');
 
-  // 3 x 3 rotations, row by row.
-  const mul = (a, b) => [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => { const r = i - i % 3, c = i % 3; return a[r] * b[c] + a[r + 1] * b[c + 3] + a[r + 2] * b[c + 6]; });
-  const tr = (a) => [a[0], a[3], a[6], a[1], a[4], a[7], a[2], a[5], a[8]];
-  const apply = (m, v) => [m[0] * v[0] + m[1] * v[1] + m[2] * v[2], m[3] * v[0] + m[4] * v[1] + m[5] * v[2], m[6] * v[0] + m[7] * v[1] + m[8] * v[2]];
-  const rx = (t) => [1, 0, 0, 0, Math.cos(t), -Math.sin(t), 0, Math.sin(t), Math.cos(t)];
-  const ry = (t) => [Math.cos(t), 0, Math.sin(t), 0, 1, 0, -Math.sin(t), 0, Math.cos(t)];
-  const turnBy = (w, a) => {                    // (a turn by angle a about the unit axis w)
-    const [x, y, z] = w, c = Math.cos(a), s = Math.sin(a), k = 1 - c;
-    return [c + x * x * k, x * y * k - z * s, x * z * k + y * s, y * x * k + z * s, c + y * y * k, y * z * k - x * s, z * x * k - y * s, z * y * k + x * s, c + z * z * k];
-  };
-  const square = (m) => {                       // (kept a true rotation as turns add up)
-    let a = [m[0], m[3], m[6]];
-    let b = [m[1], m[4], m[7]];
-    const la = Math.hypot(...a); a = a.map((v) => v / la);
-    const d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; b = b.map((v, i) => v - d * a[i]);
-    const lb = Math.hypot(...b); b = b.map((v) => v / lb);
-    const c = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-    return [a[0], b[0], c[0], a[1], b[1], c[1], a[2], b[2], c[2]];
-  };
-  // The view, as the shader has it: the phone's axes (x across, y up, z out of the screen) in the scene's.
-  const fw = [0, -0.54, -6.6].map((v) => v / Math.hypot(0, 0.54, 6.6));
-  const rt = [1, 0, 0];
-  const upv = [rt[1] * fw[2] - rt[2] * fw[1], rt[2] * fw[0] - rt[0] * fw[2], rt[0] * fw[1] - rt[1] * fw[0]];
-  const VIEW = [rt[0], upv[0], -fw[0], rt[1], upv[1], -fw[1], rt[2], upv[2], -fw[2]];
-  let ring = tr(mul(rx(0.32), ry(0.55)));      // the ring's pose (its axes in the scene's): as it always stood, to begin with
-  let spin = [0, 0, 0];                         // how it spins now (radians a second, about the phone's axes)
-  let axis = null;                              // the way it spins (kept when a push brings it to a stop, for a moment)
-  let clock = null;                             // the drive's own clock (seconds; from the first push)
-  let heard = 0;                                // when the last reading came
-  let own = false;                              // reading device motion here (Safari), not given it by the app
-  let sheen = [-1, -1];                         // where the glass's sheen is (per cent across, down)
-  function turned(r, g) {                        // (r: the phone's turning about its own axes, radians a second)
-    const now = performance.now();
-    const dt = heard ? Math.min(0.1, (now - heard) / 1000) : 1 / 60;
-    heard = now;
-    if (!reduced.matches && Math.hypot(r[0], r[1], r[2]) > SPIN.deliberate) {     // (a deliberate turn: a push)
-      spin = spin.map((v, i) => v + r[i] * SPIN.push * dt);
-      const s = Math.hypot(...spin);
-      if (s > SPIN.most) spin = spin.map((v) => v * SPIN.most / s);
-      go();
+    // 3 x 3 rotations, row by row.
+    const mul = (a, b) => [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => { const r = i - i % 3, c = i % 3; return a[r] * b[c] + a[r + 1] * b[c + 3] + a[r + 2] * b[c + 6]; });
+    const tr = (a) => [a[0], a[3], a[6], a[1], a[4], a[7], a[2], a[5], a[8]];
+    const apply = (m, v) => [m[0] * v[0] + m[1] * v[1] + m[2] * v[2], m[3] * v[0] + m[4] * v[1] + m[5] * v[2], m[6] * v[0] + m[7] * v[1] + m[8] * v[2]];
+    const rx = (t) => [1, 0, 0, 0, Math.cos(t), -Math.sin(t), 0, Math.sin(t), Math.cos(t)];
+    const ry = (t) => [Math.cos(t), 0, Math.sin(t), 0, 1, 0, -Math.sin(t), 0, Math.cos(t)];
+    const turnBy = (w, a) => {                    // (a turn by angle a about the unit axis w)
+      const [x, y, z] = w, c = Math.cos(a), s = Math.sin(a), k = 1 - c;
+      return [c + x * x * k, x * y * k - z * s, x * z * k + y * s, y * x * k + z * s, c + y * y * k, y * z * k - x * s, z * x * k - y * s, z * y * k + x * s, c + z * z * k];
+    };
+    const square = (m) => {                       // (kept a true rotation as turns add up)
+      let a = [m[0], m[3], m[6]];
+      let b = [m[1], m[4], m[7]];
+      const la = Math.hypot(...a); a = a.map((v) => v / la);
+      const d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; b = b.map((v, i) => v - d * a[i]);
+      const lb = Math.hypot(...b); b = b.map((v) => v / lb);
+      const c = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+      return [a[0], b[0], c[0], a[1], b[1], c[1], a[2], b[2], c[2]];
+    };
+    // The view, as the shader has it: the phone's axes (x across, y up, z out of the screen) in the scene's.
+    const fw = [0, -0.54, -6.6].map((v) => v / Math.hypot(0, 0.54, 6.6));
+    const rt = [1, 0, 0];
+    const upv = [rt[1] * fw[2] - rt[2] * fw[1], rt[2] * fw[0] - rt[0] * fw[2], rt[0] * fw[1] - rt[1] * fw[0]];
+    const VIEW = [rt[0], upv[0], -fw[0], rt[1], upv[1], -fw[1], rt[2], upv[2], -fw[2]];
+    let ring = tr(mul(rx(0.32), ry(0.55)));      // the ring's pose (its axes in the scene's): as it always stood, to begin with
+    const I = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+    let held = I;                                 // the phone's turn since reading began (its axes then, as rows)
+    let began = null;                             // which start of reading that counts from
+    let want = [0, 0, 0];                         // the spin the phone's hold asks for (radians a second, its axes then)
+    let spin = [0, 0, 0];                         // the spin now, easing onto that
+    let heard = 0;                                // when the last reading came
+    let own = false;                              // reading device motion here (Safari), not given it by the app
+    let sheen = [-1, -1];                         // where the glass's sheen is (per cent across, down)
+    // A turn's axis and angle (radians), from its matrix.
+    function axisAngle(m) {
+      const c = Math.max(-1, Math.min(1, (m[0] + m[4] + m[8] - 1) / 2));
+      const a = Math.acos(c);
+      if (a < 1e-6) return [[0, 0, 1], 0];
+      let v = [m[7] - m[5], m[2] - m[6], m[3] - m[1]];
+      if (Math.hypot(...v) < 1e-6) v = [Math.sqrt(Math.max(0, (m[0] + 1) / 2)), Math.sqrt(Math.max(0, (m[4] + 1) / 2)), Math.sqrt(Math.max(0, (m[8] + 1) / 2))];
+      const n = Math.hypot(...v);
+      return [v.map((x) => x / n), a];
     }
-    if (g && Math.hypot(...g) > 0.3) {
-      // The glass catches the light from above: its sheen slides the other way the phone leans (no drawing needed).
-      const want = reduced.matches ? [30, 0] : [Math.round(50 - 60 * g[0]), Math.round(50 + 60 * g[1])];
-      if (Math.abs(want[0] - sheen[0]) + Math.abs(want[1] - sheen[1]) >= 2) {
-        sheen = want;
-        document.documentElement.style.setProperty('--sheen-x', want[0] + '%');
-        document.documentElement.style.setProperty('--sheen-y', want[1] + '%');
+    function turned(r, g, start) {                 // (r: the phone's turning about its own axes, radians a second)
+      const now = performance.now();
+      const dt = heard ? Math.min(0.1, (now - heard) / 1000) : 1 / 60;
+      heard = now;
+      if (start !== began) { began = start; held = I; }               // (reading began again: held from here)
+      const w = Math.hypot(r[0], r[1], r[2]);
+      if (w > 1e-6) held = square(mul(held, turnBy(r.map((v) => v / w), w * dt)));
+      const [ax, angle] = axisAngle(held);
+      const k = reduced.matches ? 0 : Math.min(TILT.most, TILT.gain * Math.max(0, angle - TILT.dead));
+      const before = want;
+      want = ax.map((v) => v * k);
+      if (k > 0 || Math.hypot(...before) > 0 || Math.hypot(...spin) > 0) go();
+      if (g && Math.hypot(...g) > 0.3) {
+        // The glass catches the light from above: its sheen slides the other way the phone leans (no drawing needed).
+        const want = reduced.matches ? [30, 0] : [Math.round(50 - 60 * g[0]), Math.round(50 + 60 * g[1])];
+        if (Math.abs(want[0] - sheen[0]) + Math.abs(want[1] - sheen[1]) >= 2) {
+          sheen = want;
+          document.documentElement.style.setProperty('--sheen-x', want[0] + '%');
+          document.documentElement.style.setProperty('--sheen-y', want[1] + '%');
+        }
       }
     }
-  }
-  function took() {
-    const r = MOTION.latest;
-    if (!r || own) return;
-    turned([r[7] || 0, r[8] || 0, r[9] || 0], [r[4], r[5], r[6]]);
-  }
-  MOTION.take = took;
-  // Safari: the page reads it itself, after a first tap (iOS asks for one): rotationRate's beta, gamma, alpha are the
-  // turning about x, y, z, in degrees a second.
-  function moved(e) {
-    const rr = e.rotationRate;
-    if (!rr || rr.alpha == null) return;
-    own = true;
-    const d = Math.PI / 180;
-    const g = e.accelerationIncludingGravity;
-    turned([rr.beta * d, rr.gamma * d, rr.alpha * d], g && g.x != null ? [g.x / 9.81, g.y / 9.81, g.z / 9.81] : null);
-  }
-  let listening = false;
-  function listen() {
-    if (listening || native || MOTION.latest || typeof DeviceMotionEvent === 'undefined') return;
-    listening = true;
-    const ask = DeviceMotionEvent.requestPermission;
-    if (typeof ask === 'function') {
-      ask.call(DeviceMotionEvent).then((s) => { if (s === 'granted') window.addEventListener('devicemotion', moved); }).catch(() => { listening = false; });
-    } else window.addEventListener('devicemotion', moved);
-  }
-  document.addEventListener('touchend', listen, { passive: true });      // (Safari: iOS asks for a tap first)
-  document.addEventListener('click', listen, { passive: true });
-
-  // What it shows besides: grey (no model can answer), the heart's glow (starting, working), a flare (ready).
-  let mood = 'idle';
-  let gray = 0;
-  let heart = 0;
-  let wake = 0;
-  const GREY = { idle: 0, stopped: 0.65, starting: 0.3, working: 0 };
-  function glowNow(t) {
-    if (mood === 'working') return 0.45 + 0.4 * Math.sin(t / 1000 * Math.PI / 0.7) ** 2;
-    if (mood === 'starting') return 0.2 + 0.35 * Math.sin(t / 1000 * Math.PI / 1.2) ** 2;
-    return 0;
-  }
-
-  // The size it is drawn at: four-fifths of the screen's points, less while frames come late, back up when they don't.
-  const MOST = 0.8;
-  let scale = MOST;
-  let pace = 16.7;
-  let lastDrawn = 0;
-  let calm = 0;
-  function size() {
-    const w = Math.max(1, Math.round(window.innerWidth * scale));
-    const h = Math.max(1, Math.round(window.innerHeight * scale));
-    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; gl.viewport(0, 0, w, h); }
-  }
-  const byColumn = (m) => new Float32Array([m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]]);
-  function draw() {
-    size();
-    gl.uniform2f(U.res, canvas.width, canvas.height);
-    gl.uniformMatrix3fv(U.ring, false, byColumn(tr(ring)));          // (the shader takes the scene into the ring's axes)
-    gl.uniform1f(U.day, day.matches ? 1 : 0);
-    gl.uniform1f(U.gray, gray);
-    gl.uniform1f(U.heart, heart);
-    gl.uniform1f(U.wake, wake);
-    const [skyN, skyD, floorN, floorD, metal, heartC, sun, wakeC] = colors;
-    gl.uniform3fv(U.skyN, skyN); gl.uniform3fv(U.skyD, skyD); gl.uniform3fv(U.floorN, floorN); gl.uniform3fv(U.floorD, floorD);
-    gl.uniform3fv(U.metal, metal); gl.uniform3fv(U.heartC, heartC); gl.uniform3fv(U.sun, sun); gl.uniform3fv(U.wakeC, wakeC);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-  }
-  let asked = false;
-  let last = 0;
-  let dirty = true;
-  function frame(now) {
-    asked = false;
-    if (document.visibilityState !== 'visible') return;
-    const dt = last ? Math.min(0.1, (now - last) / 1000) : 0;
-    last = now;
-    // It spins on about the way it spins (once it has been pushed at all), at the drive's speed and whatever extra
-    // speed a push gave, the extra easing off.
-    let rate = Math.hypot(...spin);
-    if (rate > 1e-6) axis = spin.map((v) => v / rate);
-    if (axis && dt > 0) {
-      if (clock === null) clock = SPIN.cycle / 4;
-      const was = drive(clock);
-      clock += dt;
-      rate = Math.max(0, drive(clock) + (rate - was) * Math.exp(-dt / SPIN.settle));
-      spin = axis.map((v) => v * rate);
+    function took() {
+      const r = MOTION.latest;
+      if (!r || own) return;
+      turned([r[7] || 0, r[8] || 0, r[9] || 0], [r[4], r[5], r[6]], r[10] || 0);
     }
-    if (reduced.matches) { spin = [0, 0, 0]; axis = null; clock = null; rate = 0; }
-    if (rate > 1e-4 && dt > 0) ring = square(mul(turnBy(apply(VIEW, spin.map((v) => v / rate)), rate * dt), ring));   // (about the phone's axis, as the view has it)
-    const goal = GREY[mood] || 0;
-    gray += (goal - gray) * Math.min(1, dt * 3);
-    if (Math.abs(goal - gray) < 0.003) gray = goal;
-    const glow = reduced.matches ? (mood === 'working' || mood === 'starting' ? 0.4 : 0) : glowNow(now);
-    heart += (glow - heart) * Math.min(1, dt * 6);
-    wake = Math.max(0, wake - dt / 1.3);
-    if (fade) {                                   // (from one palette to the next: eased in and out)
-      const k = Math.min(1, (now - fade.at) / 900), e = k * k * (3 - 2 * k);
-      colors = fade.to.map((to, i) => to.map((v, j) => fade.from[i][j] + (v - fade.from[i][j]) * e));
-      if (k >= 1) { colors = fade.to; fade = null; }
+    MOTION.take = took;
+    // Safari: the page reads it itself, after a first tap (iOS asks for one): rotationRate's beta, gamma, alpha are the
+    // turning about x, y, z, in degrees a second.
+    function moved(e) {
+      const rr = e.rotationRate;
+      if (!rr || rr.alpha == null) return;
+      own = true;
+      const d = Math.PI / 180;
+      const g = e.accelerationIncludingGravity;
+      turned([rr.beta * d, rr.gamma * d, rr.alpha * d], g && g.x != null ? [g.x / 9.81, g.y / 9.81, g.z / 9.81] : null, 'own');
     }
-    const turning = rate > 0;
-    const changing = turning || !!fade || gray !== goal || Math.abs(glow - heart) > 0.002 || wake > 0 || (!reduced.matches && glowNow(now) > 0);
-    if (changing || dirty) {
-      if (lastDrawn && now - lastDrawn < 70) {       // (back to back: how long a frame takes to come)
-        pace = pace * 0.9 + (now - lastDrawn) * 0.1;
-        if (pace > 23 && scale > 0.45) { scale = Math.max(0.45, scale * 0.88); pace = 16.7; }
-        else if (pace < 17.6 && scale < MOST && ++calm > 90) { scale = Math.min(MOST, scale * 1.06); calm = 0; }
+    let listening = false;
+    function listen() {
+      if (listening || native || MOTION.latest || typeof DeviceMotionEvent === 'undefined') return;
+      listening = true;
+      const ask = DeviceMotionEvent.requestPermission;
+      if (typeof ask === 'function') {
+        ask.call(DeviceMotionEvent).then((s) => { if (s === 'granted') window.addEventListener('devicemotion', moved); }).catch(() => { listening = false; });
+      } else window.addEventListener('devicemotion', moved);
+    }
+    document.addEventListener('touchend', listen, { passive: true });      // (Safari: iOS asks for a tap first)
+    document.addEventListener('click', listen, { passive: true });
+
+    // What it shows besides: grey (no model can answer), the heart's glow (starting, working), a flare (ready).
+    let mood = 'idle';
+    let gray = 0;
+    let heart = 0;
+    let wake = 0;
+    const GREY = { idle: 0, stopped: 0.65, starting: 0.3, working: 0 };
+    function glowNow(t) {
+      if (mood === 'working') return 0.45 + 0.4 * Math.sin(t / 1000 * Math.PI / 0.7) ** 2;
+      if (mood === 'starting') return 0.2 + 0.35 * Math.sin(t / 1000 * Math.PI / 1.2) ** 2;
+      return 0;
+    }
+
+    // The size it is drawn at: four-fifths of the screen's points, less while frames come late, back up when they don't.
+    const MOST = 0.8;
+    let scale = DEVICE && DEVICE.tier === 'low' ? 0.6 : DEVICE && DEVICE.tier === 'middle' ? 0.7 : MOST;
+    let pace = 16.7;
+    let lastDrawn = 0;
+    let calm = 0;
+    function size() {
+      const w = Math.max(1, Math.round(window.innerWidth * scale));
+      const h = Math.max(1, Math.round(window.innerHeight * scale));
+      if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; gl.viewport(0, 0, w, h); }
+    }
+    const byColumn = (m) => new Float32Array([m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]]);
+    let drawnOnce = false;                        // (for the app's start log)
+    function draw() {
+      size();
+      gl.uniform2f(U.res, canvas.width, canvas.height);
+      gl.uniformMatrix3fv(U.ring, false, byColumn(tr(ring)));          // (the shader takes the scene into the ring's axes)
+      gl.uniform1f(U.day, day.matches ? 1 : 0);
+      gl.uniform1f(U.gray, gray);
+      gl.uniform1f(U.heart, heart);
+      gl.uniform1f(U.wake, wake);
+      for (let i = 0; i < UT.length; i++) gl.uniform3fv(UT[i], colors[i]);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      if (!drawnOnce) { drawnOnce = true; say(`3D scene: first frame sent, ${canvas.width} x ${canvas.height}`); }
+    }
+    let asked = false;
+    let last = 0;
+    let dirty = true;
+    let broken = false;                           // (it failed, or the phone took its WebGL away: the still sky stays)
+    canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); broken = true; off('The phone took the 3D scene\'s WebGL away.'); });
+    function frame(now) {
+      asked = false;
+      if (broken || document.visibilityState !== 'visible') return;
+      const dt = last ? Math.min(0.1, (now - last) / 1000) : 0;
+      last = now;
+      // It spins as the phone's hold asks, easing onto a new hold.
+      if (dt > 0) { const e = 1 - Math.exp(-dt / TILT.ease); spin = spin.map((v, i) => v + (want[i] - v) * e); }
+      if (reduced.matches) spin = [0, 0, 0];
+      let rate = Math.hypot(...spin);
+      if (rate < 1e-4 && Math.hypot(...want) < 1e-4) { spin = [0, 0, 0]; rate = 0; }
+      if (rate > 1e-4 && dt > 0) ring = square(mul(turnBy(apply(VIEW, spin.map((v) => v / rate)), rate * dt), ring));   // (about the phone's axis, as the view has it)
+      const goal = GREY[mood] || 0;
+      gray += (goal - gray) * Math.min(1, dt * 3);
+      if (Math.abs(goal - gray) < 0.003) gray = goal;
+      const glow = reduced.matches ? (mood === 'working' || mood === 'starting' ? 0.4 : 0) : glowNow(now);
+      heart += (glow - heart) * Math.min(1, dt * 6);
+      wake = Math.max(0, wake - dt / 1.3);
+      if (fade) {                                   // (from one palette to the next: eased in and out)
+        const k = Math.min(1, (now - fade.at) / 900), e = k * k * (3 - 2 * k);
+        colors = fade.to.map((to, i) => to.map((v, j) => fade.from[i][j] + (v - fade.from[i][j]) * e));
+        if (k >= 1) { colors = fade.to; fade = null; }
       }
-      lastDrawn = now;
-      dirty = false;
-      draw();
+      const turning = rate > 0 || Math.hypot(...want) > 0;
+      const changing = turning || !!fade || gray !== goal || Math.abs(glow - heart) > 0.002 || wake > 0 || (!reduced.matches && glowNow(now) > 0);
+      if (changing || dirty) {
+        if (lastDrawn && now - lastDrawn < 70) {       // (back to back: how long a frame takes to come)
+          pace = pace * 0.9 + (now - lastDrawn) * 0.1;
+          if (pace > 23 && scale > 0.45) { scale = Math.max(0.45, scale * 0.88); pace = 16.7; }
+          else if (pace < 17.6 && scale < MOST && ++calm > 90) { scale = Math.min(MOST, scale * 1.06); calm = 0; }
+        }
+        lastDrawn = now;
+        dirty = false;
+        try { draw(); } catch (e) { broken = true; off(`The 3D scene stopped drawing: ${(e && e.message) || e}`); return; }
+      }
+      if (changing) { asked = true; requestAnimationFrame(frame); }
     }
-    if (changing) { asked = true; requestAnimationFrame(frame); }
+    function go() { if (!asked) { asked = true; requestAnimationFrame(frame); } }
+    document.addEventListener('visibilitychange', () => { last = 0; dirty = true; go(); });
+    window.addEventListener('resize', () => { dirty = true; go(); });
+    day.addEventListener('change', () => { dirty = true; go(); });
+    reduced.addEventListener('change', () => { dirty = true; go(); });
+    if (MOTION.latest) took();
+    go();
+    return {
+      state(m) { if (m !== mood) { mood = m; go(); } },
+      wake() { if (!reduced.matches) { wake = 1; go(); } },
+      palette(id) {                                 // (a palette chosen: the scene's colours ease to it, or change at once)
+        const to = tones(PAL.scene(id));
+        if (reduced.matches) { colors = to; fade = null; dirty = true; } else { fade = { from: colors.map((a) => a.slice()), to, at: performance.now() }; }
+        go();
+      },
+      look() { const [axis, angle] = axisAngle(held); return { spin: spin.slice(), want: want.slice(), held: angle, axis, ring: ring.slice(), scale, metal: Array.from(colors[10]) }; },   // (for the checks)
+    };
+  } catch (e) {
+    return off(`The 3D scene couldn't start: ${(e && e.message) || e}`);
   }
-  function go() { if (!asked) { asked = true; requestAnimationFrame(frame); } }
-  document.addEventListener('visibilitychange', () => { last = 0; dirty = true; go(); });
-  window.addEventListener('resize', () => { dirty = true; go(); });
-  day.addEventListener('change', () => { dirty = true; go(); });
-  reduced.addEventListener('change', () => { dirty = true; go(); });
-  if (MOTION.latest) took();
-  go();
-  return {
-    state(m) { if (m !== mood) { mood = m; go(); } },
-    wake() { if (!reduced.matches) { wake = 1; go(); } },
-    palette(id) {                                 // (a palette chosen: the scene's colours ease to it, or change at once)
-      const to = tones(window.PG_PALETTES.scene(id));
-      if (reduced.matches) { colors = to; fade = null; dirty = true; } else { fade = { from: colors.map((a) => a.slice()), to, at: performance.now() }; }
-      go();
-    },
-    look() { return { spin: spin.slice(), ring: ring.slice(), scale, clock, drive: clock === null ? 0 : drive(clock), metal: Array.from(colors[4]) }; },   // (for the checks)
-  };
 })();
 
 // ---- the endpoints
@@ -1798,11 +2104,14 @@ async function probe(ep) {
 
 let looking = false;
 let looked = false;          // (the computer looked at once: until then the status card says it is checking)
+let pinged = false;                             // (the first answer, for the app's start log)
 async function lookHelper() {
   if (looking) return;
   looking = true;
   try {
+    const asked = performance.now();
     const r = await call(null, 'GET', '/ping', undefined, 8000);
+    if (!pinged) { pinged = true; say(`the computer: ${r.offline ? 'not reached' : r.ours ? 'PocketGod answered' : 'answered (' + r.status + ')'} in ${Math.round(performance.now() - asked)} ms`); }
     if (r.offline) { reach = 'none'; helper.state = helper.state === 'ok' ? 'ok' : 'unknown'; return; }
     reach = 'ok';
     if (!r.ours) helper.state = r.status === 502 ? 'off' : 'none';
@@ -2359,7 +2668,7 @@ function noticeFor(ep) {
     if (helper.state === 'key') return { bad: true, ring: 'off', b: 'That phone key is wrong.', act: 'Settings', go: () => goSettings(true) };
   }
   if (!ep) return null;
-  if (unfenced(ep)) return { bad: true, ring: 'off', b: `${ep.name} isn't fenced.`, say: 'The phone sends nothing to an agent outside PocketGod\'s fence on your computer.', act: 'The fence', go: openFence };
+  if (unfenced(ep)) return { bad: true, ring: 'off', b: `${ep.name} isn't fenced.`, say: 'The phone sends nothing to agents outside PocketGod\'s fence on your computer.', act: 'The fence', go: openFence };
   if (ep.fenced && ep.state === 'starting') return { ring: 'starting', b: `${ep.name} is starting`, say: 'in the fence on your computer.', going: true };
   if (ep.fenced && ep.state === 'off') return { bad: true, ring: 'off', b: `${ep.name} didn't start in the fence.`, say: ep.why || '', act: 'The fence', go: openFence };
   if (ep.state === 'off') return { bad: true, ring: 'off', b: `${ep.name} isn't answering.`, say: 'It may not be running on your computer.', act: 'Try again', go: retry };
@@ -3251,7 +3560,7 @@ async function send() {
   const ep = cur.ep;
   if (ep.via === 'helper' && helper.state !== 'ok') { goSettings(true); return; }
   if (unfenced(ep)) { buzz('error'); noteNow(`${ep.name} isn't inside PocketGod's fence, so nothing is sent to it.`); return; }
-  if (files.length) {                                         // (files go with it as text the agent reads)
+  if (files.length) {                                         // (files go with it as text its agent reads)
     const parts = files.map((f) => `[File: ${f.name}]\n\`\`\`\n${f.text}\n\`\`\``);
     box.value = [box.value.trim(), ...parts].filter(Boolean).join('\n\n');
     files = [];
@@ -3922,8 +4231,24 @@ function drawSettings() {
   $('key').value = key;
   drawSettingsStates();
   drawPalettes();
+  drawScene();
   drawPhoneFiles();
   lookGrants();
+  $('built-row').hidden = !DEVICE;
+  if (DEVICE) $('built-for').textContent = [DEVICE.model, DEVICE.system].filter(Boolean).join(', ');
+}
+
+/* The 3D scene, when it is off on this phone (safe mode: guard.js; the iPhone app turns it off when the page stopped
+   or stuck as it opened): why, and a way to turn it back on. */
+function drawScene() {
+  $('scene-group').hidden = !SAFE;
+  if (!SAFE) return;
+  $('scene-line').textContent = 'PocketGod opened without it on this phone, after the page stopped while drawing it.';
+  $('scene-on').onclick = () => {
+    try { localStorage.removeItem('pg.safe'); } catch { /* only the app keeps it */ }
+    if (IOS) native.postMessage({ safe: false });
+    else location.reload();
+  };
 }
 
 // ---- colors: the palettes (palettes.js), each a little scene of its own; the one picked is applied at once (the
@@ -3931,12 +4256,16 @@ function drawSettings() {
 const darkNow = window.matchMedia('(prefers-color-scheme: dark)');
 function drawPalettes() {
   const box = $('palettes');
+  const none = !PAL.list.length;                // (the palettes didn't come: the stylesheet's own colours stay)
+  for (const id of ['palettes', 'palettes-foot']) $(id).hidden = none;
+  box.previousElementSibling.hidden = none;
+  if (none) return;
   const day = !darkNow.matches;
   if (box.dataset.day !== String(day) || !box.children.length) {
     box.innerHTML = '';
-    for (const p of window.PG_PALETTES.list) {
-      const c = window.PG_PALETTES.swatch(p.id, day);
-      const b = el('button', 'swatch', `<span class="sw-art" aria-hidden="true" style="--a:${c.top};--b:${c.mid};--c:${c.hor};--f1:${c.tile1};--f2:${c.tile2};--m:${c.metal};--h:${c.heart}"><span class="sw-ring"></span></span><span class="sw-name">${esc(p.name)}</span>`);
+    for (const p of PAL.list) {
+      const c = PAL.swatch(p.id, day);
+      const b = el('button', 'swatch', `<span class="sw-art" aria-hidden="true" style="--a:${c.top};--b:${c.mid};--c:${c.hor};--f1:${c.tile1};--f2:${c.tile2};--m:${c.metal};--h:${c.heart};--h2:${c.heart2}"><span class="sw-ring"></span></span><span class="sw-name">${esc(p.name)}</span>`);
       b.type = 'button';
       b.dataset.id = p.id;
       b.setAttribute('role', 'radio');
@@ -3945,19 +4274,19 @@ function drawPalettes() {
     }
     box.dataset.day = String(day);
   }
-  const now = window.PG_PALETTES.current();
+  const now = PAL.current();
   for (const b of box.children) {
     const on = b.dataset.id === now;
     b.classList.toggle('on', on);
     b.setAttribute('aria-checked', String(on));
   }
-  const p = window.PG_PALETTES.get(now);
+  const p = PAL.get(now);
   $('palettes-now').textContent = p ? p.name : '';
 }
 function pickPalette(id) {
-  if (id === window.PG_PALETTES.current()) return;
+  if (id === PAL.current()) return;
   buzz('select');
-  const change = () => { window.PG_PALETTES.apply(id); drawPalettes(); };
+  const change = () => { PAL.apply(id); drawPalettes(); };
   if (document.startViewTransition && !reduced.matches) document.startViewTransition(change); else change();
   scene.palette(id);
 }
@@ -4370,7 +4699,7 @@ function drawFence() {
   admin.hidden = !f.admin;
   admin.innerHTML = '';
   if (f.admin) {
-    const row = el('div', 'row wrap', `<span class="st-text"><span class="st-name">Once, on your computer</span><span class="st-line">An agent in the fence can't reach your model there yet. In an Administrator window, run:</span><code class="cmd">${esc(f.admin)}</code></span>`);
+    const row = el('div', 'row wrap', `<span class="st-text"><span class="st-name">Once, on your computer</span><span class="st-line">Agents in the fence can't reach your model there yet. In an Administrator window, run:</span><code class="cmd">${esc(f.admin)}</code></span>`);
     const b = el('button', 'pill quiet', 'Copy');
     b.type = 'button';
     b.onclick = async () => { if (await copyText(f.admin)) { label(b, 'Copied'); buzz('success'); setTimeout(() => label(b, 'Copy'), 1600); } };
@@ -4454,7 +4783,7 @@ function noteSettings(text) {
   enter(n, 0);
   setTimeout(() => { n.className = 'foot'; drawPhoneFiles(); }, 5000);
 }
-/* One of an agent's requests for this phone's files: (ok, text) as the agent reads it. */
+/* One of the agents' requests for this phone's files: (ok, text) as that agent reads it. */
 async function phoneTool(tool, args) {
   if (!native) return { ok: false, text: 'PocketGod is open in a browser on the phone, which can\'t reach its files.' };
   const path = String((args || {}).path || '').replace(/^\/+/, '');
@@ -4510,9 +4839,11 @@ function begin() {
   setInterval(phoneWork, 5000);
 }
 fit();
+say(`palette ${PAL.current()}; first screen: ${SETUP ? 'the computer\'s address' : onboarding ? 'welcome' : 'chats'}`);
 if (SETUP) setup();
 else if (onboarding) onboard();
 else { $('setup').hidden = true; begin(); }
+BOOT.done();                                    // (started: guard.js tells the app, two frames on)
 </script>
 </body>
 </html>

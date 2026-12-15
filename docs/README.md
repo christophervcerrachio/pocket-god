@@ -12,7 +12,7 @@ iPhone or Android                         the computer (over Tailscale)
 |  the page, full screen:   |             |                   key-checked; passes on to:           |
 |  chats, the model, the    |             |                   /e/<id>/... an endpoint (its key)    |
 |  ring behind (src/), in   |             |                   /e/harness/... its own agent (here)  |
-|  the palette picked       |             |                   /e/<agent>/... an agent in the fence |
+|  the palette picked       |             |                   /e/<agent>/... agents in the fence   |
 |  the phone's files: read  | <---------- |                   /phone/... the agents' requests for  |
 |  what you let, write only |             |                     the phone's files                  |
 |  in Downloads             |             |                   /models...  the launchers            |
@@ -24,12 +24,13 @@ iPhone or Android                         the computer (over Tailscale)
 
 | Page | What it explains |
 | --- | --- |
-| [setup-for-agents.md](setup-for-agents.md) | Setting PocketGod up on a computer, step by step, with a check for each step: for an agent, or a person |
+| [setup-for-agents.md](setup-for-agents.md) | Setting PocketGod up on a computer, step by step, with a check for each step: for any agent, or a person |
 | [pc-side.md](pc-side.md) | PocketGod on the computer: the door, its routes, its window, its settings (`pocket-god.json`, every field), what it finds by itself |
-| [endpoints.md](endpoints.md) | The two kinds of endpoint (a model's server, an agent with chats and runs), what PocketGod asks of each |
+| [endpoints.md](endpoints.md) | The two kinds of endpoint (a model's server, or agents with chats and runs), what PocketGod asks of each |
 | [harness.md](harness.md) | PocketGod's own agent: the loop, the tools, what it may read and write, asking first, its chats |
 | [fence.md](fence.md) | The fence: Windows' app sandbox around every agent's work, its proof at each start, agents run inside it |
 | [phone-files.md](phone-files.md) | Your phone's files for the agents: what they can do, how a request travels, iPhone and Android |
 | [app.md](app.md) | The app: the iPhone shell, the screens, chats with agents and models, what is kept on the phone |
 | [android.md](android.md) | The Android app: what it does, installing it, how it is built, its key |
 | [building.md](building.md) | Building the page, the iPhone app and the Android app from source |
+| [index.md](index.md) | The project's web page, when GitHub Pages serves this folder (`_config.yml`, `_layouts/`) |

@@ -1,32 +1,31 @@
-"""PocketGod on a computer: play.cmd runs it, in a window that stays open while the phone needs it.
+"""PocketGod on a computer: play.cmd runs it, in a window that stays open while the phone needs it. It is the
+phone's way to this computer over Tailscale, and nothing else (no page here, no browser tab: the app carries the page):
 
-It does three things:
-
-  1. The page on this computer, for this computer only: http://127.0.0.1:8770/index.html (the next free port up to
-     8780 when that one is taken), opened in the browser.
-  2. The phone's way in, on http://127.0.0.1:8095: Tailscale Serve hands it to one's own devices as
+  1. The phone's way in, on http://127.0.0.1:8095: Tailscale Serve hands it to one's own devices as
      https://<computer>.<tailnet>.ts.net/pocket-god (tailscale serve --bg --set-path=/pocket-god 8095), the path taken
      off. Every request carries the phone's key (X-PocketGod-Key); a missing or wrong one is turned away.
-  3. Behind that door, as its settings say (settings.py, pocket-god.json):
+  2. Behind that door, as its settings say (settings.py, pocket-god.json):
        /e/<id>/...        an endpoint on this computer (a model's or agent's server): passed on with its own key
                           added, only the paths it allows; answers come back as they come (a stream of events).
        /models...         the launchers: which runs, start, switch, stop (models.py).
        /skills            the skills in the skills folder (each SKILL.md's name and description).
        /media?path=...    a picture an answer named (MEDIA:<path>): only a picture, and only from the pictures folders.
        /e/harness/...     PocketGod's own agent (harness.py): its chats and runs, the loop run here.
-       /e/<agent>/...     an agent PocketGod started in its fence (fence.py), through its relay.
+       /e/<agent>/...     each agent PocketGod started in its fence (fence.py), through its relay.
        /status            PocketGod's version, each endpoint (its kind, runs or chat; whether it answers; whether it
                           is fenced), and the fence (whether it holds, what its proof found).
        /phone/next, /phone/answer   the phone takes the agents' requests for its files, and answers (phone.py).
-       /phone-tools/call  (the agents' key, not the phone's) an agent in the fence asks for the phone's files.
+       /phone-tools/call  (the agents' key, not the phone's) agents in the fence ask for the phone's files.
        /ping              (no key needed) PocketGod's version, and whether the key sent is right.
-     With a fence that is required (the default), an agent outside it (an endpoint of the runs kind) is turned
+     With a fence that is required (the default), any agent outside it (an endpoint of the runs kind) is turned
      away (403 not_fenced): the phone uses only fenced agents.
-     The page on this computer reaches the same door at /pocket-god/... on its own port.
+  3. The window: the phone's key at each start (type it in the app's Settings; keys.py), this computer's address on
+     the tailnet, whether Tailscale Serve hands /pocket-god to PocketGod (the command that makes it so, when it
+     doesn't), the fence, and what the phone asks for.
 
 Its folder (keys.json, pocket-god.json): POCKET_GOD_STATE when set; else runtime\\state\\pocket-god in the nearest
 folder above it that has a runtime\\state folder (a workspace that keeps its tools' state there); else
-~/.pocket-god. In the window: "new key" makes a new phone key; "keys" shows the keys made for endpoints again; "find" looks for
+~/.pocket-god (its keys in keys\\, which the fence can't read). In the window: "new key" makes a new phone key; "keys" shows the keys made for endpoints again; "find" looks for
 model servers on this computer and adds those found to the settings (discover.py: done by itself at the first start,
 when the settings are made); "reload" reads the settings again (they are also read again when they change). At each
 start the window also says this computer's address on the tailnet, and whether Tailscale Serve hands /pocket-god to
@@ -35,14 +34,13 @@ standard library only.
 
     py launch\\serve.py            (play.cmd runs it)
 
-Settings for a test: POCKET_GOD_STATE, POCKET_GOD_PHONE_PORT, POCKET_GOD_NO_BROWSER=1.
+Settings for a test: POCKET_GOD_STATE, POCKET_GOD_PHONE_PORT.
 """
 
 import sys
 
 sys.dont_write_bytecode = True               # (a build folder is never changed, not even by a __pycache__)
 
-import functools                                                                     # noqa: E402
 import http.client                                                                   # noqa: E402
 import http.server                                                                   # noqa: E402
 import json                                                                          # noqa: E402
@@ -53,7 +51,6 @@ import threading                                                                
 import time                                                                          # noqa: E402
 import urllib.parse                                                                  # noqa: E402
 import urllib.request                                                                # noqa: E402
-import webbrowser                                                                    # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -66,9 +63,6 @@ from phone import Phone                                                         
 import discover                                                                      # noqa: E402
 
 BUILD = os.path.dirname(HERE)
-DIST = os.path.join(BUILD, 'dist')
-PAGE_PORT = 8770
-SPARE = range(PAGE_PORT + 1, PAGE_PORT + 11)
 PHONE_PORT = int(os.environ.get('POCKET_GOD_PHONE_PORT') or 8095)
 MAX_BODY = 12_000_000                         # (photos: up to 4 at 1600 px, as the app sends them)
 PICTURES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif',
@@ -133,7 +127,7 @@ class Desk:
 
     def own_ports(self):
         """The ports PocketGod itself, and what its settings already name, take: never looked at as found."""
-        ports = {PHONE_PORT, PAGE_PORT, *SPARE}
+        ports = {PHONE_PORT}
         for e in self.settings.endpoints() if os.path.exists(self.settings.path) else []:
             port = urllib.parse.urlsplit(e['url']).port
             if port:
@@ -150,8 +144,8 @@ class Desk:
             more = f', and {len(m["models"]) - 1} more' if len(m['models']) > 1 else ''
             say(f'Found a model server: {m["url"]}, serving {", ".join(m["models"][:1]) or "models"}{more}{kept}')
         for a in found['agents']:
-            say(f'Found an agent\'s server: {a["url"]}{" (it asks for a key)" if a["key"] else ""}. The phone uses an '
-                'agent inside the fence, which PocketGod starts itself: docs/fence.md says how.')
+            say(f'Found a server for agents: {a["url"]}{" (it asks for a key)" if a["key"] else ""}. The phone uses '
+                'agents inside the fence, which PocketGod starts itself: docs/fence.md says how.')
         if not found['models'] and not found['agents']:
             say('Nothing new answers on the usual ports here (what the settings name already is left out). Start your '
                 'model server, then type "find"; or add it to the settings by hand (README.md, "PocketGod on your '
@@ -160,7 +154,7 @@ class Desk:
     # ---- the fence and the agents in it
 
     def fence_ports(self):
-        """The ports an agent in the fence needs to reach on this computer: PocketGod's door (the phone's files), and
+        """The ports agents in the fence need to reach on this computer: PocketGod's door (the phone's files), and
         the models' own server."""
         out = [("PocketGod's door", PHONE_PORT)]
         port = self.settings.models().get('port')
@@ -296,7 +290,7 @@ class Desk:
             if launchers and self.on_models_port(e):
                 row.update(kind='chat', models=True)      # (the models' own server: the phone shows the model, not it)
             elif s['kind'] == 'runs':
-                row['fenced'] = False                     # (an agent PocketGod didn't start in its fence)
+                row['fenced'] = False                     # (one PocketGod didn't start in its fence)
             out.append(row)
         for a in list(self.agents.values()):
             out.append({'id': a.id, 'name': a.name, 'kind': 'runs', 'fenced': True,
@@ -414,11 +408,11 @@ class Desk:
         h.wfile.write(data)
 
     def phone_tools(self, h):
-        """An agent in the fence asking for the phone's files (fenced.py mcp), with the key PocketGod gave it."""
+        """A fenced agent asking for the phone's files (fenced.py mcp), with the key PocketGod gave it."""
         given = h.headers.get('X-PocketGod-Tools-Key') or ''
         body = h.read_body()
         if not secrets.compare_digest(given, self.tools_key):
-            return h.send_json(401, {'error': {'type': 'key', 'message': 'Not an agent PocketGod started.'}})
+            return h.send_json(401, {'error': {'type': 'key', 'message': 'Not one of the agents PocketGod started.'}})
         try:
             a = json.loads(body or b'{}')
         except ValueError:
@@ -427,7 +421,7 @@ class Desk:
         return h.send_json(200, {'ok': ok, 'text': text})
 
     def pass_agent(self, h, method, agent, path, query, body):
-        """A request to an agent in the fence, through its relay; the answer back as it comes."""
+        """A request to a fenced agent, through its relay; the answer back as it comes."""
         headers = {'Accept': h.headers.get('Accept') or '*/*'}
         if body is not None:
             headers['Content-Type'] = h.headers.get('Content-Type') or 'application/json'
@@ -490,11 +484,10 @@ class Desk:
         h.pass_back(r, c)
 
 
-class Handler(http.server.SimpleHTTPRequestHandler):
-    """Both ports: the phone's door (all of it), and on the page's port the page as well."""
+class Handler(http.server.BaseHTTPRequestHandler):
+    """The phone's door."""
     protocol_version = 'HTTP/1.1'
     desk = None          # set in main()
-    page = False         # True on the page's port
 
     def end_headers(self):
         self.send_header('Cache-Control', 'no-store')
@@ -537,7 +530,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.close_connection = True       # (the phone went away: the run goes on without it)
 
     def pass_pieces(self, status, head, pieces):
-        """An answer that comes in pieces (an agent in the fence, through its relay), back as it comes."""
+        """An answer that comes in pieces (a fenced agent, through its relay), back as it comes."""
         try:
             self.send_response(status)
             for k, v in head:
@@ -585,7 +578,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         inside = None
         if p == '/pocket-god' or p.startswith('/pocket-god/') or p.startswith('/pocket-god?'):
             inside = p[len('/pocket-god'):] or '/'
-        elif not self.page:
+        else:
             inside = p                          # (Tailscale Serve takes /pocket-god off before it passes it on)
         if inside is not None:
             self.path_inside = inside
@@ -594,8 +587,6 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             except (ConnectionError, TimeoutError):
                 self.close_connection = True
                 return None
-        if self.page and method == 'GET':
-            return super().do_GET()
         return self.send_json(404, {'error': {'type': 'not_found', 'message': f'No {method} {p} here.'}})
 
     def do_GET(self):
@@ -629,9 +620,8 @@ def already_ours(port):
         return False
 
 
-def listen(port, page, desk):
-    handler = type('PageHandler' if page else 'PhoneHandler', (Handler,), {'desk': desk, 'page': page})
-    handler = functools.partial(handler, directory=DIST) if page else handler
+def listen(port, desk):
+    handler = type('PhoneHandler', (Handler,), {'desk': desk})
     try:
         return Server(('127.0.0.1', port), handler)
     except OSError:
@@ -644,10 +634,12 @@ def window_commands(desk):
             line = input().strip().lower()
         except (EOFError, OSError):
             return
-        if line in ('new key', 'newkey', 'key'):
+        if line in ('new key', 'newkey'):
             key = desk.keys.new_phone_key()
-            say(f"Your new phone key: {key}  (shown this once: type it in PocketGod's Settings on your phone; the old "
-                'one no longer works)')
+            say(f"Your new phone key: {key}  (type it in PocketGod's Settings on your phone; the old one no longer "
+                'works. This window shows it at each start.)')
+        elif line == 'key':
+            say(f'Your phone key: {desk.keys.phone_key()}')
         elif line == 'keys':
             made = [e for e in desk.settings.endpoints() if e['key'] == 'make']
             for e in made:
@@ -666,60 +658,43 @@ def window_commands(desk):
             desk.settings.fresh()
             say(f'Settings read again: {desk.settings.summary()}.')
         elif line:
-            say('Type "new key" for a new phone key, "keys" for the keys made for endpoints, "find" to look for model '
-                'servers on this computer, or "reload" to read the settings again. Close this window to stop.')
+            say('Type "key" to see the phone key again, "new key" for a new one, "keys" for the keys made for endpoints, '
+                '"find" to look for model servers on this computer, or "reload" to read the settings again. Close this '
+                'window to stop.')
 
 
 def main():
-    if not os.path.isfile(os.path.join(DIST, 'index.html')):
-        print(f'There is no page to open: {os.path.join(DIST, "index.html")} is missing.')
-        return 1
     desk = Desk()
-    print(f'PocketGod {desk.version} on this computer', flush=True)
+    print(f'PocketGod {desk.version} on this computer: your phone\'s way in, over Tailscale', flush=True)
     print(f'Its settings: {desk.settings.path}  ({desk.settings.summary()})'
           + ('\n  Made now: what was found on this computer is in them; add the rest there (README.md, "PocketGod on '
              'your computer").' if desk.made_settings else ''), flush=True)
     if desk.found:
         desk.tell_found(desk.found)
-    phone = listen(PHONE_PORT, False, desk)
-    if phone is None and already_ours(PHONE_PORT):
-        print('PocketGod is already running on this computer, in another window: its page opens in the browser.')
-        if not os.environ.get('POCKET_GOD_NO_BROWSER'):
-            webbrowser.open(f'http://127.0.0.1:{PAGE_PORT}/index.html')
+    phone = listen(PHONE_PORT, desk)
+    if phone is None:
+        if already_ours(PHONE_PORT):
+            print('PocketGod is already running on this computer, in another window: that one is your phone\'s way in.')
+        else:
+            print(f'Port {PHONE_PORT} is taken by another program: your phone can\'t reach PocketGod until it is free.')
         try:
             input('Press Enter to close this window.')
         except EOFError:
             pass
-        return 0
-    page = None
-    for port in (PAGE_PORT, *SPARE):
-        page = listen(port, True, desk)
-        if page:
-            break
-    if page is None:
-        print(f'Ports {PAGE_PORT} to {SPARE[-1]} are all taken: close another PocketGod window and open it again.')
         return 1
-    address = f'http://127.0.0.1:{page.server_address[1]}/index.html'
-    print(f'The page on this computer: {address}', flush=True)
-    if phone:
-        print(f"Your phone's way in: port {PHONE_PORT}, which Tailscale Serve hands out as /pocket-god.", flush=True)
-        threading.Thread(target=phone.serve_forever, daemon=True).start()
-        threading.Thread(target=discover.tell, args=(PHONE_PORT, say), daemon=True).start()
-    else:
-        print(f'Port {PHONE_PORT} is taken by another program: your phone can\'t reach PocketGod until it is free.',
-              flush=True)
-    if desk.shown_key:
-        print(f'\nYour phone key: {desk.shown_key}\n  Shown this once: type it in PocketGod\'s Settings on your '
-              'phone. (Lost it? Type "new key" here.)\n', flush=True)
+    print(f"Your phone's way in: port {PHONE_PORT}, which Tailscale Serve hands out as /pocket-god.", flush=True)
+    print(f'\nYour phone key: {desk.shown_key}\n  Type it in PocketGod\'s Settings on your phone (once: the app keeps it). '
+          'This window shows it at each start; "new key" makes another.'
+          + ('\n  It is new: PocketGod kept only a fingerprint of the one before, which could be shown just once, so the '
+             'app needs this one.' if desk.keys.remade else '') + '\n', flush=True)
+    threading.Thread(target=discover.tell, args=(PHONE_PORT, say), daemon=True).start()
     threading.Thread(target=desk.harness.ready, daemon=True).start()     # (its window line, and the lock tried)
     threading.Thread(target=desk.watch, daemon=True).start()
     threading.Thread(target=window_commands, args=(desk,), daemon=True).start()
     print('Leave this window open while you use PocketGod from your phone; closing it stops PocketGod here.\n',
           flush=True)
-    if not os.environ.get('POCKET_GOD_NO_BROWSER'):
-        webbrowser.open(address)
     try:
-        page.serve_forever()
+        phone.serve_forever()
     except KeyboardInterrupt:
         pass
     return 0

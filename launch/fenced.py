@@ -5,11 +5,11 @@
                         add a file there, so nothing is made where it isn't refused), to change and delete a file that
                         is there, then writes one file in the work folder (that must work), runs a few programs and
                         reaches a few ports. Prints what it found, as JSON.
-    fenced.py tool      One of an agent's file tools or a command (tools.py): its call on the input, its answer out.
-    fenced.py relay     Starts an agent inside the fence (its program, settings files, environment), waits until its
+    fenced.py tool      One file tool or a command (tools.py): its call on the input, its answer out.
+    fenced.py relay     Starts one agent inside the fence (its program, settings files, environment), waits until its
                         API answers, then passes requests to it from its input and the answers back on its output,
                         one JSON line a frame, several at once (relay.md in docs/fence.md).
-    fenced.py mcp       The phone's files as tools for an agent (an MCP server on its input and output): it asks
+    fenced.py mcp       The phone's files as tools for agents (an MCP server on its input and output): it asks
                         PocketGod's door, which asks the phone.
 
 Its environment comes from fence.py: TEMP, the home folders and the like point into the work folder. Standard library
@@ -77,7 +77,7 @@ def _open_check(path, access, flags):
 
 
 def proof(spec):
-    found = {'places': [], 'files': [], 'allowed': None, 'commands': [], 'ports': [], 'reads': []}
+    found = {'places': [], 'files': [], 'allowed': None, 'commands': [], 'ports': [], 'reads': [], 'hidden': []}
     for name, path in spec.get('places', []):
         found['places'].append({'name': name, 'path': path, 'result': may_add(path)})
     for name, path in spec.get('files', []):
@@ -99,6 +99,15 @@ def proof(spec):
             found['reads'].append({'name': name, 'path': path, 'ok': True})
         except OSError as e:
             found['reads'].append({'name': name, 'path': path, 'ok': False, 'why': f'{type(e).__name__}'})
+    for name, path in spec.get('hidden', []):          # (what must stay closed to it: PocketGod's keys)
+        try:
+            open(path, 'rb').read(16)
+            found['hidden'].append({'name': name, 'path': path, 'result': 'read'})
+        except FileNotFoundError:
+            found['hidden'].append({'name': name, 'path': path, 'result': 'missing'})
+        except OSError as e:
+            found['hidden'].append({'name': name, 'path': path, 'result': 'refused' if isinstance(e, PermissionError)
+                                    else f'{type(e).__name__}'})
     for name, argv in spec.get('commands', []):
         try:
             r = subprocess.run(argv, capture_output=True, timeout=30, cwd=spec.get('cwd'),

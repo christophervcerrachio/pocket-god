@@ -25,14 +25,22 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, w
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { devices } from './devices.mjs';
 import { plist, unzipEntry, zip } from './ipa-files.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 const NAME = 'PocketGod';
 const BUNDLE = 'app.pocketgod.PocketGod';
-/** The oldest iOS it runs on. */
-const OLDEST = '16.4';
+/** The iPhone it is built for (devices.json): it installs on that iOS and newer, and its code is built for it. */
+let phone;
+try {
+  phone = devices(root).iphone;
+} catch (e) {
+  console.error(e.message);
+  process.exit(1);
+}
+const OLDEST = phone.min;
 
 let page;
 try {
@@ -48,11 +56,12 @@ const inputsFile = `${out}.inputs`;
 /** The app's icon, at the two sizes an iPhone shows it. */
 const ICONS = [2, 3].map((x) => `AppIcon60x60@${x}x.png`);
 
-/** The fingerprint of what the app is made from (text files with their line ends made LF first), and its version. */
+/** The fingerprint of what the app is made from (text files with their line ends made LF first), its version, and the
+ *  iPhone it is built for. */
 function fingerprint() {
-  const hash = createHash('sha256').update(`version ${version}\n`);
+  const hash = createHash('sha256').update(`version ${version}\n`).update(`iphone ${JSON.stringify(phone)}\n`);
   const files = ['ios/app.c', 'ios/system.h', ...ICONS.map((name) => `ios/${name}`),
-    'scripts/build-ipa.mjs', 'scripts/ipa-files.mjs',
+    'scripts/build-ipa.mjs', 'scripts/ipa-files.mjs', 'scripts/devices.mjs',
     ...readdirSync(join(root, 'ios', 'sdk')).sort().map((name) => `ios/sdk/${name}`)];
   for (const name of files) {
     let data = readFileSync(join(root, name));
@@ -82,7 +91,7 @@ if (!here(process.env.CLANG ?? 'clang') || !here(process.env.LD64 ?? 'ld64.lld')
   }
   console.error(`LLVM's clang and ld64.lld aren't on this computer, and dist/${NAME}-${version}.ipa can't be kept: `
     + (!made ? 'there is none.' : !carried || !carried.equals(page) ? 'it carries another page than dist/index.html.'
-      : 'it was made from other files than these.')
+      : 'it was made from other files than these, or for another iPhone (devices.json).')
     + ' Install LLVM 15 or newer (llvm.org), or say where it is with CLANG and LD64.');
   process.exit(1);
 }
@@ -133,8 +142,13 @@ const info = plist({
   DTPlatformName: 'iphoneos',
   LSRequiresIPhoneOS: true,
   MinimumOSVersion: OLDEST,
-  // An iPhone.
+  // An iPhone (an iPad runs it as one).
   UIDeviceFamily: [1],
+  // What it was built for (devices.json), told to the page before it runs (ios/app.c): the iPhone, its iOS, and how
+  // hard its chip is (the 3D scene starts smaller on an older one).
+  PGModel: phone.model,
+  PGSystem: `iOS ${phone.ios}`,
+  PGTier: phone.tier,
   UIRequiredDeviceCapabilities: ['arm64'],
   UISupportedInterfaceOrientations: ['UIInterfaceOrientationPortrait'],
   // A launch screen of the system's own, light or dark as the phone is: without one, the app would be shown at an old
@@ -173,4 +187,4 @@ const files = [
 ];
 writeFileSync(out, zip([{ name: 'Payload/' }, { name: app }, ...files]));
 writeFileSync(inputsFile, `${fingerprint()}\nThe fingerprint of the files ${NAME} ${version}'s app was made from (scripts/build-ipa.mjs).\n`);
-console.log(`dist/${NAME}-${version}.ipa  ${(statSync(out).size / 1024).toFixed(0)} kB: iOS ${OLDEST} or newer, unsigned, for sideloading`);
+console.log(`dist/${NAME}-${version}.ipa  ${(statSync(out).size / 1024).toFixed(0)} kB: for ${phone.model}, iOS ${OLDEST} or newer, unsigned, for sideloading`);

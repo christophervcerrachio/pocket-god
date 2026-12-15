@@ -20,6 +20,22 @@ const HOME = location.origin;
 const native = (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.pocketgod)
   || (window.PocketGodAndroid ? { postMessage: (m) => window.PocketGodAndroid.post(typeof m === 'string' ? m : JSON.stringify(m)) } : null);
 const SETUP = location.hostname === 'pocketgod.invalid';      // (the app, opened before it has an address)
+// The start, watched (guard.js): what went wrong while starting, and whether the 3D scene is off on this phone (the
+// iPhone app turns it off when the page stopped or stuck as it opened: ios/app.c).
+const BOOT = window.PG_BOOT || { errors: [], safe: null, done() {}, note() {}, log() {} };
+const say = (text) => { try { if (BOOT.log) BOOT.log(text); } catch { /* (only words for the app's start log) */ } };
+const SAFE = BOOT.safe === 'no-scene';
+const IOS = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.pocketgod);
+// The phone the app was built for, as the iPhone or Android app tells it before the page runs (devices.json, at the
+// build): {model, system, tier}. Shown in Settings; the 3D scene starts smaller on an older chip.
+const DEVICE = window.PG_DEVICE || null;
+// The palettes (palettes.js), or, should they not have come, Gilded's scene alone.
+const PAL = window.PG_PALETTES || {
+  list: [], get: () => null, current: () => 'gilded', apply: () => 'gilded', swatch: () => ({}),
+  scene: () => ({ skyN: [0.012, 0.02, 0.07, 0.10, 0.07, 0.26, 1.10, 0.42, 0.12], skyD: [0.22, 0.42, 0.80, 0.55, 0.68, 0.90, 1.00, 0.70, 0.40],
+    floorN: [0.03, 0.04, 0.10, 0.80, 0.74, 0.64], floorD: [0.12, 0.16, 0.30, 0.95, 0.92, 0.84], metal: [1.0, 0.70, 0.22],
+    heart: [1.0, 0.58, 0.20], sun: [1.0, 0.75, 0.45], wake: [1.0, 0.835, 0.571] }),
+};
 const $ = (id) => document.getElementById(id);
 
 // ---- what the phone keeps (storage may throw or come back empty: then it lives in memory only)
@@ -135,354 +151,371 @@ function baseOf(address) {
 // ---- the scene: the app's ring, ray-traced live behind everything (WebGL), as 1990s ray-tracers drew it
 
 /* A gold torus with a chrome heart over a checkered floor, under a dusk sky (a daylit one in light mode), seen as it
-   always was. The ring spins like a flywheel on a breathing drive, with momentum: the first turn of the phone sets it
-   spinning the same way, about the same axis, and from then on its own speed swings from very fast to very slow and
-   back, over and over (a cycle of 14 s, easing in and out: a cosine, on a log scale, so the slow end lasts as long as
-   the fast one). A turn or a flick pushes it by as much as the phone turned, and pushes add up as a real spin's would:
-   one the same way spins it much faster, one across tips its spin over (the new tilt stays), one against it brakes it
-   or swings it back. The extra speed a push gave eases off (a third of it left after 3 s), back onto the drive's
-   speed, about the same axis, so each flick shows plainly and passes. Only a deliberate turn pushes (a hand's tremor
-   doesn't); nothing else ever turns it.
+   always was. The phone alone turns the ring, as a hand on a dial: held turned from where it was when reading began
+   (the app opening, or coming back to the front), the phone keeps the ring spinning about that same axis, the same
+   way, for as long as it is held so, faster the further it is turned (TILT: 3 radians a second for each radian past a
+   few degrees, at most 9: a quarter turn of the phone, about one and a quarter turns of the ring a second). Turned on
+   to a new angle, the ring eases onto the new spin over about a third of a second, so a change shows without a jolt;
+   held back where it began, it comes to a stop. It has no motion of its own.
    How the phone turns comes from the iPhone app itself at each frame (pgMotion: the gyroscope's rate, from CoreMotion,
-   there from the first frame, no tap first); in Safari, from the page's own reading (device motion, after a first tap,
-   as iOS asks). The glass over the scene catches its light as the phone tilts (--sheen-x, --sheen-y). With Reduce
-   Motion the ring holds still. It greys while no model can answer, its heart glows while one is starting or working,
-   and it flares once when one is ready. Drawn while something moves, at most at the screen's rate, at a size that
-   keeps up (four-fifths of the screen's points, less if frames come late). Where WebGL is missing, a still gradient
-   stands in. */
+   once the page has started; its count of starts says when reading began again); in Safari, from the page's own
+   reading (device motion, after a first tap, as iOS asks). The turn since reading began is the gyroscope's rate added
+   up, about the phone's axes as they were then. The glass over the scene catches its light as the phone tilts
+   (--sheen-x, --sheen-y). With Reduce Motion the ring holds still. It greys while no model can answer, its heart glows
+   while one is starting or working, and it flares once when one is ready. Drawn while something moves, at most at the
+   screen's rate, at a size that keeps up (four-fifths of the screen's points, less if frames come late). Where WebGL is
+   missing, a still gradient stands in. */
 const MOTION = { latest: null, take: null };       // (readings that came before the scene was made: the newest one)
 window.pgMotion = (...r) => { MOTION.latest = r; if (MOTION.take) MOTION.take(); };
-const SPIN = {
-  push: 4,               // the spin a turn of the phone gives: radians a second of spin for each radian it turned
-  slow: 0.3,             // the drive's slowest (radians a second: a turn in about 20 s)
-  fast: 9,               // the drive's fastest (radians a second: about a turn and a half a second)
-  cycle: 14,             // seconds from fast to slow and back to fast
-  settle: 3,             // how long the extra speed a push gave takes to ease off (seconds, to a third of it)
-  most: 16,              // never faster than this (radians a second: about two and a half turns a second)
-  deliberate: 0.3,       // the phone turning faster than this pushes (radians a second); slower is a hand's tremor
+const TILT = {
+  gain: 3,               // the ring's spin, radians a second, for each radian the phone is held turned
+  dead: 0.05,            // turned less than this (radians: about 3 degrees), as good as where it began
+  most: 9,               // never faster than this (radians a second: about a turn and a half a second)
+  ease: 0.35,            // seconds the spin takes to come to a new hold (to about two thirds of the way)
 };
-// The drive's speed at t seconds of its own clock (which starts at the first push, a quarter of the way in: half-way
-// between slow and fast, on its way up).
-const drive = (t) => SPIN.slow * (SPIN.fast / SPIN.slow) ** ((1 - Math.cos(2 * Math.PI * t / SPIN.cycle)) / 2);
 const scene = (() => {
+  const none = { state() {}, wake() {}, palette() {}, look() { return {}; } };
+  const off = (why) => { document.documentElement.classList.add('no-scene'); say(`3D scene off${why ? ': ' + why : ''}`); if (why) BOOT.errors.push(why); return none; };
+  if (SAFE) return off();
   const canvas = $('scene');
   let gl = null;
   try { gl = canvas.getContext('webgl', { antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'low-power', preserveDrawingBuffer: false }); } catch { gl = null; }
-  const none = { state() {}, wake() {}, palette() {}, look() { return {}; } };
-  if (!gl) { document.documentElement.classList.add('no-scene'); return none; }
-  const VERT = 'attribute vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }';
-  const FRAG = `precision highp float;
-uniform vec2 uRes; uniform mat3 uRing; uniform float uDay; uniform float uGray; uniform float uHeart; uniform float uWake;
-uniform vec3 uSkyN[3]; uniform vec3 uSkyD[3]; uniform vec3 uFloorN[2]; uniform vec3 uFloorD[2];
-uniform vec3 uMetal; uniform vec3 uHeartC; uniform vec3 uSun; uniform vec3 uWakeC;
-const vec3 SUN = vec3(-0.62, 0.22, -0.55);
-const float FLOOR = -1.55;
-const float BOUND = 1.42;                 // (a sphere the ring and its heart fit in, however the ring is turned)
-float obj(vec3 p, out float m) {
-  vec3 q = uRing * p;
-  float t = length(vec2(length(q.xy) - 1.15, q.z)) - 0.2;
-  float b = length(p) - 0.42;
-  m = t < b ? 1.0 : 2.0;
-  return min(t, b);
-}
-vec3 nrm(vec3 p) {
-  float m; vec2 e = vec2(0.0012, 0.0);
-  return normalize(vec3(obj(p + e.xyy, m) - obj(p - e.xyy, m), obj(p + e.yxy, m) - obj(p - e.yxy, m), obj(p + e.yyx, m) - obj(p - e.yyx, m)));
-}
-vec2 bound(vec3 o, vec3 d) {             // (where a ray is inside the bounding sphere: near, far; far < 0 if never)
-  float b = dot(o, d), c = dot(o, o) - BOUND * BOUND, h = b * b - c;
-  if (h < 0.0) return vec2(0.0, -1.0);
-  h = sqrt(h);
-  return vec2(max(-b - h, 0.0), -b + h);
-}
-float hitObj(vec3 o, vec3 d, out float m) {
-  m = -1.0;
-  vec2 s = bound(o, d);
-  if (s.y < 0.0) return -1.0;
-  float t = s.x;
-  for (int i = 0; i < 72; i++) {
-    float mm; float h = obj(o + d * t, mm);
-    if (h < 0.0006 * (1.0 + t)) { m = mm; return t; }
-    t += h;
-    if (t > s.y) break;
+  if (!gl) return off('no WebGL here');
+  say('3D scene: WebGL ready, building its shader');
+  try {
+    const VERT = 'attribute vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }';
+    const FRAG = `precision highp float;
+  uniform vec2 uRes; uniform mat3 uRing; uniform float uDay; uniform float uGray; uniform float uHeart; uniform float uWake;
+  uniform vec3 uSkyN0; uniform vec3 uSkyN1; uniform vec3 uSkyN2; uniform vec3 uSkyD0; uniform vec3 uSkyD1; uniform vec3 uSkyD2;
+uniform vec3 uFloorN0; uniform vec3 uFloorN1; uniform vec3 uFloorD0; uniform vec3 uFloorD1;
+  uniform vec3 uMetal; uniform vec3 uHeartC; uniform vec3 uSun; uniform vec3 uWakeC;
+  const vec3 SUN = vec3(-0.62, 0.22, -0.55);
+  const float FLOOR = -1.55;
+  const float BOUND = 1.42;                 // (a sphere the ring and its heart fit in, however the ring is turned)
+  float obj(vec3 p, out float m) {
+    vec3 q = uRing * p;
+    float t = length(vec2(length(q.xy) - 1.15, q.z)) - 0.2;
+    float b = length(p) - 0.42;
+    m = t < b ? 1.0 : 2.0;
+    return min(t, b);
   }
-  return -1.0;
-}
-float shade(vec3 o, vec3 d) {             // (the soft shadow the ring and its heart cast on the floor)
-  vec2 s = bound(o, d);
-  if (s.y < 0.0) return 1.0;
-  float r = 1.0, t = max(s.x, 0.03), m;
-  for (int i = 0; i < 36; i++) {
-    float h = obj(o + d * t, m);
-    if (h < 0.001) return 0.1;
-    r = min(r, 12.0 * h / t);
-    t += clamp(h, 0.02, 0.5);
-    if (t > s.y) break;
+  vec3 nrm(vec3 p) {
+    float m; vec2 e = vec2(0.0012, 0.0);
+    return normalize(vec3(obj(p + e.xyy, m) - obj(p - e.xyy, m), obj(p + e.yxy, m) - obj(p - e.yxy, m), obj(p + e.yyx, m) - obj(p - e.yyx, m)));
   }
-  return clamp(r, 0.1, 1.0);
-}
-float checker(vec2 p, float w) {          // a checkerboard filtered over the pixel's footprint (no shimmer far off)
-  vec2 i = 2.0 * (abs(fract((p - 0.5 * w) * 0.5) - 0.5) - abs(fract((p + 0.5 * w) * 0.5) - 0.5)) / w;
-  return 0.5 - 0.5 * i.x * i.y;
-}
-vec3 sky(vec3 d) {
-  vec3 sun = normalize(SUN);
-  float y = clamp(d.y, -0.2, 1.0);
-  vec3 top = mix(uSkyN[0], uSkyD[0], uDay);
-  vec3 mid = mix(uSkyN[1], uSkyD[1], uDay);
-  vec3 hor = mix(uSkyN[2], uSkyD[2], uDay);
-  vec3 c = y > 0.12 ? mix(mid, top, clamp((y - 0.12) / 0.7, 0.0, 1.0)) : mix(hor, mid, clamp(y / 0.12, 0.0, 1.0));
-  float s = clamp(dot(d, sun), 0.0, 1.0);
-  return c + uSun * (pow(s, 400.0) * 6.0 + pow(s, 12.0) * 0.35);
-}
-void main() {
-  vec3 sun = normalize(SUN);
-  vec2 uv = (gl_FragCoord.xy - 0.5 * uRes) / uRes.x;
-  vec3 eye = vec3(0.0, 0.42, 6.6);
-  vec3 fw = normalize(vec3(0.0, -0.12, 0.0) - eye);
-  vec3 rt = normalize(vec3(-fw.z, 0.0, fw.x)), up = cross(rt, fw);
-  vec3 o = eye, d = normalize(rt * uv.x + up * (uv.y + 0.12) + fw * 2.3);
-  vec3 col = vec3(0.0), thr = vec3(1.0);
-  float far = 0.0;                          // (how far the ray has gone: what it meets after a bounce is seen blurrier)
-  for (int b = 0; b < 3; b++) {
-    float m; float t = hitObj(o, d, m);
-    float tf = d.y < -1e-4 ? (FLOOR - o.y) / d.y : -1.0;
-    if (tf > 0.0 && tf < 45.0 && (m < 0.0 || tf < t)) { t = tf; m = 0.0; }
-    if (m < 0.0) { col += thr * sky(d); break; }
-    vec3 p = o + d * t;
-    vec3 n = m == 0.0 ? vec3(0.0, 1.0, 0.0) : nrm(p);
-    vec3 r = reflect(d, n);
-    float fog = clamp(1.0 - exp(-0.0009 * t * t), 0.0, 1.0);
-    float amb = 0.18 + 0.12 * n.y;
-    far += t;
-    if (m == 0.0) {
-      float odd = checker(p.xz * 1.1, max(0.02, (far * 2.4 + float(b) * 16.0) / uRes.x));   // (seen in the gold, softer)
-      vec3 base = mix(mix(uFloorN[0], uFloorD[0], uDay), mix(uFloorN[1], uFloorD[1], uDay), odd);
-      float dif = max(dot(n, sun), 0.0) * shade(p + n * 0.003, sun);
-      col += thr * mix(base * (amb + dif * 0.95), sky(d), fog) * 0.82;
-      thr *= 0.18 * (1.0 - fog);
-    } else if (m == 1.0) {
-      float fres = 0.65 + 0.35 * pow(1.0 - clamp(dot(n, -d), 0.0, 1.0), 5.0);
-      float spec = pow(clamp(dot(r, sun), 0.0, 1.0), 90.0) * 3.0;
-      col += thr * (spec * (0.4 + 0.6 * uSun) + uMetal * (amb * 0.3 + max(dot(n, sun), 0.0) * 0.18) * (1.0 + uWake * 1.6));
-      thr *= uMetal * fres;
-    } else {
-      float spec = pow(clamp(dot(r, sun), 0.0, 1.0), 200.0) * 4.0;
-      float face = clamp(dot(n, -d), 0.0, 1.0);
-      col += thr * (vec3(spec) + uHeartC * uHeart * (0.25 + 1.1 * face * face));
-      thr *= 0.92 - 0.4 * uHeart;
+  vec2 bound(vec3 o, vec3 d) {             // (where a ray is inside the bounding sphere: near, far; far < 0 if never)
+    float b = dot(o, d), c = dot(o, o) - BOUND * BOUND, h = b * b - c;
+    if (h < 0.0) return vec2(0.0, -1.0);
+    h = sqrt(h);
+    return vec2(max(-b - h, 0.0), -b + h);
+  }
+  float hitObj(vec3 o, vec3 d, out float m) {
+    m = -1.0;
+    vec2 s = bound(o, d);
+    if (s.y < 0.0) return -1.0;
+    float t = s.x;
+    for (int i = 0; i < 72; i++) {
+      float mm; float h = obj(o + d * t, mm);
+      if (h < 0.0006 * (1.0 + t)) { m = mm; return t; }
+      t += h;
+      if (t > s.y) break;
     }
-    o = p + n * 0.004; d = r;
-    if (b == 2) col += thr * sky(d);
+    return -1.0;
   }
-  col = col / (1.0 + col);
-  col = pow(col, vec3(0.5)) * 1.18;
-  col += uWake * 0.10 * uWakeC;
-  col = mix(col, vec3(dot(col, vec3(0.3, 0.59, 0.11))), uGray);
-  gl_FragColor = vec4(col, 1.0);
-}`;
-  const shader = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
-  const prog = gl.createProgram();
-  gl.attachShader(prog, shader(gl.VERTEX_SHADER, VERT));
-  gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, FRAG));
-  gl.linkProgram(prog);
-  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { document.documentElement.classList.add('no-scene'); return none; }
-  gl.useProgram(prog);
-  const buf = gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-  const at = gl.getAttribLocation(prog, 'p');
-  gl.enableVertexAttribArray(at);
-  gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
-  const u = (name) => gl.getUniformLocation(prog, name);
-  const U = { res: u('uRes'), ring: u('uRing'), day: u('uDay'), gray: u('uGray'), heart: u('uHeart'), wake: u('uWake'),
-    skyN: u('uSkyN'), skyD: u('uSkyD'), floorN: u('uFloorN'), floorD: u('uFloorD'), metal: u('uMetal'), heartC: u('uHeartC'),
-    sun: u('uSun'), wakeC: u('uWakeC') };
-  // The palette's colours (palettes.js): as they are drawn now, and, while one changes to another, from where to where.
-  const tones = (p) => [p.skyN, p.skyD, p.floorN, p.floorD, p.metal, p.heart, p.sun, p.wake].map((a) => Float32Array.from(a));
-  let colors = tones(window.PG_PALETTES.scene(window.PG_PALETTES.current()));
-  let fade = null;                              // {from, to, at}: a change of palette, eased over 0.9 s
-  const day = window.matchMedia('(prefers-color-scheme: light)');
+  float shade(vec3 o, vec3 d) {             // (the soft shadow the ring and its heart cast on the floor)
+    vec2 s = bound(o, d);
+    if (s.y < 0.0) return 1.0;
+    float r = 1.0, t = max(s.x, 0.03), m;
+    for (int i = 0; i < 36; i++) {
+      float h = obj(o + d * t, m);
+      if (h < 0.001) return 0.1;
+      r = min(r, 12.0 * h / t);
+      t += clamp(h, 0.02, 0.5);
+      if (t > s.y) break;
+    }
+    return clamp(r, 0.1, 1.0);
+  }
+  float checker(vec2 p, float w) {          // a checkerboard filtered over the pixel's footprint (no shimmer far off)
+    vec2 i = 2.0 * (abs(fract((p - 0.5 * w) * 0.5) - 0.5) - abs(fract((p + 0.5 * w) * 0.5) - 0.5)) / w;
+    return 0.5 - 0.5 * i.x * i.y;
+  }
+  vec3 sky(vec3 d) {
+    vec3 sun = normalize(SUN);
+    float y = clamp(d.y, -0.2, 1.0);
+    vec3 top = mix(uSkyN0, uSkyD0, uDay);
+    vec3 mid = mix(uSkyN1, uSkyD1, uDay);
+    vec3 hor = mix(uSkyN2, uSkyD2, uDay);
+    vec3 c = y > 0.12 ? mix(mid, top, clamp((y - 0.12) / 0.7, 0.0, 1.0)) : mix(hor, mid, clamp(y / 0.12, 0.0, 1.0));
+    float s = clamp(dot(d, sun), 0.0, 1.0);
+    return c + uSun * (pow(s, 400.0) * 6.0 + pow(s, 12.0) * 0.35);
+  }
+  void main() {
+    vec3 sun = normalize(SUN);
+    vec2 uv = (gl_FragCoord.xy - 0.5 * uRes) / uRes.x;
+    vec3 eye = vec3(0.0, 0.42, 6.6);
+    vec3 fw = normalize(vec3(0.0, -0.12, 0.0) - eye);
+    vec3 rt = normalize(vec3(-fw.z, 0.0, fw.x)), up = cross(rt, fw);
+    vec3 o = eye, d = normalize(rt * uv.x + up * (uv.y + 0.12) + fw * 2.3);
+    vec3 col = vec3(0.0), thr = vec3(1.0);
+    float far = 0.0;                          // (how far the ray has gone: what it meets after a bounce is seen blurrier)
+    for (int b = 0; b < 3; b++) {
+      float m; float t = hitObj(o, d, m);
+      float tf = d.y < -1e-4 ? (FLOOR - o.y) / d.y : -1.0;
+      if (tf > 0.0 && tf < 45.0 && (m < 0.0 || tf < t)) { t = tf; m = 0.0; }
+      if (m < 0.0) { col += thr * sky(d); break; }
+      vec3 p = o + d * t;
+      vec3 n = m == 0.0 ? vec3(0.0, 1.0, 0.0) : nrm(p);
+      vec3 r = reflect(d, n);
+      float fog = clamp(1.0 - exp(-0.0009 * t * t), 0.0, 1.0);
+      float amb = 0.18 + 0.12 * n.y;
+      far += t;
+      if (m == 0.0) {
+        float odd = checker(p.xz * 1.1, max(0.02, (far * 2.4 + float(b) * 16.0) / uRes.x));   // (seen in the gold, softer)
+        vec3 base = mix(mix(uFloorN0, uFloorD0, uDay), mix(uFloorN1, uFloorD1, uDay), odd);
+        float dif = max(dot(n, sun), 0.0) * shade(p + n * 0.003, sun);
+        col += thr * mix(base * (amb + dif * 0.95), sky(d), fog) * 0.82;
+        thr *= 0.18 * (1.0 - fog);
+      } else if (m == 1.0) {
+        float fres = 0.65 + 0.35 * pow(1.0 - clamp(dot(n, -d), 0.0, 1.0), 5.0);
+        float spec = pow(clamp(dot(r, sun), 0.0, 1.0), 90.0) * 3.0;
+        col += thr * (spec * (0.4 + 0.6 * uSun) + uMetal * (amb * 0.3 + max(dot(n, sun), 0.0) * 0.18) * (1.0 + uWake * 1.6));
+        thr *= uMetal * fres;
+      } else {
+        float spec = pow(clamp(dot(r, sun), 0.0, 1.0), 200.0) * 4.0;
+        float face = clamp(dot(n, -d), 0.0, 1.0);
+        col += thr * (vec3(spec) + uHeartC * uHeart * (0.25 + 1.1 * face * face));
+        thr *= 0.92 - 0.4 * uHeart;
+      }
+      o = p + n * 0.004; d = r;
+      if (b == 2) col += thr * sky(d);
+    }
+    col = col / (1.0 + col);
+    col = pow(col, vec3(0.5)) * 1.18;
+    col += uWake * 0.10 * uWakeC;
+    col = mix(col, vec3(dot(col, vec3(0.3, 0.59, 0.11))), uGray);
+    gl_FragColor = vec4(col, 1.0);
+  }`;
+    const shader = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+    const built = performance.now();
+    const prog = gl.createProgram();
+    gl.attachShader(prog, shader(gl.VERTEX_SHADER, VERT));
+    gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, FRAG));
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return off(`The 3D scene's shader didn't build on this phone: ${gl.getProgramInfoLog(prog) || 'no reason given'}`);
+    say(`3D scene: shader built in ${Math.round(performance.now() - built)} ms`);
+    gl.useProgram(prog);
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    const at = gl.getAttribLocation(prog, 'p');
+    gl.enableVertexAttribArray(at);
+    gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
+    const u = (name) => gl.getUniformLocation(prog, name);
+    const U = { res: u('uRes'), ring: u('uRing'), day: u('uDay'), gray: u('uGray'), heart: u('uHeart'), wake: u('uWake') };
+    // The palette's colours (palettes.js), each its own vec3 (iOS 16's WebGL is uneasy with uniform arrays): as they are
+    // drawn now, and, while one changes to another, from where to where. Their order: TONES.
+    const TONES = ['uSkyN0', 'uSkyN1', 'uSkyN2', 'uSkyD0', 'uSkyD1', 'uSkyD2', 'uFloorN0', 'uFloorN1', 'uFloorD0', 'uFloorD1',
+      'uMetal', 'uHeartC', 'uSun', 'uWakeC'];
+    const UT = TONES.map(u);
+    const three = (a, i) => Float32Array.from(a.slice(i * 3, i * 3 + 3));
+    const tones = (p) => [three(p.skyN, 0), three(p.skyN, 1), three(p.skyN, 2), three(p.skyD, 0), three(p.skyD, 1), three(p.skyD, 2),
+      three(p.floorN, 0), three(p.floorN, 1), three(p.floorD, 0), three(p.floorD, 1), three(p.metal, 0), three(p.heart, 0), three(p.sun, 0),
+      three(p.wake, 0)];
+    let colors = tones(PAL.scene(PAL.current()));
+    let fade = null;                              // {from, to, at}: a change of palette, eased over 0.9 s
+    const day = window.matchMedia('(prefers-color-scheme: light)');
 
-  // 3 x 3 rotations, row by row.
-  const mul = (a, b) => [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => { const r = i - i % 3, c = i % 3; return a[r] * b[c] + a[r + 1] * b[c + 3] + a[r + 2] * b[c + 6]; });
-  const tr = (a) => [a[0], a[3], a[6], a[1], a[4], a[7], a[2], a[5], a[8]];
-  const apply = (m, v) => [m[0] * v[0] + m[1] * v[1] + m[2] * v[2], m[3] * v[0] + m[4] * v[1] + m[5] * v[2], m[6] * v[0] + m[7] * v[1] + m[8] * v[2]];
-  const rx = (t) => [1, 0, 0, 0, Math.cos(t), -Math.sin(t), 0, Math.sin(t), Math.cos(t)];
-  const ry = (t) => [Math.cos(t), 0, Math.sin(t), 0, 1, 0, -Math.sin(t), 0, Math.cos(t)];
-  const turnBy = (w, a) => {                    // (a turn by angle a about the unit axis w)
-    const [x, y, z] = w, c = Math.cos(a), s = Math.sin(a), k = 1 - c;
-    return [c + x * x * k, x * y * k - z * s, x * z * k + y * s, y * x * k + z * s, c + y * y * k, y * z * k - x * s, z * x * k - y * s, z * y * k + x * s, c + z * z * k];
-  };
-  const square = (m) => {                       // (kept a true rotation as turns add up)
-    let a = [m[0], m[3], m[6]];
-    let b = [m[1], m[4], m[7]];
-    const la = Math.hypot(...a); a = a.map((v) => v / la);
-    const d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; b = b.map((v, i) => v - d * a[i]);
-    const lb = Math.hypot(...b); b = b.map((v) => v / lb);
-    const c = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-    return [a[0], b[0], c[0], a[1], b[1], c[1], a[2], b[2], c[2]];
-  };
-  // The view, as the shader has it: the phone's axes (x across, y up, z out of the screen) in the scene's.
-  const fw = [0, -0.54, -6.6].map((v) => v / Math.hypot(0, 0.54, 6.6));
-  const rt = [1, 0, 0];
-  const upv = [rt[1] * fw[2] - rt[2] * fw[1], rt[2] * fw[0] - rt[0] * fw[2], rt[0] * fw[1] - rt[1] * fw[0]];
-  const VIEW = [rt[0], upv[0], -fw[0], rt[1], upv[1], -fw[1], rt[2], upv[2], -fw[2]];
-  let ring = tr(mul(rx(0.32), ry(0.55)));      // the ring's pose (its axes in the scene's): as it always stood, to begin with
-  let spin = [0, 0, 0];                         // how it spins now (radians a second, about the phone's axes)
-  let axis = null;                              // the way it spins (kept when a push brings it to a stop, for a moment)
-  let clock = null;                             // the drive's own clock (seconds; from the first push)
-  let heard = 0;                                // when the last reading came
-  let own = false;                              // reading device motion here (Safari), not given it by the app
-  let sheen = [-1, -1];                         // where the glass's sheen is (per cent across, down)
-  function turned(r, g) {                        // (r: the phone's turning about its own axes, radians a second)
-    const now = performance.now();
-    const dt = heard ? Math.min(0.1, (now - heard) / 1000) : 1 / 60;
-    heard = now;
-    if (!reduced.matches && Math.hypot(r[0], r[1], r[2]) > SPIN.deliberate) {     // (a deliberate turn: a push)
-      spin = spin.map((v, i) => v + r[i] * SPIN.push * dt);
-      const s = Math.hypot(...spin);
-      if (s > SPIN.most) spin = spin.map((v) => v * SPIN.most / s);
-      go();
+    // 3 x 3 rotations, row by row.
+    const mul = (a, b) => [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => { const r = i - i % 3, c = i % 3; return a[r] * b[c] + a[r + 1] * b[c + 3] + a[r + 2] * b[c + 6]; });
+    const tr = (a) => [a[0], a[3], a[6], a[1], a[4], a[7], a[2], a[5], a[8]];
+    const apply = (m, v) => [m[0] * v[0] + m[1] * v[1] + m[2] * v[2], m[3] * v[0] + m[4] * v[1] + m[5] * v[2], m[6] * v[0] + m[7] * v[1] + m[8] * v[2]];
+    const rx = (t) => [1, 0, 0, 0, Math.cos(t), -Math.sin(t), 0, Math.sin(t), Math.cos(t)];
+    const ry = (t) => [Math.cos(t), 0, Math.sin(t), 0, 1, 0, -Math.sin(t), 0, Math.cos(t)];
+    const turnBy = (w, a) => {                    // (a turn by angle a about the unit axis w)
+      const [x, y, z] = w, c = Math.cos(a), s = Math.sin(a), k = 1 - c;
+      return [c + x * x * k, x * y * k - z * s, x * z * k + y * s, y * x * k + z * s, c + y * y * k, y * z * k - x * s, z * x * k - y * s, z * y * k + x * s, c + z * z * k];
+    };
+    const square = (m) => {                       // (kept a true rotation as turns add up)
+      let a = [m[0], m[3], m[6]];
+      let b = [m[1], m[4], m[7]];
+      const la = Math.hypot(...a); a = a.map((v) => v / la);
+      const d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; b = b.map((v, i) => v - d * a[i]);
+      const lb = Math.hypot(...b); b = b.map((v) => v / lb);
+      const c = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+      return [a[0], b[0], c[0], a[1], b[1], c[1], a[2], b[2], c[2]];
+    };
+    // The view, as the shader has it: the phone's axes (x across, y up, z out of the screen) in the scene's.
+    const fw = [0, -0.54, -6.6].map((v) => v / Math.hypot(0, 0.54, 6.6));
+    const rt = [1, 0, 0];
+    const upv = [rt[1] * fw[2] - rt[2] * fw[1], rt[2] * fw[0] - rt[0] * fw[2], rt[0] * fw[1] - rt[1] * fw[0]];
+    const VIEW = [rt[0], upv[0], -fw[0], rt[1], upv[1], -fw[1], rt[2], upv[2], -fw[2]];
+    let ring = tr(mul(rx(0.32), ry(0.55)));      // the ring's pose (its axes in the scene's): as it always stood, to begin with
+    const I = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+    let held = I;                                 // the phone's turn since reading began (its axes then, as rows)
+    let began = null;                             // which start of reading that counts from
+    let want = [0, 0, 0];                         // the spin the phone's hold asks for (radians a second, its axes then)
+    let spin = [0, 0, 0];                         // the spin now, easing onto that
+    let heard = 0;                                // when the last reading came
+    let own = false;                              // reading device motion here (Safari), not given it by the app
+    let sheen = [-1, -1];                         // where the glass's sheen is (per cent across, down)
+    // A turn's axis and angle (radians), from its matrix.
+    function axisAngle(m) {
+      const c = Math.max(-1, Math.min(1, (m[0] + m[4] + m[8] - 1) / 2));
+      const a = Math.acos(c);
+      if (a < 1e-6) return [[0, 0, 1], 0];
+      let v = [m[7] - m[5], m[2] - m[6], m[3] - m[1]];
+      if (Math.hypot(...v) < 1e-6) v = [Math.sqrt(Math.max(0, (m[0] + 1) / 2)), Math.sqrt(Math.max(0, (m[4] + 1) / 2)), Math.sqrt(Math.max(0, (m[8] + 1) / 2))];
+      const n = Math.hypot(...v);
+      return [v.map((x) => x / n), a];
     }
-    if (g && Math.hypot(...g) > 0.3) {
-      // The glass catches the light from above: its sheen slides the other way the phone leans (no drawing needed).
-      const want = reduced.matches ? [30, 0] : [Math.round(50 - 60 * g[0]), Math.round(50 + 60 * g[1])];
-      if (Math.abs(want[0] - sheen[0]) + Math.abs(want[1] - sheen[1]) >= 2) {
-        sheen = want;
-        document.documentElement.style.setProperty('--sheen-x', want[0] + '%');
-        document.documentElement.style.setProperty('--sheen-y', want[1] + '%');
+    function turned(r, g, start) {                 // (r: the phone's turning about its own axes, radians a second)
+      const now = performance.now();
+      const dt = heard ? Math.min(0.1, (now - heard) / 1000) : 1 / 60;
+      heard = now;
+      if (start !== began) { began = start; held = I; }               // (reading began again: held from here)
+      const w = Math.hypot(r[0], r[1], r[2]);
+      if (w > 1e-6) held = square(mul(held, turnBy(r.map((v) => v / w), w * dt)));
+      const [ax, angle] = axisAngle(held);
+      const k = reduced.matches ? 0 : Math.min(TILT.most, TILT.gain * Math.max(0, angle - TILT.dead));
+      const before = want;
+      want = ax.map((v) => v * k);
+      if (k > 0 || Math.hypot(...before) > 0 || Math.hypot(...spin) > 0) go();
+      if (g && Math.hypot(...g) > 0.3) {
+        // The glass catches the light from above: its sheen slides the other way the phone leans (no drawing needed).
+        const want = reduced.matches ? [30, 0] : [Math.round(50 - 60 * g[0]), Math.round(50 + 60 * g[1])];
+        if (Math.abs(want[0] - sheen[0]) + Math.abs(want[1] - sheen[1]) >= 2) {
+          sheen = want;
+          document.documentElement.style.setProperty('--sheen-x', want[0] + '%');
+          document.documentElement.style.setProperty('--sheen-y', want[1] + '%');
+        }
       }
     }
-  }
-  function took() {
-    const r = MOTION.latest;
-    if (!r || own) return;
-    turned([r[7] || 0, r[8] || 0, r[9] || 0], [r[4], r[5], r[6]]);
-  }
-  MOTION.take = took;
-  // Safari: the page reads it itself, after a first tap (iOS asks for one): rotationRate's beta, gamma, alpha are the
-  // turning about x, y, z, in degrees a second.
-  function moved(e) {
-    const rr = e.rotationRate;
-    if (!rr || rr.alpha == null) return;
-    own = true;
-    const d = Math.PI / 180;
-    const g = e.accelerationIncludingGravity;
-    turned([rr.beta * d, rr.gamma * d, rr.alpha * d], g && g.x != null ? [g.x / 9.81, g.y / 9.81, g.z / 9.81] : null);
-  }
-  let listening = false;
-  function listen() {
-    if (listening || native || MOTION.latest || typeof DeviceMotionEvent === 'undefined') return;
-    listening = true;
-    const ask = DeviceMotionEvent.requestPermission;
-    if (typeof ask === 'function') {
-      ask.call(DeviceMotionEvent).then((s) => { if (s === 'granted') window.addEventListener('devicemotion', moved); }).catch(() => { listening = false; });
-    } else window.addEventListener('devicemotion', moved);
-  }
-  document.addEventListener('touchend', listen, { passive: true });      // (Safari: iOS asks for a tap first)
-  document.addEventListener('click', listen, { passive: true });
-
-  // What it shows besides: grey (no model can answer), the heart's glow (starting, working), a flare (ready).
-  let mood = 'idle';
-  let gray = 0;
-  let heart = 0;
-  let wake = 0;
-  const GREY = { idle: 0, stopped: 0.65, starting: 0.3, working: 0 };
-  function glowNow(t) {
-    if (mood === 'working') return 0.45 + 0.4 * Math.sin(t / 1000 * Math.PI / 0.7) ** 2;
-    if (mood === 'starting') return 0.2 + 0.35 * Math.sin(t / 1000 * Math.PI / 1.2) ** 2;
-    return 0;
-  }
-
-  // The size it is drawn at: four-fifths of the screen's points, less while frames come late, back up when they don't.
-  const MOST = 0.8;
-  let scale = MOST;
-  let pace = 16.7;
-  let lastDrawn = 0;
-  let calm = 0;
-  function size() {
-    const w = Math.max(1, Math.round(window.innerWidth * scale));
-    const h = Math.max(1, Math.round(window.innerHeight * scale));
-    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; gl.viewport(0, 0, w, h); }
-  }
-  const byColumn = (m) => new Float32Array([m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]]);
-  function draw() {
-    size();
-    gl.uniform2f(U.res, canvas.width, canvas.height);
-    gl.uniformMatrix3fv(U.ring, false, byColumn(tr(ring)));          // (the shader takes the scene into the ring's axes)
-    gl.uniform1f(U.day, day.matches ? 1 : 0);
-    gl.uniform1f(U.gray, gray);
-    gl.uniform1f(U.heart, heart);
-    gl.uniform1f(U.wake, wake);
-    const [skyN, skyD, floorN, floorD, metal, heartC, sun, wakeC] = colors;
-    gl.uniform3fv(U.skyN, skyN); gl.uniform3fv(U.skyD, skyD); gl.uniform3fv(U.floorN, floorN); gl.uniform3fv(U.floorD, floorD);
-    gl.uniform3fv(U.metal, metal); gl.uniform3fv(U.heartC, heartC); gl.uniform3fv(U.sun, sun); gl.uniform3fv(U.wakeC, wakeC);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-  }
-  let asked = false;
-  let last = 0;
-  let dirty = true;
-  function frame(now) {
-    asked = false;
-    if (document.visibilityState !== 'visible') return;
-    const dt = last ? Math.min(0.1, (now - last) / 1000) : 0;
-    last = now;
-    // It spins on about the way it spins (once it has been pushed at all), at the drive's speed and whatever extra
-    // speed a push gave, the extra easing off.
-    let rate = Math.hypot(...spin);
-    if (rate > 1e-6) axis = spin.map((v) => v / rate);
-    if (axis && dt > 0) {
-      if (clock === null) clock = SPIN.cycle / 4;
-      const was = drive(clock);
-      clock += dt;
-      rate = Math.max(0, drive(clock) + (rate - was) * Math.exp(-dt / SPIN.settle));
-      spin = axis.map((v) => v * rate);
+    function took() {
+      const r = MOTION.latest;
+      if (!r || own) return;
+      turned([r[7] || 0, r[8] || 0, r[9] || 0], [r[4], r[5], r[6]], r[10] || 0);
     }
-    if (reduced.matches) { spin = [0, 0, 0]; axis = null; clock = null; rate = 0; }
-    if (rate > 1e-4 && dt > 0) ring = square(mul(turnBy(apply(VIEW, spin.map((v) => v / rate)), rate * dt), ring));   // (about the phone's axis, as the view has it)
-    const goal = GREY[mood] || 0;
-    gray += (goal - gray) * Math.min(1, dt * 3);
-    if (Math.abs(goal - gray) < 0.003) gray = goal;
-    const glow = reduced.matches ? (mood === 'working' || mood === 'starting' ? 0.4 : 0) : glowNow(now);
-    heart += (glow - heart) * Math.min(1, dt * 6);
-    wake = Math.max(0, wake - dt / 1.3);
-    if (fade) {                                   // (from one palette to the next: eased in and out)
-      const k = Math.min(1, (now - fade.at) / 900), e = k * k * (3 - 2 * k);
-      colors = fade.to.map((to, i) => to.map((v, j) => fade.from[i][j] + (v - fade.from[i][j]) * e));
-      if (k >= 1) { colors = fade.to; fade = null; }
+    MOTION.take = took;
+    // Safari: the page reads it itself, after a first tap (iOS asks for one): rotationRate's beta, gamma, alpha are the
+    // turning about x, y, z, in degrees a second.
+    function moved(e) {
+      const rr = e.rotationRate;
+      if (!rr || rr.alpha == null) return;
+      own = true;
+      const d = Math.PI / 180;
+      const g = e.accelerationIncludingGravity;
+      turned([rr.beta * d, rr.gamma * d, rr.alpha * d], g && g.x != null ? [g.x / 9.81, g.y / 9.81, g.z / 9.81] : null, 'own');
     }
-    const turning = rate > 0;
-    const changing = turning || !!fade || gray !== goal || Math.abs(glow - heart) > 0.002 || wake > 0 || (!reduced.matches && glowNow(now) > 0);
-    if (changing || dirty) {
-      if (lastDrawn && now - lastDrawn < 70) {       // (back to back: how long a frame takes to come)
-        pace = pace * 0.9 + (now - lastDrawn) * 0.1;
-        if (pace > 23 && scale > 0.45) { scale = Math.max(0.45, scale * 0.88); pace = 16.7; }
-        else if (pace < 17.6 && scale < MOST && ++calm > 90) { scale = Math.min(MOST, scale * 1.06); calm = 0; }
+    let listening = false;
+    function listen() {
+      if (listening || native || MOTION.latest || typeof DeviceMotionEvent === 'undefined') return;
+      listening = true;
+      const ask = DeviceMotionEvent.requestPermission;
+      if (typeof ask === 'function') {
+        ask.call(DeviceMotionEvent).then((s) => { if (s === 'granted') window.addEventListener('devicemotion', moved); }).catch(() => { listening = false; });
+      } else window.addEventListener('devicemotion', moved);
+    }
+    document.addEventListener('touchend', listen, { passive: true });      // (Safari: iOS asks for a tap first)
+    document.addEventListener('click', listen, { passive: true });
+
+    // What it shows besides: grey (no model can answer), the heart's glow (starting, working), a flare (ready).
+    let mood = 'idle';
+    let gray = 0;
+    let heart = 0;
+    let wake = 0;
+    const GREY = { idle: 0, stopped: 0.65, starting: 0.3, working: 0 };
+    function glowNow(t) {
+      if (mood === 'working') return 0.45 + 0.4 * Math.sin(t / 1000 * Math.PI / 0.7) ** 2;
+      if (mood === 'starting') return 0.2 + 0.35 * Math.sin(t / 1000 * Math.PI / 1.2) ** 2;
+      return 0;
+    }
+
+    // The size it is drawn at: four-fifths of the screen's points, less while frames come late, back up when they don't.
+    const MOST = 0.8;
+    let scale = DEVICE && DEVICE.tier === 'low' ? 0.6 : DEVICE && DEVICE.tier === 'middle' ? 0.7 : MOST;
+    let pace = 16.7;
+    let lastDrawn = 0;
+    let calm = 0;
+    function size() {
+      const w = Math.max(1, Math.round(window.innerWidth * scale));
+      const h = Math.max(1, Math.round(window.innerHeight * scale));
+      if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; gl.viewport(0, 0, w, h); }
+    }
+    const byColumn = (m) => new Float32Array([m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]]);
+    let drawnOnce = false;                        // (for the app's start log)
+    function draw() {
+      size();
+      gl.uniform2f(U.res, canvas.width, canvas.height);
+      gl.uniformMatrix3fv(U.ring, false, byColumn(tr(ring)));          // (the shader takes the scene into the ring's axes)
+      gl.uniform1f(U.day, day.matches ? 1 : 0);
+      gl.uniform1f(U.gray, gray);
+      gl.uniform1f(U.heart, heart);
+      gl.uniform1f(U.wake, wake);
+      for (let i = 0; i < UT.length; i++) gl.uniform3fv(UT[i], colors[i]);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      if (!drawnOnce) { drawnOnce = true; say(`3D scene: first frame sent, ${canvas.width} x ${canvas.height}`); }
+    }
+    let asked = false;
+    let last = 0;
+    let dirty = true;
+    let broken = false;                           // (it failed, or the phone took its WebGL away: the still sky stays)
+    canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); broken = true; off('The phone took the 3D scene\'s WebGL away.'); });
+    function frame(now) {
+      asked = false;
+      if (broken || document.visibilityState !== 'visible') return;
+      const dt = last ? Math.min(0.1, (now - last) / 1000) : 0;
+      last = now;
+      // It spins as the phone's hold asks, easing onto a new hold.
+      if (dt > 0) { const e = 1 - Math.exp(-dt / TILT.ease); spin = spin.map((v, i) => v + (want[i] - v) * e); }
+      if (reduced.matches) spin = [0, 0, 0];
+      let rate = Math.hypot(...spin);
+      if (rate < 1e-4 && Math.hypot(...want) < 1e-4) { spin = [0, 0, 0]; rate = 0; }
+      if (rate > 1e-4 && dt > 0) ring = square(mul(turnBy(apply(VIEW, spin.map((v) => v / rate)), rate * dt), ring));   // (about the phone's axis, as the view has it)
+      const goal = GREY[mood] || 0;
+      gray += (goal - gray) * Math.min(1, dt * 3);
+      if (Math.abs(goal - gray) < 0.003) gray = goal;
+      const glow = reduced.matches ? (mood === 'working' || mood === 'starting' ? 0.4 : 0) : glowNow(now);
+      heart += (glow - heart) * Math.min(1, dt * 6);
+      wake = Math.max(0, wake - dt / 1.3);
+      if (fade) {                                   // (from one palette to the next: eased in and out)
+        const k = Math.min(1, (now - fade.at) / 900), e = k * k * (3 - 2 * k);
+        colors = fade.to.map((to, i) => to.map((v, j) => fade.from[i][j] + (v - fade.from[i][j]) * e));
+        if (k >= 1) { colors = fade.to; fade = null; }
       }
-      lastDrawn = now;
-      dirty = false;
-      draw();
+      const turning = rate > 0 || Math.hypot(...want) > 0;
+      const changing = turning || !!fade || gray !== goal || Math.abs(glow - heart) > 0.002 || wake > 0 || (!reduced.matches && glowNow(now) > 0);
+      if (changing || dirty) {
+        if (lastDrawn && now - lastDrawn < 70) {       // (back to back: how long a frame takes to come)
+          pace = pace * 0.9 + (now - lastDrawn) * 0.1;
+          if (pace > 23 && scale > 0.45) { scale = Math.max(0.45, scale * 0.88); pace = 16.7; }
+          else if (pace < 17.6 && scale < MOST && ++calm > 90) { scale = Math.min(MOST, scale * 1.06); calm = 0; }
+        }
+        lastDrawn = now;
+        dirty = false;
+        try { draw(); } catch (e) { broken = true; off(`The 3D scene stopped drawing: ${(e && e.message) || e}`); return; }
+      }
+      if (changing) { asked = true; requestAnimationFrame(frame); }
     }
-    if (changing) { asked = true; requestAnimationFrame(frame); }
+    function go() { if (!asked) { asked = true; requestAnimationFrame(frame); } }
+    document.addEventListener('visibilitychange', () => { last = 0; dirty = true; go(); });
+    window.addEventListener('resize', () => { dirty = true; go(); });
+    day.addEventListener('change', () => { dirty = true; go(); });
+    reduced.addEventListener('change', () => { dirty = true; go(); });
+    if (MOTION.latest) took();
+    go();
+    return {
+      state(m) { if (m !== mood) { mood = m; go(); } },
+      wake() { if (!reduced.matches) { wake = 1; go(); } },
+      palette(id) {                                 // (a palette chosen: the scene's colours ease to it, or change at once)
+        const to = tones(PAL.scene(id));
+        if (reduced.matches) { colors = to; fade = null; dirty = true; } else { fade = { from: colors.map((a) => a.slice()), to, at: performance.now() }; }
+        go();
+      },
+      look() { const [axis, angle] = axisAngle(held); return { spin: spin.slice(), want: want.slice(), held: angle, axis, ring: ring.slice(), scale, metal: Array.from(colors[10]) }; },   // (for the checks)
+    };
+  } catch (e) {
+    return off(`The 3D scene couldn't start: ${(e && e.message) || e}`);
   }
-  function go() { if (!asked) { asked = true; requestAnimationFrame(frame); } }
-  document.addEventListener('visibilitychange', () => { last = 0; dirty = true; go(); });
-  window.addEventListener('resize', () => { dirty = true; go(); });
-  day.addEventListener('change', () => { dirty = true; go(); });
-  reduced.addEventListener('change', () => { dirty = true; go(); });
-  if (MOTION.latest) took();
-  go();
-  return {
-    state(m) { if (m !== mood) { mood = m; go(); } },
-    wake() { if (!reduced.matches) { wake = 1; go(); } },
-    palette(id) {                                 // (a palette chosen: the scene's colours ease to it, or change at once)
-      const to = tones(window.PG_PALETTES.scene(id));
-      if (reduced.matches) { colors = to; fade = null; dirty = true; } else { fade = { from: colors.map((a) => a.slice()), to, at: performance.now() }; }
-      go();
-    },
-    look() { return { spin: spin.slice(), ring: ring.slice(), scale, clock, drive: clock === null ? 0 : drive(clock), metal: Array.from(colors[4]) }; },   // (for the checks)
-  };
 })();
 
 // ---- the endpoints
@@ -607,11 +640,14 @@ async function probe(ep) {
 
 let looking = false;
 let looked = false;          // (the computer looked at once: until then the status card says it is checking)
+let pinged = false;                             // (the first answer, for the app's start log)
 async function lookHelper() {
   if (looking) return;
   looking = true;
   try {
+    const asked = performance.now();
     const r = await call(null, 'GET', '/ping', undefined, 8000);
+    if (!pinged) { pinged = true; say(`the computer: ${r.offline ? 'not reached' : r.ours ? 'PocketGod answered' : 'answered (' + r.status + ')'} in ${Math.round(performance.now() - asked)} ms`); }
     if (r.offline) { reach = 'none'; helper.state = helper.state === 'ok' ? 'ok' : 'unknown'; return; }
     reach = 'ok';
     if (!r.ours) helper.state = r.status === 502 ? 'off' : 'none';
@@ -1168,7 +1204,7 @@ function noticeFor(ep) {
     if (helper.state === 'key') return { bad: true, ring: 'off', b: 'That phone key is wrong.', act: 'Settings', go: () => goSettings(true) };
   }
   if (!ep) return null;
-  if (unfenced(ep)) return { bad: true, ring: 'off', b: `${ep.name} isn't fenced.`, say: 'The phone sends nothing to an agent outside PocketGod\'s fence on your computer.', act: 'The fence', go: openFence };
+  if (unfenced(ep)) return { bad: true, ring: 'off', b: `${ep.name} isn't fenced.`, say: 'The phone sends nothing to agents outside PocketGod\'s fence on your computer.', act: 'The fence', go: openFence };
   if (ep.fenced && ep.state === 'starting') return { ring: 'starting', b: `${ep.name} is starting`, say: 'in the fence on your computer.', going: true };
   if (ep.fenced && ep.state === 'off') return { bad: true, ring: 'off', b: `${ep.name} didn't start in the fence.`, say: ep.why || '', act: 'The fence', go: openFence };
   if (ep.state === 'off') return { bad: true, ring: 'off', b: `${ep.name} isn't answering.`, say: 'It may not be running on your computer.', act: 'Try again', go: retry };
@@ -2060,7 +2096,7 @@ async function send() {
   const ep = cur.ep;
   if (ep.via === 'helper' && helper.state !== 'ok') { goSettings(true); return; }
   if (unfenced(ep)) { buzz('error'); noteNow(`${ep.name} isn't inside PocketGod's fence, so nothing is sent to it.`); return; }
-  if (files.length) {                                         // (files go with it as text the agent reads)
+  if (files.length) {                                         // (files go with it as text its agent reads)
     const parts = files.map((f) => `[File: ${f.name}]\n\`\`\`\n${f.text}\n\`\`\``);
     box.value = [box.value.trim(), ...parts].filter(Boolean).join('\n\n');
     files = [];
@@ -2731,8 +2767,24 @@ function drawSettings() {
   $('key').value = key;
   drawSettingsStates();
   drawPalettes();
+  drawScene();
   drawPhoneFiles();
   lookGrants();
+  $('built-row').hidden = !DEVICE;
+  if (DEVICE) $('built-for').textContent = [DEVICE.model, DEVICE.system].filter(Boolean).join(', ');
+}
+
+/* The 3D scene, when it is off on this phone (safe mode: guard.js; the iPhone app turns it off when the page stopped
+   or stuck as it opened): why, and a way to turn it back on. */
+function drawScene() {
+  $('scene-group').hidden = !SAFE;
+  if (!SAFE) return;
+  $('scene-line').textContent = 'PocketGod opened without it on this phone, after the page stopped while drawing it.';
+  $('scene-on').onclick = () => {
+    try { localStorage.removeItem('pg.safe'); } catch { /* only the app keeps it */ }
+    if (IOS) native.postMessage({ safe: false });
+    else location.reload();
+  };
 }
 
 // ---- colors: the palettes (palettes.js), each a little scene of its own; the one picked is applied at once (the
@@ -2740,12 +2792,16 @@ function drawSettings() {
 const darkNow = window.matchMedia('(prefers-color-scheme: dark)');
 function drawPalettes() {
   const box = $('palettes');
+  const none = !PAL.list.length;                // (the palettes didn't come: the stylesheet's own colours stay)
+  for (const id of ['palettes', 'palettes-foot']) $(id).hidden = none;
+  box.previousElementSibling.hidden = none;
+  if (none) return;
   const day = !darkNow.matches;
   if (box.dataset.day !== String(day) || !box.children.length) {
     box.innerHTML = '';
-    for (const p of window.PG_PALETTES.list) {
-      const c = window.PG_PALETTES.swatch(p.id, day);
-      const b = el('button', 'swatch', `<span class="sw-art" aria-hidden="true" style="--a:${c.top};--b:${c.mid};--c:${c.hor};--f1:${c.tile1};--f2:${c.tile2};--m:${c.metal};--h:${c.heart}"><span class="sw-ring"></span></span><span class="sw-name">${esc(p.name)}</span>`);
+    for (const p of PAL.list) {
+      const c = PAL.swatch(p.id, day);
+      const b = el('button', 'swatch', `<span class="sw-art" aria-hidden="true" style="--a:${c.top};--b:${c.mid};--c:${c.hor};--f1:${c.tile1};--f2:${c.tile2};--m:${c.metal};--h:${c.heart};--h2:${c.heart2}"><span class="sw-ring"></span></span><span class="sw-name">${esc(p.name)}</span>`);
       b.type = 'button';
       b.dataset.id = p.id;
       b.setAttribute('role', 'radio');
@@ -2754,19 +2810,19 @@ function drawPalettes() {
     }
     box.dataset.day = String(day);
   }
-  const now = window.PG_PALETTES.current();
+  const now = PAL.current();
   for (const b of box.children) {
     const on = b.dataset.id === now;
     b.classList.toggle('on', on);
     b.setAttribute('aria-checked', String(on));
   }
-  const p = window.PG_PALETTES.get(now);
+  const p = PAL.get(now);
   $('palettes-now').textContent = p ? p.name : '';
 }
 function pickPalette(id) {
-  if (id === window.PG_PALETTES.current()) return;
+  if (id === PAL.current()) return;
   buzz('select');
-  const change = () => { window.PG_PALETTES.apply(id); drawPalettes(); };
+  const change = () => { PAL.apply(id); drawPalettes(); };
   if (document.startViewTransition && !reduced.matches) document.startViewTransition(change); else change();
   scene.palette(id);
 }
@@ -3179,7 +3235,7 @@ function drawFence() {
   admin.hidden = !f.admin;
   admin.innerHTML = '';
   if (f.admin) {
-    const row = el('div', 'row wrap', `<span class="st-text"><span class="st-name">Once, on your computer</span><span class="st-line">An agent in the fence can't reach your model there yet. In an Administrator window, run:</span><code class="cmd">${esc(f.admin)}</code></span>`);
+    const row = el('div', 'row wrap', `<span class="st-text"><span class="st-name">Once, on your computer</span><span class="st-line">Agents in the fence can't reach your model there yet. In an Administrator window, run:</span><code class="cmd">${esc(f.admin)}</code></span>`);
     const b = el('button', 'pill quiet', 'Copy');
     b.type = 'button';
     b.onclick = async () => { if (await copyText(f.admin)) { label(b, 'Copied'); buzz('success'); setTimeout(() => label(b, 'Copy'), 1600); } };
@@ -3263,7 +3319,7 @@ function noteSettings(text) {
   enter(n, 0);
   setTimeout(() => { n.className = 'foot'; drawPhoneFiles(); }, 5000);
 }
-/* One of an agent's requests for this phone's files: (ok, text) as the agent reads it. */
+/* One of the agents' requests for this phone's files: (ok, text) as that agent reads it. */
 async function phoneTool(tool, args) {
   if (!native) return { ok: false, text: 'PocketGod is open in a browser on the phone, which can\'t reach its files.' };
   const path = String((args || {}).path || '').replace(/^\/+/, '');
@@ -3319,6 +3375,8 @@ function begin() {
   setInterval(phoneWork, 5000);
 }
 fit();
+say(`palette ${PAL.current()}; first screen: ${SETUP ? 'the computer\'s address' : onboarding ? 'welcome' : 'chats'}`);
 if (SETUP) setup();
 else if (onboarding) onboard();
 else { $('setup').hidden = true; begin(); }
+BOOT.done();                                    // (started: guard.js tells the app, two frames on)

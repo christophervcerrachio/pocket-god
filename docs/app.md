@@ -32,6 +32,72 @@ the computer's address. Everything it asks for goes to that address: PocketGod's
 - This phone's files (0.0.6): the page asks `postMessage({files: {id, op, ...}})` and the app answers
   `pgFiles(id, answer)`: folders picked in the Files app's own picker, kept as bookmarks, read; the Downloads folder
   picked the same way, the one place agents write (`phone-files.md`).
+- What it was built for (0.0.7): before the page runs, the app gives it `window.PG_DEVICE` = {model, system, tier},
+  from its `Info.plist` (`PGModel`, `PGSystem`, `PGTier`: `devices.json`, at the build; `build.md`).
+- The start, watched (0.0.7). The page posts `{started: true}` once it has started (`guard.js`: app.js done, then two
+  frames drawn), or `{failed: true}` when it shows its own notice. Opened, and in front, the app waits 10 seconds for
+  either; with neither, or when the page's web process stops before it started, it opens the page again in a fresh
+  web view (a new process) without its 3D scene (`window.PG_SAFE = "no-scene"`), kept so for this version of the app
+  (the phone's settings for the app, `safe`: the version). Should even that not start, the app's own notice says so;
+  a tap tries again. Stopped after it had started (as the phone may stop it while the app is away): opened again at
+  once; stopped again within a minute, without its 3D scene. The page asks `{safe: false}` to turn the scene back on
+  (Settings) and `{safe: true}` to turn it off (its notice).
+
+## In 0.0.9
+
+0.0.8 opened on the owner's iPhone (iOS 16.6.1). Of its changes, the one that bears on a first start is the phone's
+motion waiting for the page: from 0.0.5 to 0.0.7 the app gave the page the gyroscope's reading at every frame
+(`evaluateJavaScript`, 60 a second) from the moment the web view was made, before the page had loaded, and the web view
+never drew (not proven: the log was put out of sight before it was read).
+
+- **The start log out of sight** (`ios/app.c`, `reveal`): kept from the start, as in 0.0.8, but shown only when the
+  start goes wrong: no word from the page in 10 seconds, its web process stopped before it started, its own notice or
+  the app's. It then stays, with its keys, as in 0.0.8.
+- **The ring** answers the phone alone: its spin set by how far, and about which axis, the phone is held turned from
+  where it was when reading began (`design.md`, "The scene").
+- The Android app is unchanged.
+
+## In 0.0.8
+
+0.0.7 still opened to a black screen on the owner's iPhone 12 (iOS 16.6.1): for 30 seconds, without even the app's
+own notice, and with no crash or memory report on the phone. Nothing the page uses is missing from iOS 16.6's Safari
+(every feature checked against MDN's compatibility data). So 0.0.8 shows what happens.
+
+- **The start log** (`ios/app.c`, "The start log"): a dark box across the foot of the screen, from the moment the
+  window shows. Each line is a step with the seconds since the app started: the app's (launched, the page's size in
+  the app, the screen and iOS, the window, opening the page and as which host, each navigation let through or
+  opened afresh, loading, under way, loaded or not and why, the web process stopping, the 10-second watch, safe mode,
+  a fresh web view, the app's own notice, memory warnings, in front or away, motion) and the page's ({log: text}:
+  `guard.js` running and the window's size, the document read, every error at any time, the 3D scene's WebGL, its
+  shader built in how many ms, its first frame, the palette and first screen, the computer's first answer and how
+  long it took, the start run, two frames drawn). Its first line, redrawn each half second, says how long it has
+  been and how long since the page last said it was alive ({beat: 1}, each second from `guard.js`): if the time stops
+  moving, the app itself is stuck; if the page's beat grows old, the page is. A tap on that line folds the box to
+  it, or opens it. Three keys: **Open again** (a fresh web view, a new web process), **3D: on/off** (safe mode, kept
+  for this version, as before), **Motion: on/off** (the gyroscope's readings to the page). The log's text can be
+  selected and copied (at most its last 150 lines).
+- **Motion after the start.** The app reads the gyroscope and gives the page each frame's reading only once the page
+  has said it started (`{started: true}`), not from the moment it opens.
+- **A holder for the web view.** The window's view is a plain view holding the web view; a fresh web view (safe
+  mode, Open again, the notice tapped) is put in the old one's place in it. (0.0.7 set it as the view controller's
+  view, which can leave it out of the window.) The app's notice goes under the start log.
+- Android takes the page's `{log}` and `{beat}` and does nothing with them.
+
+## In 0.0.7
+
+- **Never a blank screen.** `src/guard.js` runs before anything else: it keeps what goes wrong while the page starts
+  (`window.PG_BOOT.errors`), and when the page hasn't started 8 seconds after it was read, or an error it doesn't get
+  past within 2 seconds, it shows a notice, in the app's own look and needing nothing else of the page's to have run
+  (the scene's sky and floor drawn on a plain canvas, the ring a picture from `src/ring.js`, a glass card:
+  `design.md`, "The start notice"): "PocketGod couldn't start", Try again, Open without the 3D scene (`pg.safe` on
+  the phone, or the iPhone app's `{safe: true}`), and what went wrong under "What stopped it". The palettes and the
+  3D scene can each fail alone: the stylesheet's own colours stay, or the still sky shows (`html.no-scene`), the
+  reason kept in `PG_BOOT.errors`.
+- **Settings**: "The 3D scene is off", with Turn on, when it is (safe mode); About, "Built for": the phone and its
+  system, as the app was built (`window.PG_DEVICE`).
+- **The scene**: its colours each a vec3 uniform of their own (no uniform arrays: iOS 16's WebGL handles them badly,
+  the likeliest reason 0.0.6 came up blank there); a frame that fails, or WebGL taken away, leaves the still sky; it
+  starts at the size the chip suits (`build.md`, "The phones").
 
 ## In 0.0.6
 

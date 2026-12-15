@@ -1,17 +1,17 @@
 # This phone's files
 
-An agent on the computer can list and read the folders on the phone you let it read, and write in one place only:
+Agents on the computer can list and read the folders on the phone you let them read, and write in one place only:
 Downloads. It asks while PocketGod is open on the phone; the phone's app does the reading and writing, as the phone
 lets apps do it. `launch/phone.py` (the queue), the phone tools in `harness.py` and `fenced.py` (MCP), the page's
 side in `src/app.js` (`phoneWork`, `phoneTool`, `phoneFiles`), and each app's own: `ios/app.c` ("The phone's files"),
 `android/java/app/pocketgod/Files.java`.
 
 ```
-an agent (on the computer)          PocketGod (serve.py)            the page (on the phone)        the app
+any agent (on the computer)         PocketGod (serve.py)            the page (on the phone)        the app
  phone_list_files {"path"} ----->  Phone.call: queued      <----  GET /phone/next (held 25 s)
  (PocketGod's own: a tool;          ...                     ---->  {"id", "tool", "args"}  -----> {files: {op, path}}
   a fenced agent: MCP, through                                                                     picker, bookmarks,
-  POST /phone-tools/call)          answer, back to the agent <---  POST /phone/answer  <------  pgFiles(id, answer)
+  POST /phone-tools/call)          answer, back to its agent <---  POST /phone/answer  <------  pgFiles(id, answer)
 ```
 
 ## The tools
@@ -28,8 +28,8 @@ Paths are the folder's name, then the path inside it: `Notes/ideas.md`, `Downloa
 ## Who can use them
 
 - **PocketGod's own agent**: its `phone` tools (`harness.md`; in `harness.tools`, on by default).
-- **An agent in the fence**: an MCP server, `fenced.py mcp`, that the agent starts itself (stdio, JSON-RPC: the
-  standard way agents take more tools). In the agent's settings, written by PocketGod into its home:
+- **Agents in the fence**: an MCP server, `fenced.py mcp`, that each agent starts itself (stdio, JSON-RPC: the
+  standard way agents take more tools). In each agent's settings, written by PocketGod into its home:
 
   ```yaml
   mcp_servers:
@@ -51,7 +51,7 @@ Paths are the folder's name, then the path inside it: `Notes/ideas.md`, `Downloa
 A request waits for the phone for up to 90 seconds. The phone asks for the next one (`GET /phone/next`, held up to 25
 seconds while there is none) as long as PocketGod is open on it; when it hasn't asked for 45 seconds, a request is
 answered at once: "PocketGod isn't open on the user's phone". Each answer (`POST /phone/answer {"id", "ok", "text"}`)
-goes back to the agent that asked.
+goes back to whichever agent asked.
 
 ## On an iPhone (`ios/app.c`)
 

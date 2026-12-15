@@ -6,7 +6,10 @@
  * the phone (pg.palette).
  *
  * This runs in the page's head, before anything is drawn, so the app never shows other colours first: the chosen one's
- * CSS (its own <style id="pg-palette">, after the stylesheet's) is made from the stylesheet itself.
+ * CSS (its own <style id="pg-palette">, after the stylesheet's) is made from the stylesheet itself. Should that fail on
+ * a phone, the stylesheet's own colours stay (Gilded's), the reason goes to the start's record (guard.js), and
+ * window.PG_PALETTES is there all the same. The stylesheet is read with plain counted loops (iOS 16's Safari is the
+ * oldest it must run on).
  *
  * A palette names the scene's colours outright, in the shader's own light (linear; past 1 for a glow), and the
  * interface's by hue (OKLCH): the stylesheet's own colours, Gilded's, are turned to the palette's hues, each keeping its
@@ -154,13 +157,19 @@
     if (base) return base;
     base = { light: {}, dark: {} };
     const take = (style, into) => { for (const name of [...GROUPS.n, ...GROUPS.t, ...GROUPS.u, ...Object.keys(WORDS)]) { const v = style.getPropertyValue(name).trim(); if (v) into[name] = v; } };
-    for (const sheet of document.styleSheets) {
+    const sheets = document.styleSheets;
+    for (let s = 0; s < sheets.length; s++) {
       let rules;
-      try { rules = sheet.cssRules; } catch { continue; }
-      for (const rule of rules) {
-        if (rule.selectorText === ':root' && rule.style.getPropertyValue('--tint')) take(rule.style, base.light);
-        if (rule.media && /dark/.test(rule.media.mediaText || rule.conditionText || '')) {
-          for (const inner of rule.cssRules) if (inner.selectorText === ':root') take(inner.style, base.dark);
+      try { rules = sheets[s].cssRules; } catch { continue; }
+      if (!rules) continue;
+      for (let r = 0; r < rules.length; r++) {
+        const rule = rules[r];
+        if (rule.selectorText === ':root' && rule.style && rule.style.getPropertyValue('--tint')) take(rule.style, base.light);
+        if (rule.media && rule.cssRules && /dark/.test(rule.media.mediaText || rule.conditionText || '')) {
+          for (let i = 0; i < rule.cssRules.length; i++) {
+            const inner = rule.cssRules[i];
+            if (inner.selectorText === ':root' && inner.style) take(inner.style, base.dark);
+          }
         }
       }
       if (base.light['--tint']) break;
@@ -223,11 +232,16 @@
   const made = {};
   function apply(id) {
     if (!get(id)) id = 'gilded';
+    let text = '';
+    try { text = made[id] || (made[id] = css(id)); } catch (e) {
+      if (window.PG_BOOT) window.PG_BOOT.errors.push(`The colors of ${id} couldn't be made: ${e && e.message}`);
+      return now;
+    }
     now = id;
     let el = document.getElementById('pg-palette');
-    if (!el) { el = document.createElement('style'); el.id = 'pg-palette'; document.head.appendChild(el); }
-    el.textContent = made[id] || (made[id] = css(id));
-    document.documentElement.dataset.palette = id;
+    if (!el) { el = document.createElement('style'); el.id = 'pg-palette'; (document.head || document.documentElement).appendChild(el); }
+    el.textContent = text;
+    document.documentElement.setAttribute('data-palette', id);
     try { localStorage.setItem('pg.palette', JSON.stringify(id)); } catch { /* kept for now only */ }
     return id;
   }
@@ -243,8 +257,9 @@
     const p = get(id) || P[0];
     const s = day ? p.sky.d : p.sky.n, f = day ? p.floor.d : p.floor.n;
     return { top: hex(shown(s[0])), mid: hex(shown(s[1])), hor: hex(shown(s[2])), tile1: hex(shown(f[0])),
-      tile2: hex(shown(f[1])), metal: hex(shown(p.metal)), heart: hex(shown(p.heart)) };
+      tile2: hex(shown(f[1])), metal: hex(shown(p.metal)), heart: hex(shown(p.heart)),
+      heart2: `rgba(${shown(p.heart).join(', ')}, 0.45)` };      // (the heart's glow, faded: no color-mix, for iOS 16.0)
   }
-  apply(now);
+  try { apply(now); } catch (e) { if (window.PG_BOOT) window.PG_BOOT.errors.push(`The colors couldn't be put in: ${e && e.message}`); }
   window.PG_PALETTES = { list: P, get, current: () => now, apply, css, scene, swatch, contrast, toLch, toRgb, vars };
 })();

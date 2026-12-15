@@ -5,8 +5,8 @@
   servers usually take (MODEL_PORTS). Each is added to the settings as an endpoint (kind chat), named by the model it
   serves first: one the phone can talk to, and PocketGod's own agent can think with. One already in the settings (the
   same address) is left as it is.
-  Agents' servers: whatever answers an agent's chats and runs (GET /api/sessions: the answer, or a key asked for) on
-  the ports such servers usually take (AGENT_PORTS). Only told, never added: the phone uses an agent inside the fence,
+  Agents' servers: whatever answers agents' chats and runs (GET /api/sessions: the answer, or a key asked for) on
+  the ports such servers usually take (AGENT_PORTS). Only told, never added: the phone uses agents inside the fence,
   which PocketGod starts itself (docs/fence.md).
   Tailscale: this computer's name on the tailnet (what the phone's app asks for), and whether Tailscale Serve hands
   https://<that name>/pocket-god to PocketGod's door, with the command that makes it so when it doesn't.

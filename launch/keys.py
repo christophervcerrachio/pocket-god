@@ -1,13 +1,18 @@
-"""PocketGod's keys on a computer, kept in keys.json beside its settings:
+"""PocketGod's keys on a computer, kept in keys\\keys.json beside its settings (a folder the fence keeps its programs
+out of: fence.py, hide_keys; the fence's proof checks it):
 
-  - the phone's key: made once, shown once in PocketGod's window, typed once into the app. Only a salted hash of it
-    is kept, so it is written nowhere on the computer: nothing there (a local model included) can use PocketGod
-    with it.
+  - the phone's key: made once, typed once into the app, and shown in PocketGod's window at each start, so it is
+    there whenever the phone needs it again. Kept as it is (to be shown) and as a salted hash (to check one sent).
   - the keys PocketGod makes for endpoints whose settings say "key": "make": what it adds to the requests it passes
     on to them (Authorization: Bearer). The endpoint is given the same key (its window shows it, with the endpoint's
     key_note); it never leaves the computer.
 
-    {"phone": {"salt": "<hex>", "hash": "<hex>", "made": "2026-12-13 19:40"}, "made": {"my-agent": "<48 hex>"}}
+    {"phone": {"key": "abcd-efgh-...", "salt": "<hex>", "hash": "<hex>", "made": "2026-12-14 18:55"},
+     "made": {"my-agent": "<48 hex>"}}
+
+Before 0.0.9 the file was keys.json in the settings' own folder, and the phone's key was kept as its hash alone (so it
+could be shown only once): it is moved into keys\\ at the first start, and a phone key with no words kept is made
+again, to be shown (Keys.remade says so).
 """
 
 import hashlib
@@ -37,8 +42,13 @@ def digest(salt, key):
 
 class Keys:
     def __init__(self, folder):
-        self.folder = folder
-        self.path = os.path.join(folder, 'keys.json')
+        self.folder = os.path.join(folder, 'keys')
+        self.path = os.path.join(self.folder, 'keys.json')
+        self.remade = False
+        old = os.path.join(folder, 'keys.json')
+        if os.path.isfile(old) and not os.path.isfile(self.path):          # (where it was before 0.0.9)
+            os.makedirs(self.folder, exist_ok=True)
+            os.replace(old, self.path)
         self.data = {}
         try:
             self.data = json.load(open(self.path, encoding='utf-8')) or {}
@@ -54,15 +64,21 @@ class Keys:
         os.replace(tmp, self.path)
 
     def ensure(self):
-        """Make the phone's key if there is none. The key, if made now (to show once), else None."""
-        if (self.data.get('phone') or {}).get('hash'):
-            return None
+        """The phone's key, to show: made now if there is none, or none kept to show (one made before 0.0.9, of which
+        only the hash was kept: remade is then True)."""
+        phone = self.data.get('phone') or {}
+        if phone.get('key') and phone.get('hash') and self.phone_ok(phone['key']):
+            return phone['key']
+        self.remade = bool(phone.get('hash'))
         return self.new_phone_key()
+
+    def phone_key(self):
+        return (self.data.get('phone') or {}).get('key') or ''
 
     def new_phone_key(self):
         key = make_phone_key()
         salt = secrets.token_hex(16)
-        self.data['phone'] = {'salt': salt, 'hash': digest(salt, key), 'made': time.strftime('%Y-%m-%d %H:%M')}
+        self.data['phone'] = {'key': key, 'salt': salt, 'hash': digest(salt, key), 'made': time.strftime('%Y-%m-%d %H:%M')}
         self.save()
         return key
 

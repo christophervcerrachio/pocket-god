@@ -51,9 +51,12 @@ first (its settings go with it).
 3. `d8` (or `dx`): the classes into `classes.dex`, added to the .apk.
 4. `zipalign`, then `apksigner`: signed (v1 and v3) with the project's key, and verified.
 
-The version: `versionName` from `package.json`, `versionCode` from it as `a*10000 + b*100 + c` (0.0.6 is 6), so each
-build is higher than the last. Android 10 is the oldest (`minSdkVersion` 29: writing to Downloads needs no permission
-from there); it is made for Android 14 (`targetSdkVersion` 34).
+The version: `versionName` from `package.json`, `versionCode` from it as `a*10000 + b*100 + c` (0.0.7 is 7), so each
+build is higher than the last. The phone: `devices.json` (`build.md`, "The phones"): `minSdkVersion` is the API level
+of the Android version it names (10, 29, at the oldest: writing to Downloads needs no permission from there); it is
+made for Android 14 (`targetSdkVersion` 34, or the named version's if newer). The manifest is written for the build
+with those numbers and three `<meta-data>`: `pg.model`, `pg.system` and `pg.tier`; the app reads them and gives the
+page `window.PG_DEVICE` in a script put just after `<meta charset>`, before the page's own (`told()`, `pageNow()`).
 
 **The key**: `../deps/android/pocket-god.keystore`, beside the repository's folder, its password in `key.json` next
 to it (outside the repository, so never committed; `POCKETGOD_ANDROID_KEY` names another place). Made by the first

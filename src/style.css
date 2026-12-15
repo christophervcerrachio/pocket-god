@@ -666,7 +666,7 @@ button.row:active, .model:active { background: var(--fill2); }
   box-shadow: var(--bevel); transition: transform .3s var(--spring), box-shadow .25s var(--ease); }
 .sw-ring { position: absolute; left: 50%; top: 47%; width: 58%; aspect-ratio: 1; border-radius: 50%;
   transform: translate(-50%, -50%) rotate(-18deg) scaleY(.84);
-  background: radial-gradient(circle, var(--h) 0 13%, color-mix(in srgb, var(--h) 45%, transparent) 19%, transparent 27% 47%,
+  background: radial-gradient(circle, var(--h) 0 13%, var(--h2) 19%, transparent 27% 47%,
               var(--m) 52% 68%, transparent 73%);
   filter: drop-shadow(0 0 3px var(--m)); }
 .sw-name { font-size: .78rem; line-height: 1.15; color: var(--label2); text-align: center; }

@@ -19,7 +19,19 @@
  * phone from the first frame, with no tap first, as a page reading it itself would need (see "The phone's motion",
  * below). The page may also ask for a tap back (a haptic), and for this phone's files (see "The phone's files", below):
  * the folders the user lets agents read, picked in the Files app's own picker and kept as bookmarks, and Downloads, the
- * one place an agent may write here.
+ * one place agents may write here.
+ *
+ * The page never stays blank (see "The page's start, watched", below): it tells the app when it has started; should it
+ * say nothing within 10 seconds while the app is in front, or its web process stop before it started, the app opens
+ * it again in a fresh web view (a new process) without its 3D scene, kept so for this version of the app, and the
+ * page says why in Settings; should even that not start, the app says so itself, and a tap tries again. Before the
+ * page runs, the app tells it what it was built for (the phone and iOS named in devices.json: Info.plist's PGModel,
+ * PGSystem and PGTier) as window.PG_DEVICE, and, without its 3D scene, window.PG_SAFE.
+ *
+ * The app keeps a start log (see "The start log", below): its own steps and the page's, timed. It stays out of sight
+ * and comes up by itself, at the foot of the screen, only when a start goes wrong, with keys to open the page again,
+ * without its 3D scene, or without the phone's motion (0.0.8 showed it always, while iOS 16's black screen was found
+ * out: the phone's motion, given to the page at every frame from the moment it opened).
  *
  * Written in C against the Objective-C runtime: each message is sent by name through objc_msgSend, as Objective-C
  * itself sends it, and the two classes UIKit asks for are made here as the app starts.
@@ -55,17 +67,173 @@ static id https(id text) {
 static id page_;
 static id window_;
 static id web_;
+/* The scene's delegate (the one object the app's timers and taps go to); whether the page has said it started, or
+   shown its own notice; whether its 3D scene is off (safe mode); whether the app is in front; the app's own notice. */
+static id delegate_;
+static bool started_, failed_, safe_, front_;
+static id notice_;
+static void arm(void);
 /* Set from the moment the page is opened here until it is under way: then, and only then, is its address let through. */
 static bool opening_;
 /* The host the page is opened as. */
 static id host_;
+
+/* -- The start log ------------------------------------------------------------------------------------------------- */
+
+/*
+ * What happened as the app started, kept from the start, and shown at the foot of the screen only when the start goes
+ * wrong (reveal: no word from the page in 10 seconds, its web process stopped before it started, its own notice or
+ * the app's): the app's own steps and the page's ({log: "..."}), each with the seconds since the app started. Its first line says how long it has been, and how long since the page last
+ * said it was alive ({beat}, each second); a tap on it folds the log away or opens it again. Three keys: open the page
+ * again (a fresh web view), its 3D scene off or on, the phone's motion off or on. The log's text can be selected and
+ * copied.
+ */
+static double t0_;
+static id logLines_;
+static id panel_, header_, text_, againKey_, sceneKey_, motionKey_;
+static bool folded_, motionOn_ = true;
+static double beatAt_ = -1;
+static long motionSent_;
+static char *number(char *s, double v, int places);
+static id join(id a, id b);
+typedef struct {
+  unsigned long location, length;
+} Span;
+/* UIEdgeInsets. */
+typedef struct {
+  double top, left, bottom, right;
+} Insets;
+static id numberText(double v, int places) {
+  char t[40];
+  char *e = number(t, v, places);
+  *e = 0;
+  return string(t);
+}
+static void redraw(void) {
+  if (!text_ || !logLines_) return;
+  id all = MSG(id, id)(logLines_, sel("componentsJoinedByString:"), string("\n"));
+  MSG(void, id)(text_, sel("setText:"), all);
+  unsigned long n = MSG(unsigned long)(all, sel("length"));
+  if (n) MSG(void, Span)(text_, sel("scrollRangeToVisible:"), (Span){n - 1, 1});
+}
+/* A line in the log. */
+static void say(id what) {
+  if (!logLines_) logLines_ = MSG(id)(MSG(id)(class("NSMutableArray"), sel("alloc")), sel("init"));
+  id line = join(join(numberText(now() - t0_, 1), string(" s  ")), what ? what : string("?"));
+  MSG(void, id)(logLines_, sel("addObject:"), line);
+  while (MSG(unsigned long)(logLines_, sel("count")) > 150) MSG(void, unsigned long)(logLines_, sel("removeObjectAtIndex:"), 0);
+  redraw();
+}
+static void sayC(const char *what) { say(string(what)); }
+static id monospaced(double size, double weight) {
+  return MSG(id, double, double)(class("UIFont"), sel("monospacedSystemFontOfSize:weight:"), size, weight);
+}
+static id white(double w, double alpha) { return MSG(id, double, double)(class("UIColor"), sel("colorWithWhite:alpha:"), w, alpha); }
+static id key(const char *action) {
+  id b = MSG(id, long)(class("UIButton"), sel("buttonWithType:"), 1 /* UIButtonTypeSystem */);
+  MSG(void, id, SEL, unsigned long)(b, sel("addTarget:action:forControlEvents:"), delegate_, sel(action), 64 /* UIControlEventTouchUpInside */);
+  MSG(void, id)(MSG(id)(b, sel("titleLabel")), sel("setFont:"), monospaced(12, 0.23));
+  MSG(void, id)(panel_, sel("addSubview:"), b);
+  return b;
+}
+static void title(id b, const char *text) { MSG(void, id, unsigned long)(b, sel("setTitle:forState:"), string(text), 0); }
+static void keys(void) {
+  if (!panel_) return;
+  title(againKey_, "Open again");
+  title(sceneKey_, safe_ ? "3D: off" : "3D: on");
+  title(motionKey_, motionOn_ ? "Motion: on" : "Motion: off");
+}
+/* Across the foot of the screen, above the home indicator: its first line alone (folded), or the log and its keys. */
+static void place(void) {
+  if (!panel_ || !window_) return;
+  Rect b = MSG(Rect)(window_, sel("bounds"));
+  Insets safe = MSG(Insets)(window_, sel("safeAreaInsets"));
+  double w = b.width - 16, h = folded_ ? 34 : b.height * 0.4;
+  if (!folded_ && h > 340) h = 340;
+  MSG(void, Rect)(panel_, sel("setFrame:"), (Rect){8, b.height - safe.bottom - h - 4, w, h});
+  MSG(void, Rect)(header_, sel("setFrame:"), (Rect){12, 6, w - 24, 22});
+  double k = (w - 24) / 3;
+  MSG(void, Rect)(againKey_, sel("setFrame:"), (Rect){12, 32, k - 4, 30});
+  MSG(void, Rect)(sceneKey_, sel("setFrame:"), (Rect){12 + k, 32, k - 4, 30});
+  MSG(void, Rect)(motionKey_, sel("setFrame:"), (Rect){12 + 2 * k, 32, k - 4, 30});
+  MSG(void, Rect)(text_, sel("setFrame:"), (Rect){4, 64, w - 8, h > 68 ? h - 68 : 0});
+  MSG(void, bool)(againKey_, sel("setHidden:"), folded_);
+  MSG(void, bool)(sceneKey_, sel("setHidden:"), folded_);
+  MSG(void, bool)(motionKey_, sel("setHidden:"), folded_);
+  MSG(void, bool)(text_, sel("setHidden:"), folded_);
+}
+static void makePanel(void) {
+  if (panel_ || !window_ || !delegate_) return;
+  panel_ = MSG(id, Rect)(MSG(id)(class("UIView"), sel("alloc")), sel("initWithFrame:"), (Rect){0, 0, 100, 100});
+  MSG(void, id)(panel_, sel("setBackgroundColor:"), white(0.04, 0.84));
+  MSG(void, double)(MSG(id)(panel_, sel("layer")), sel("setCornerRadius:"), 12.0);
+  MSG(void, bool)(panel_, sel("setClipsToBounds:"), true);
+  header_ = MSG(id, Rect)(MSG(id)(class("UILabel"), sel("alloc")), sel("initWithFrame:"), (Rect){0, 0, 10, 10});
+  MSG(void, id)(header_, sel("setFont:"), monospaced(12, 0.23));
+  MSG(void, id)(header_, sel("setTextColor:"), white(1, 0.95));
+  MSG(void, bool)(header_, sel("setUserInteractionEnabled:"), true);
+  id tap = MSG(id, id, SEL)(MSG(id)(class("UITapGestureRecognizer"), sel("alloc")), sel("initWithTarget:action:"), delegate_, sel("fold"));
+  MSG(void, id)(header_, sel("addGestureRecognizer:"), tap);
+  release(tap);
+  MSG(void, id)(panel_, sel("addSubview:"), header_);
+  againKey_ = key("again");
+  sceneKey_ = key("toggleScene");
+  motionKey_ = key("toggleMotion");
+  text_ = MSG(id, Rect)(MSG(id)(class("UITextView"), sel("alloc")), sel("initWithFrame:"), (Rect){0, 0, 10, 10});
+  MSG(void, bool)(text_, sel("setEditable:"), false);
+  MSG(void, bool)(text_, sel("setSelectable:"), true);
+  MSG(void, id)(text_, sel("setBackgroundColor:"), MSG(id)(class("UIColor"), sel("clearColor")));
+  MSG(void, id)(text_, sel("setTextColor:"), white(1, 0.9));
+  MSG(void, id)(text_, sel("setFont:"), monospaced(11, 0));
+  MSG(void, id)(panel_, sel("addSubview:"), text_);
+  MSG(void, bool)(panel_, sel("setHidden:"), true);
+  MSG(void, id)(window_, sel("addSubview:"), panel_);
+  keys();
+  place();
+  redraw();
+}
+/* The log, brought into sight (once; it stays): the start went wrong. */
+static bool shown_;
+static void reveal(void) {
+  if (!panel_) makePanel();
+  if (!panel_ || shown_) return;
+  shown_ = true;
+  MSG(void, bool)(panel_, sel("setHidden:"), false);
+  MSG(void, id)(window_, sel("bringSubviewToFront:"), panel_);
+  MSG(id, double, id, SEL, id, bool)(class("NSTimer"), sel("scheduledTimerWithTimeInterval:target:selector:userInfo:repeats:"), 0.5, delegate_, sel("tick"), (id)0, true);
+  keys();
+  place();
+  redraw();
+}
+/* Each half second: the first line again (the time, the page's last word), the keys, the place. */
+static void tick(id self, SEL cmd) {
+  (void)self, (void)cmd;
+  if (!header_) return;
+  id h = join(join(string("Start log  "), numberText(now() - t0_, 1)), string(" s  page "));
+  if (beatAt_ < 0) h = join(h, string("silent"));
+  else h = join(join(join(h, string("alive ")), numberText(now() - beatAt_, 1)), string(" s ago"));
+  if (started_) h = join(h, string(", started"));
+  if (motionSent_) h = join(join(h, string("  motion ")), numberText((double)motionSent_, 0));
+  h = join(h, string(folded_ ? "  (tap: open)" : "  (tap: fold)"));
+  MSG(void, id)(header_, sel("setText:"), h);
+  keys();
+  place();
+}
 
 /* UIApplicationDelegate application:didFinishLaunchingWithOptions: — the page, read from the app. */
 static bool launched(id self, SEL cmd, id application, id options) {
   (void)self, (void)cmd, (void)application, (void)options;
   id path = MSG(id, id, id)(MSG(id)(class("NSBundle"), sel("mainBundle")), sel("pathForResource:ofType:"), string("index"), string("html"));
   page_ = MSG(id, id)(MSG(id)(class("NSData"), sel("alloc")), sel("initWithContentsOfFile:"), path);
+  if (!page_) sayC("the page isn't in the app (index.html)");
+  else say(join(join(string("app launched; the page in it: "), numberText(MSG(unsigned long)(page_, sel("length")) / 1024.0, 0)), string(" kB")));
   return true;
+}
+
+/* UIApplicationDelegate applicationDidReceiveMemoryWarning: */
+static void lowMemory(id self, SEL cmd, id application) {
+  (void)self, (void)cmd, (void)application;
+  sayC("memory warning");
 }
 
 /* Open the page, as if from the computer's address: https://<computer>/index.html, or NOWHERE until it is known. */
@@ -76,7 +244,11 @@ static void open(void) {
   if (host_) release(host_);
   host_ = MSG(id)(MSG(id)(address, sel("host")), sel("copy"));
   opening_ = true;
+  started_ = failed_ = false;
+  beatAt_ = -1;
+  say(join(join(string("opening the page as "), host_), string(safe_ ? ", 3D scene off" : "")));
   MSG(id, id, id, id, id)(web_, sel("loadData:MIMEType:characterEncodingName:baseURL:"), page_, string("text/html"), string("utf-8"), address);
+  arm();
 }
 
 /* A tap the phone gives back, by its name: light, medium, heavy, soft, rigid (a knock), select (a click), success,
@@ -103,11 +275,22 @@ static void haptic(id kind) {
 }
 
 static void filesAsked(id self, id ask);      /* (the phone's files: below) */
+static void begun(void);
+static void gave(void);
+static void safety(bool on);
+static bool yesFor(id body, const char *key, bool *value) {
+  id v = MSG(id, id)(body, sel("objectForKey:"), string(key));
+  if (!v || !MSG(bool, id)(v, sel("isKindOfClass:"), class("NSNumber"))) return false;
+  *value = MSG(bool)(v, sel("boolValue"));
+  return true;
+}
 
 /*
  * WKScriptMessageHandler userContentController:didReceiveScriptMessage: — the page gives the computer's address
  * (https://<computer>, typed the first time it opens, or in its Settings): kept, and the page opened again as if
- * from there. Or it asks for a haptic: {haptic: "<kind>"}. Anything else is let be.
+ * from there. Or it asks for a haptic: {haptic: "<kind>"}; or says it has started ({started: true}) or is showing its
+ * own notice that it couldn't ({failed: true}); or asks for its 3D scene off or back on ({safe: true | false}).
+ * Anything else is let be.
  */
 static void told(id self, SEL cmd, id controller, id message) {
   (void)self, (void)cmd, (void)controller;
@@ -117,6 +300,13 @@ static void told(id self, SEL cmd, id controller, id message) {
     if (kind && MSG(bool, id)(kind, sel("isKindOfClass:"), class("NSString"))) haptic(kind);
     id files = MSG(id, id)(body, sel("objectForKey:"), string("files"));
     if (files && MSG(bool, id)(files, sel("isKindOfClass:"), class("NSDictionary"))) filesAsked(self, files);
+    id line = MSG(id, id)(body, sel("objectForKey:"), string("log"));
+    if (line && MSG(bool, id)(line, sel("isKindOfClass:"), class("NSString"))) say(join(string("page: "), line));
+    if (MSG(id, id)(body, sel("objectForKey:"), string("beat"))) beatAt_ = now();
+    bool v;
+    if (yesFor(body, "started", &v) && v) begun();
+    if (yesFor(body, "failed", &v) && v) gave();
+    if (yesFor(body, "safe", &v)) safety(v);
     return;
   }
   if (!body || !MSG(bool, id)(body, sel("isKindOfClass:"), class("NSString")) || !https(body)) return;
@@ -195,6 +385,7 @@ static void frame(id self, SEL cmd, id link) {
   s = number(s, starts_, 0);
   *s++ = ')', *s = 0;
   MSG(void, id, id)(web_, sel("evaluateJavaScript:completionHandler:"), string(js), (id)0);
+  motionSent_++;
 }
 
 /* Reading, from now: as the app shows, and each time it comes back. The heading kept by the compass where it can. */
@@ -204,8 +395,9 @@ static void moving(id self) {
     motion_ = MSG(id)(MSG(id)(reader, sel("alloc")), sel("init"));
     MSG(void, double)(motion_, sel("setDeviceMotionUpdateInterval:"), 1.0 / 60);
   }
-  if (!MSG(bool)(motion_, sel("isDeviceMotionAvailable"))) return;
+  if (!MSG(bool)(motion_, sel("isDeviceMotionAvailable"))) { sayC("motion: none on this phone"); return; }
   if (!MSG(bool)(motion_, sel("isDeviceMotionActive"))) {
+    sayC("motion: reading the gyroscope, given to the page each frame");
     unsigned long kinds = MSG(unsigned long)(reader, sel("availableAttitudeReferenceFrames"));
     MSG(void, unsigned long)(motion_, sel("startDeviceMotionUpdatesUsingReferenceFrame:"),
                              kinds & 2 ? 2 /* XArbitraryCorrectedZVertical */ : 1 /* XArbitraryZVertical */);
@@ -222,23 +414,55 @@ static void moving(id self) {
 /* UISceneDelegate sceneWillEnterForeground: — the app comes to the front (as it opens, too): motion read. */
 static void front(id self, SEL cmd, id scene) {
   (void)cmd, (void)scene;
-  moving(self);
+  front_ = true;
+  sayC("in front");
+  if (started_ && motionOn_) moving(self);
+  arm();
 }
 
 /* UISceneDelegate sceneDidEnterBackground: — the app went away: nothing read until it is back. */
 static void away(id self, SEL cmd, id scene) {
   (void)self, (void)cmd, (void)scene;
+  front_ = false;
+  sayC("away");
+  arm();
   if (frames_) MSG(void, bool)(frames_, sel("setPaused:"), true);
   if (motion_) MSG(void)(motion_, sel("stopDeviceMotionUpdates"));
 }
 
 /* UIWindowSceneDelegate scene:willConnectToSession:options: — the screen: a window holding the web view, the page in it. */
-static void connected(id self, SEL cmd, id scene, id session, id options) {
-  (void)cmd, (void)session, (void)options;
-  Rect frame = MSG(Rect)(MSG(id)(scene, sel("coordinateSpace")), sel("bounds"));
+/* The app's version (CFBundleVersion), and a string Info.plist gives (or nothing). */
+static id info(const char *key) {
+  id v = MSG(id, id)(MSG(id)(class("NSBundle"), sel("mainBundle")), sel("objectForInfoDictionaryKey:"), string(key));
+  return v && MSG(bool, id)(v, sel("isKindOfClass:"), class("NSString")) ? v : 0;
+}
+static id join(id a, id b) { return MSG(id, id)(a, sel("stringByAppendingString:"), b ? b : string("")); }
+
+/* What the page is told before it runs: what the app was built for (devices.json, at the build: plain words only), and
+   whether its 3D scene is off. */
+static id foreword(void) {
+  id js = string("window.PG_DEVICE={model:\"");
+  js = join(join(js, info("PGModel")), string("\",system:\""));
+  js = join(join(js, info("PGSystem")), string("\",tier:\""));
+  js = join(join(js, info("PGTier")), string("\"};"));
+  if (safe_) js = join(js, string("window.PG_SAFE=\"no-scene\";"));
+  return js;
+}
+
+/* A web view for the page, in a process of its own (a fresh one each time: one that stopped or stuck stays behind),
+   told what it was built for before the page runs, and taking the page's messages. */
+static id webView(id self, Rect frame) {
   id configuration = make("WKWebViewConfiguration");
+  id pool = make("WKProcessPool");
+  MSG(void, id)(configuration, sel("setProcessPool:"), pool);
+  release(pool);
+  id content = MSG(id)(configuration, sel("userContentController"));
   /* The page's way to give the computer's address: window.webkit.messageHandlers.pocketgod.postMessage(address). */
-  MSG(void, id, id)(MSG(id)(configuration, sel("userContentController")), sel("addScriptMessageHandler:name:"), self, string("pocketgod"));
+  MSG(void, id, id)(content, sel("addScriptMessageHandler:name:"), self, string("pocketgod"));
+  id script = MSG(id, id, long, bool)(MSG(id)(class("WKUserScript"), sel("alloc")), sel("initWithSource:injectionTime:forMainFrameOnly:"),
+                                     foreword(), 0 /* WKUserScriptInjectionTimeAtDocumentStart */, true);
+  MSG(void, id)(content, sel("addUserScript:"), script);
+  release(script);
   id web = MSG(id, Rect, id)(MSG(id)((id)&OBJC_CLASS_$_WKWebView, sel("alloc")), sel("initWithFrame:configuration:"), frame, configuration);
   release(configuration);
   MSG(void, bool)(web, sel("setOpaque:"), false);
@@ -250,8 +474,29 @@ static void connected(id self, SEL cmd, id scene, id session, id options) {
   MSG(void, bool)(scroll, sel("setBounces:"), false);
   MSG(void, id)(web, sel("setNavigationDelegate:"), self);
   MSG(void, id)(web, sel("setUIDelegate:"), self);
+  return web;
+}
+
+static void connected(id self, SEL cmd, id scene, id session, id options) {
+  (void)cmd, (void)session, (void)options;
+  delegate_ = self;
+  front_ = true;
+  /* Its 3D scene off, if this version of the app turned it off before (safety, below). */
+  id kept = MSG(id, id)(defaults(), sel("stringForKey:"), string("safe"));
+  id ours = info("CFBundleVersion");
+  safe_ = kept && ours && MSG(bool, id)(kept, sel("isEqualToString:"), ours);
+  Rect frame = MSG(Rect)(MSG(id)(scene, sel("coordinateSpace")), sel("bounds"));
+  id device = MSG(id)(class("UIDevice"), sel("currentDevice"));
+  say(join(join(join(join(join(join(string("screen "), numberText(frame.width, 0)), string(" x ")), numberText(frame.height, 0)),
+               string(" points, iOS ")), MSG(id)(device, sel("systemVersion"))), join(string(", app "), info("CFBundleVersion"))));
+  id web = webView(self, frame);
+  id holder = MSG(id, Rect)(MSG(id)(class("UIView"), sel("alloc")), sel("initWithFrame:"), frame);
+  MSG(void, id)(holder, sel("setBackgroundColor:"), backdrop());
+  MSG(void, unsigned long)(web, sel("setAutoresizingMask:"), 18 /* flexible width and height */);
+  MSG(void, id)(holder, sel("addSubview:"), web);
   id controller = make("UIViewController");
-  MSG(void, id)(controller, sel("setView:"), web);
+  MSG(void, id)(controller, sel("setView:"), holder);
+  release(holder);
   id window = MSG(id, id)(MSG(id)(class("UIWindow"), sel("alloc")), sel("initWithWindowScene:"), scene);
   MSG(void, id)(window, sel("setBackgroundColor:"), backdrop());
   MSG(void, id)(window, sel("setRootViewController:"), controller);
@@ -262,7 +507,8 @@ static void connected(id self, SEL cmd, id scene, id session, id options) {
   if (window_) release(window_);
   window_ = window;
   web_ = web;
-  moving(self);
+  sayC("window shown, web view in it");
+  makePanel();
   open();
 }
 
@@ -294,6 +540,8 @@ static void decide(id self, SEL cmd, id webView, id action, struct block *decide
   bool here = page ? opening_ : is(scheme, "about") || is(scheme, "blob") || is(scheme, "data");
   /* Let through once: asked for again before it is under way, it is opened afresh. */
   if (page) opening_ = false;
+  if (page) say(join(string(here ? "page asked for: let through " : "page asked for again: opened afresh "), host));
+  else if (!here) say(join(string("a link, to Safari: "), host ? host : scheme));
   if (page && !here) MSG(void, SEL, id, double)(self, sel("performSelector:withObject:afterDelay:"), sel("reopen"), (id)0, 0.0);
   else if (!here && url) MSG(void, id, id, id)(MSG(id)(class("UIApplication"), sel("sharedApplication")), sel("openURL:options:completionHandler:"), url, MSG(id)(class("NSDictionary"), sel("dictionary")), (id)0);
   decided->invoke(decided, here ? 1 /* WKNavigationActionPolicyAllow */ : 0 /* Cancel */);
@@ -315,6 +563,20 @@ static void motion(id self, SEL cmd, id webView, id origin, id frame, struct blo
 static void committed(id self, SEL cmd, id webView, id navigation) {
   (void)self, (void)cmd, (void)webView, (void)navigation;
   opening_ = false;
+  sayC("page under way (committed)");
+}
+/* WKNavigationDelegate: the page begun, loaded, or not loaded. */
+static void loading(id self, SEL cmd, id webView, id navigation) {
+  (void)self, (void)cmd, (void)webView, (void)navigation;
+  sayC("page loading");
+}
+static void loaded(id self, SEL cmd, id webView, id navigation) {
+  (void)self, (void)cmd, (void)webView, (void)navigation;
+  sayC("page loaded");
+}
+static void unloaded(id self, SEL cmd, id webView, id navigation, id error) {
+  (void)self, (void)cmd, (void)webView, (void)navigation;
+  say(join(string("page didn't load: "), error ? MSG(id)(error, sel("localizedDescription")) : string("no reason given")));
 }
 
 /* The page asked for again, opened here again. */
@@ -326,24 +588,167 @@ static void reopen(id self, SEL cmd) {
 /* When the page was last stopped (stopped, below): never, to begin with. */
 static double stoppedAt_ = -1e9;
 
+static void notice(void);
 /*
- * WKNavigationDelegate webViewWebContentProcessDidTerminate: — the page was stopped, as the phone may while the app
- * is away: opened again at once. Stopped again within a minute, it waits out the minute, should opening it be what
- * stops it.
+ * WKNavigationDelegate webViewWebContentProcessDidTerminate: — the page was stopped. Before it had started (opening it
+ * is what stopped it): again without its 3D scene, or, already without it, the app's own notice. After it had started
+ * (as the phone may stop it while the app is away): opened again at once; stopped again within a minute, without its
+ * 3D scene, or, already without it, after the minute is out.
  */
 static void stopped(id self, SEL cmd, id webView) {
-  (void)cmd, (void)webView;
+  (void)cmd;
+  if (webView != web_) return;                    /* (one let go of already) */
   double since = now() - stoppedAt_;
   stoppedAt_ = now();
+  sayC(started_ ? "web process stopped, after the page had started" : "web process stopped, before the page started");
+  if (!started_) {
+    reveal();
+    if (!safe_) safety(true);
+    else notice();
+    return;
+  }
+  if (since < 60 && !safe_) {
+    safety(true);
+    return;
+  }
   double wait = since < 60 ? 60 - since : 0.0;
   MSG(void, SEL, id, double)(self, sel("performSelector:withObject:afterDelay:"), sel("reopen"), (id)0, wait);
 }
+
+/* -- The page's start, watched ------------------------------------------------------------------------------------- */
+
+/* A fresh web view in the old one's place: the old one, and the process it had, let go of. */
+static void fresh(void) {
+  if (!window_ || !delegate_ || !web_) return;
+  id old = web_;
+  id holder = MSG(id)(old, sel("superview"));
+  if (!holder) holder = MSG(id)(MSG(id)(window_, sel("rootViewController")), sel("view"));
+  id web = webView(delegate_, MSG(Rect)(holder, sel("bounds")));
+  MSG(void, unsigned long)(web, sel("setAutoresizingMask:"), 18 /* flexible width and height */);
+  MSG(void, id)(old, sel("setNavigationDelegate:"), (id)0);
+  MSG(void, id)(old, sel("setUIDelegate:"), (id)0);
+  MSG(void, id)(MSG(id)(MSG(id)(old, sel("configuration")), sel("userContentController")), sel("removeScriptMessageHandlerForName:"), string("pocketgod"));
+  MSG(void, id)(holder, sel("addSubview:"), web);
+  MSG(void)(old, sel("removeFromSuperview"));
+  web_ = web;
+  release(web);
+  sayC("a fresh web view (a new web process)");
+}
+
+/* The app's own notice, when even the page without its 3D scene didn't start: a tap tries again. */
+static void notice(void) {
+  if (notice_ || !window_ || !delegate_) return;
+  Rect b = MSG(Rect)(window_, sel("bounds"));
+  Rect inside = {b.x + 32, b.y, b.width - 64, b.height};
+  id label = MSG(id, Rect)(MSG(id)(class("UILabel"), sel("alloc")), sel("initWithFrame:"), inside);
+  MSG(void, long)(label, sel("setNumberOfLines:"), 0);
+  MSG(void, long)(label, sel("setTextAlignment:"), 1 /* NSTextAlignmentCenter */);
+  MSG(void, id)(label, sel("setTextColor:"), MSG(id)(class("UIColor"), sel("labelColor")));
+  MSG(void, id)(label, sel("setBackgroundColor:"), backdrop());
+  MSG(void, id)(label, sel("setText:"), string("PocketGod's page didn't start on this phone, even without its 3D scene.\n\nTap to try again."));
+  MSG(void, unsigned long)(label, sel("setAutoresizingMask:"), 18 /* flexible width and height */);
+  MSG(void, bool)(label, sel("setUserInteractionEnabled:"), true);
+  id tap = MSG(id, id, SEL)(MSG(id)(class("UITapGestureRecognizer"), sel("alloc")), sel("initWithTarget:action:"), delegate_, sel("retry"));
+  MSG(void, id)(label, sel("addGestureRecognizer:"), tap);
+  release(tap);
+  if (panel_) MSG(void, id, id)(window_, sel("insertSubview:belowSubview:"), label, panel_);
+  else MSG(void, id)(window_, sel("addSubview:"), label);
+  notice_ = label;
+  sayC("the app's own notice shown");
+  reveal();
+}
+static void unnotice(void) {
+  if (!notice_) return;
+  MSG(void)(notice_, sel("removeFromSuperview"));
+  release(notice_);
+  notice_ = 0;
+}
+
+/* The watch over the page's start: 10 seconds while the app is in front, from each time it is opened. */
+static void arm(void) {
+  if (!delegate_) return;
+  MSG(void, id, SEL, id)(class("NSObject"), sel("cancelPreviousPerformRequestsWithTarget:selector:object:"), delegate_, sel("watch"), (id)0);
+  if (started_ || failed_ || !front_) return;
+  MSG(void, SEL, id, double)(delegate_, sel("performSelector:withObject:afterDelay:"), sel("watch"), (id)0, 10.0);
+}
+/* Not started, and no word from the page: without its 3D scene, or, already without it, the app's own notice. */
+static void watch(id self, SEL cmd) {
+  (void)self, (void)cmd;
+  if (started_ || failed_ || !front_) return;
+  sayC("10 s and no word from the page that it started");
+  reveal();
+  if (!safe_) safety(true);
+  else notice();
+}
+/* The page has started ({started: true}): nothing more to watch. */
+static void begun(void) {
+  started_ = true;
+  sayC("page started");
+  unnotice();
+  arm();
+  if (front_ && motionOn_ && delegate_) moving(delegate_);
+}
+/* The page shows its own notice ({failed: true}): it is answering, so the app leaves the choice to it. */
+static void gave(void) {
+  failed_ = true;
+  sayC("page shows its own notice");
+  reveal();
+  arm();
+}
+/* Once more, in a fresh web view: the app's notice tapped, or the 3D scene turned off or on. (A message of the run
+   loop's own, so that the web view a message or a stop came from isn't let go of while it is still speaking.) */
+static void retry(id self, SEL cmd) {
+  (void)self, (void)cmd;
+  unnotice();
+  fresh();
+  open();
+}
+/* The 3D scene off (kept for this version of the app) or back on; the page opened again in a fresh web view. */
+static void safety(bool on) {
+  safe_ = on;
+  if (on) {
+    id ours = info("CFBundleVersion");
+    MSG(void, id, id)(defaults(), sel("setObject:forKey:"), ours ? ours : string("-"), string("safe"));
+  } else {
+    MSG(void, id)(defaults(), sel("removeObjectForKey:"), string("safe"));
+  }
+  if (delegate_) MSG(void, SEL, id, double)(delegate_, sel("performSelector:withObject:afterDelay:"), sel("retry"), (id)0, 0.0);
+}
+
+/* The start log's keys, and its first line (a tap folds it). */
+static void again(id self, SEL cmd) {
+  sayC("tapped: open again");
+  retry(self, cmd);
+}
+static void toggleScene(id self, SEL cmd) {
+  (void)self, (void)cmd;
+  sayC(safe_ ? "tapped: 3D scene on" : "tapped: 3D scene off");
+  safety(!safe_);
+  keys();
+}
+static void toggleMotion(id self, SEL cmd) {
+  (void)cmd;
+  motionOn_ = !motionOn_;
+  sayC(motionOn_ ? "tapped: motion on" : "tapped: motion off");
+  if (motionOn_) {
+    if (started_ && front_) moving(self);
+  } else {
+    if (frames_) MSG(void, bool)(frames_, sel("setPaused:"), true);
+    if (motion_) MSG(void)(motion_, sel("stopDeviceMotionUpdates"));
+  }
+  keys();
+}
+static void fold(id self, SEL cmd) {
+  folded_ = !folded_;
+  tick(self, cmd);
+}
+
 
 
 /* -- The phone's files --------------------------------------------------------------------------------------------- */
 
 /*
- * The page asks, for an agent on the computer, {files: {id, op, ...}}; the answer goes back to it as
+ * The page asks, for agents on the computer, {files: {id, op, ...}}; the answer goes back to it as
  * pgFiles(id, answer). Paths are "<folder>/<path in it>": each folder the user let agents read, by its name, and
  * "Downloads". An app sees a folder only once the user picks it in the Files app's own picker; it is kept as a
  * bookmark (in the app's settings) and opened for each request. Writing goes only into the folder picked as Downloads
@@ -733,8 +1138,10 @@ static void conform(Class cls, const char *name) {
 }
 
 int main(int argc, char *argv[]) {
+  t0_ = now();
   Class delegate = objc_allocateClassPair(objc_getClass("UIResponder"), "PGAppDelegate", 0);
   class_addMethod(delegate, sel("application:didFinishLaunchingWithOptions:"), (IMP)launched, "B@:@@");
+  class_addMethod(delegate, sel("applicationDidReceiveMemoryWarning:"), (IMP)lowMemory, "v@:@");
   conform(delegate, "UIApplicationDelegate");
   objc_registerClassPair(delegate);
 
@@ -753,6 +1160,17 @@ int main(int argc, char *argv[]) {
   class_addMethod(scene, sel("sceneDidEnterBackground:"), (IMP)away, "v@:@");
   class_addMethod(scene, sel("documentPicker:didPickDocumentsAtURLs:"), (IMP)picked, "v@:@@");
   class_addMethod(scene, sel("documentPickerWasCancelled:"), (IMP)cancelled, "v@:@");
+  class_addMethod(scene, sel("watch"), (IMP)watch, "v@:");
+  class_addMethod(scene, sel("tick"), (IMP)tick, "v@:");
+  class_addMethod(scene, sel("fold"), (IMP)fold, "v@:");
+  class_addMethod(scene, sel("again"), (IMP)again, "v@:");
+  class_addMethod(scene, sel("toggleScene"), (IMP)toggleScene, "v@:");
+  class_addMethod(scene, sel("toggleMotion"), (IMP)toggleMotion, "v@:");
+  class_addMethod(scene, sel("webView:didStartProvisionalNavigation:"), (IMP)loading, "v@:@@");
+  class_addMethod(scene, sel("webView:didFinishNavigation:"), (IMP)loaded, "v@:@@");
+  class_addMethod(scene, sel("webView:didFailNavigation:withError:"), (IMP)unloaded, "v@:@@@");
+  class_addMethod(scene, sel("webView:didFailProvisionalNavigation:withError:"), (IMP)unloaded, "v@:@@@");
+  class_addMethod(scene, sel("retry"), (IMP)retry, "v@:");
   conform(scene, "UIWindowSceneDelegate");
   conform(scene, "WKNavigationDelegate");
   conform(scene, "WKScriptMessageHandler");

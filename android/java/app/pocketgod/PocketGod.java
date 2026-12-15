@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.hardware.Sensor;
@@ -67,6 +68,9 @@ public class PocketGod extends Activity {
   Files files;
   Motion motion;
   byte[] page;
+  /* What the app was built for (devices.json, at the build: the manifest's pg.model, pg.system and pg.tier), as the
+     script the page is given before its own: window.PG_DEVICE. Empty when the manifest says nothing. */
+  String device = "";
   /* The host the page is opened as (asked for by the web view's own threads too). */
   volatile String host;
   /* The bars' and the keyboard's room at the screen's edges, in the page's pixels (CSS px: the phone's dp). */
@@ -78,6 +82,7 @@ public class PocketGod extends Activity {
     super.onCreate(saved);
     settings = getSharedPreferences("pocketgod", MODE_PRIVATE);
     page = read("index.html");
+    device = told();
     Window window = getWindow();
     window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS | WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
     window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
@@ -269,12 +274,40 @@ public class PocketGod extends Activity {
   }
 
   /* The page with the room at the edges set on its root before it is first drawn. */
+  /* window.PG_DEVICE, from the manifest's meta-data (plain words only: devices.mjs keeps them so). */
+  String told() {
+    try {
+      Bundle m = getPackageManager().getApplicationInfo(getPackageName(), PackageManager.GET_META_DATA).metaData;
+      if (m == null || m.getString("pg.model") == null) return "";
+      return "<script>window.PG_DEVICE={model:" + quoted(m.getString("pg.model")) + ",system:" + quoted(m.getString("pg.system"))
+          + ",tier:" + quoted(m.getString("pg.tier")) + "};</script>";
+    } catch (Exception e) {
+      return "";
+    }
+  }
+
+  /* A string as JavaScript writes one. */
+  static String quoted(String s) {
+    if (s == null) return "\"\"";
+    StringBuilder b = new StringBuilder("\"");
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (c == '"' || c == '\\') b.append('\\').append(c);
+      else if (c < 32 || c == '<') b.append(String.format(Locale.ROOT, "\\u%04x", (int) c));
+      else b.append(c);
+    }
+    return b.append('"').toString();
+  }
+
   byte[] pageNow() {
     float[] s = safe;
     String style = "--safe-t:" + px(s[0]) + ";--safe-b:" + px(s[1]) + ";--safe-l:" + px(s[2]) + ";--safe-r:" + px(s[3]);
     String html = new String(page, Charset.forName("UTF-8"));
     int at = html.indexOf("<html");
     if (at >= 0) html = html.substring(0, at + 5) + " style=\"" + style + "\"" + html.substring(at + 5);
+    String charset = "<meta charset=\"utf-8\">";
+    int head = html.indexOf(charset);
+    if (head >= 0 && !device.isEmpty()) html = html.substring(0, head + charset.length()) + device + html.substring(head + charset.length());
     return html.getBytes(Charset.forName("UTF-8"));
   }
 

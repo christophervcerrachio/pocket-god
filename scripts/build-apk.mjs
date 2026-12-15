@@ -4,8 +4,9 @@
  *   npm run build && npm run apk
  *
  * In it is a small Android app that shows the page full screen (android/java/app/pocketgod/PocketGod.java, this
- * phone's files in Files.java), the page itself (assets/index.html), and the app's icon (android/res). Android 10 or
- * newer.
+ * phone's files in Files.java), the page itself (assets/index.html), and the app's icon (android/res). Built for the
+ * Android phone devices.json names: it installs on that Android version and newer (minSdkVersion; Android 10 at the
+ * oldest), and tells the page what it was built for (the manifest's pg.model, pg.system and pg.tier: PG_DEVICE).
  *
  * It is built with the Android SDK's own tools: aapt2 (or aapt) for the manifest and resources, javac (a JDK) for the
  * classes, d8 (or dx) to make them Android's, then zipalign and apksigner; against an android.jar of Android 6 (API 23)
@@ -29,13 +30,22 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { crc32, deflateRawSync } from 'node:zlib';
+import { devices } from './devices.mjs';
 import { unzipEntry } from './ipa-files.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 const NAME = 'PocketGod';
-/** Android 10, the oldest it runs on: it writes to Downloads with no permission asked (MediaStore's Downloads). */
-const OLDEST = 29;
+/** The Android phone it is built for (devices.json): its API level is the oldest the app installs on (Android 10, 29,
+ *  at the oldest: it writes to Downloads with no permission asked, MediaStore's Downloads). */
+let phone;
+try {
+  phone = devices(root).android;
+} catch (e) {
+  console.error(e.message);
+  process.exit(1);
+}
+const OLDEST = phone.sdk;
 const WINDOWS = process.platform === 'win32';
 
 let page;
@@ -63,8 +73,8 @@ function under(folder) {
 
 /** The fingerprint of what the app is made from (text files with their line ends made LF first), and its version. */
 function fingerprint() {
-  const hash = createHash('sha256').update(`version ${version}\n`);
-  for (const name of [...under(android), 'scripts/build-apk.mjs', 'scripts/ipa-files.mjs']) {
+  const hash = createHash('sha256').update(`version ${version}\n`).update(`android ${JSON.stringify(phone)}\n`);
+  for (const name of [...under(android), 'scripts/build-apk.mjs', 'scripts/ipa-files.mjs', 'scripts/devices.mjs']) {
     let data = readFileSync(join(root, name));
     if (!name.endsWith('.png')) data = Buffer.from(data.toString('utf8').replace(/\r\n/g, '\n'), 'utf8');
     hash.update(`${name}\n`).update(data);
@@ -188,11 +198,11 @@ if (!existsSync(keyFile)) {
     process.exit(1);
   }
   mkdirSync(dirname(keyFile), { recursive: true });
-  const password = randomBytes(18).toString('base64url');
+  const pass = randomBytes(18).toString('base64url');
   run(tools.keytool, ['-genkeypair', '-keystore', keyFile, '-storetype', 'PKCS12', '-alias', 'pocketgod', '-keyalg', 'RSA',
     '-keysize', '3072', '-validity', '36500', '-dname', 'CN=PocketGod', '-storepass:env', 'POCKETGOD_KEY_PASSWORD',
-    '-keypass:env', 'POCKETGOD_KEY_PASSWORD'], { env: { ...process.env, POCKETGOD_KEY_PASSWORD: password }, stdio: 'ignore' });
-  writeFileSync(keyInfo, `${JSON.stringify({ alias: 'pocketgod', password, made: new Date().toISOString().slice(0, 10), note: 'The key every PocketGod .apk is signed with: an update installs over the app only if it is signed with this same key. Keep it, and keep it out of the repository.' }, null, 2)}\n`);
+    '-keypass:env', 'POCKETGOD_KEY_PASSWORD'], { env: { ...process.env, POCKETGOD_KEY_PASSWORD: pass }, stdio: 'ignore' });
+  writeFileSync(keyInfo, `${JSON.stringify({ alias: 'pocketgod', password: pass, made: new Date().toISOString().slice(0, 10), note: 'The key every PocketGod .apk is signed with: an update installs over the app only if it is signed with this same key. Keep it, and keep it out of the repository.' }, null, 2)}\n`);
   console.log(`A new key to sign the app with: ${keyFile} (keep it: builds signed with another key won't install over this one).`);
 }
 let key;
@@ -254,7 +264,19 @@ try {
   mkdirSync(assets);
   writeFileSync(join(assets, 'index.html'), page);
   const base = join(work, 'base.apk');
-  const manifest = join(android, 'AndroidManifest.xml');
+  // The manifest, for the phone devices.json names: its API level, and what the page is told it was built for.
+  const manifest = join(work, 'AndroidManifest.xml');
+  const xml = (t) => String(t).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  const told = [['pg.model', phone.model], ['pg.system', `Android ${phone.android}`], ['pg.tier', 'middle']]
+    .map(([k, v]) => `    <meta-data android:name="${k}" android:value="${xml(v)}" />`).join('\n');
+  let text = readFileSync(join(android, 'AndroidManifest.xml'), 'utf8');
+  for (const [from, to] of [[/android:minSdkVersion="\d+"/, `android:minSdkVersion="${OLDEST}"`],
+    [/android:targetSdkVersion="\d+"/, `android:targetSdkVersion="${Math.max(34, OLDEST)}"`],
+    [/(<application\b[^>]*>)/, `$1\n${told}`]]) {
+    if (!from.test(text)) { console.error(`android/AndroidManifest.xml has no ${from} to change.`); process.exit(1); }
+    text = text.replace(from, to);
+  }
+  writeFileSync(manifest, text);
   const res = join(android, 'res');
   const numbers = ['--version-code', String(versionCode()), '--version-name', version];
   if (tools.aapt2) {
@@ -295,4 +317,4 @@ try {
   rmSync(work, { recursive: true, force: true });
 }
 writeFileSync(inputsFile, `${fingerprint()}\nThe fingerprint of the files ${NAME} ${version}'s Android app was made from (scripts/build-apk.mjs).\n`);
-console.log(`dist/${NAME}-${version}.apk  ${(statSync(out).size / 1024).toFixed(0)} kB: Android 10 or newer, signed with the project's own key, for sideloading`);
+console.log(`dist/${NAME}-${version}.apk  ${(statSync(out).size / 1024).toFixed(0)} kB: for ${phone.model}, Android ${phone.android} or newer, signed with the project's own key, for sideloading`);

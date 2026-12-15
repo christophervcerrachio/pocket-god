@@ -2,13 +2,58 @@
 
 Each version: what changed for you. Installing and updating: the [README](README.md).
 
+## 0.0.9
+
+- **The ring answers the phone alone.** Hold the phone turned from where it was when the app opened, and the ring
+  spins about that same axis for as long as you hold it, faster the further you turn (a quarter turn: about one and a
+  quarter turns a second); turn on to a new angle and it eases onto the new spin; hold it back where it began and it
+  stops. It has no motion of its own any more: no drive, no momentum.
+- **`play.cmd` is your phone's way in, and only that.** No page on the computer, no browser tab. Its window shows
+  your phone key at every start (type it once in the app's Settings), your computer's address on the tailnet, and
+  whether Tailscale Serve shares PocketGod. `key` in the window shows it again; `new key` makes another.
+- **The fence starts on your PC.** Its Python couldn't load its own `python314.dll` from inside the
+  sandbox (its folder had been moved into one the fence may read, after the fence was let read it, and kept its own
+  permissions), so the fence's proof never ran and agents stayed off, with an error box from Windows. The folders
+  programs run from are now let in file by file and checked at each start; a program that can't start ends quietly
+  and the window says why; and PocketGod's keys sit in a folder the fence is denied, which its proof checks.
+- **The start log keeps out of sight.** 0.0.8 opened on iOS 16, most likely because the phone's motion now waits for
+  the page; its start log now comes up by itself only when a start goes wrong.
+
+## 0.0.8
+
+- **A start log on the iPhone.** 0.0.7 still opened to a black screen on iOS 16.6.1, and nothing the page uses needs a
+  newer Safari (each of its 472 features checked against MDN's compatibility data for iOS 16.6). So the app shows what
+  happens as it starts, at the foot of the screen: its own steps and the page's, each timed, how long since the page
+  last said it was alive, and keys to open the page again, turn its 3D scene off or on, and turn the phone's motion off
+  or on. Its text can be selected and copied; a tap on its first line folds it away.
+- **The phone's motion waits for the page.** The iPhone app gave the page the gyroscope's reading at every frame from
+  the moment it opened; now it starts once the page says it has started.
+- **A fresh web view stays on screen.** When the app opened the page again in a fresh web view (without the 3D scene,
+  or Try again), the new one could be left out of the window; now it takes the old one's place.
+
+## 0.0.7
+
+- **Built for your phones.** `devices.json` names them: the iPhone's model and iOS version, the Android phone's and its
+  Android version. The iPhone app installs on that iOS and newer and its code is built for it; the Android app the
+  same, by its API level; and the page uses only what those phones' browsers have: the build stops, naming the line,
+  when it reaches for more. Settings, About, says what the app was built for. Here: an iPhone 12 on iOS 16.6.1, and
+  Android 10 and newer (a general build, for testers).
+- **A first go at iOS 16's black screen.** 0.0.6 came up blank there. Its 3D scene's colours reached the shader as
+  uniform arrays, which iOS 16's WebGL handles badly; each colour is its own value again, and the build refuses
+  uniform arrays. That wasn't the cause: 0.0.7 still came up black (0.0.8 shows what happens).
+- **Never a blank screen, whatever an older phone can't run.** The page watches its own start: if it can't start, it
+  says so in the app's own look (its sky, floor and ring, drawn without the 3D scene), with Try again, Open without
+  the 3D scene, and what went wrong a tap away. The iPhone app opens the page again without its
+  3D scene, in a fresh web process, when it says nothing for 10 seconds or its web process stops while it opens, and
+  if even that fails, the app says so itself (tap to try again). Settings says when the 3D scene is off, with Turn on.
+
 ## 0.0.6
 
 - **The fence.** Whatever agent you use from the phone, its work runs inside Windows' own app sandbox (an
   AppContainer, its strictest kind): it and every command it runs can write only to its work folder. Not
   `AppData\LocalLow`, not temp, not your documents, not another drive. PocketGod proves it at each start, from inside:
   every one of those places must refuse a file and the work folder must take one, or agents stay off and the window
-  and the phone say what wasn't refused. The phone uses no agent outside the fence. An agent with an install of its
+  and the phone say what wasn't refused. The phone uses no agent outside the fence. Any agent with an install of its
   own is run as a separate one for the phone, inside the fence, with its own settings in the work folder. PocketGod's
   own agent runs its tools and commands there too. Settings shows the fence and everything it tried.
 - **This phone's files.** Agents on your computer can list and read the folders on your phone you let them (picked in
@@ -24,7 +69,7 @@ Each version: what changed for you. Installing and updating: the [README](README
 - **Plug and play on a new computer.** At its first start PocketGod finds the model servers already running on the
   usual ports and puts them in its settings; `find` in its window looks again. At each start the window says this
   computer's address on your tailnet (what the phone asks for) and whether Tailscale Serve hands `/pocket-god` to it,
-  with the one command when it doesn't. A step-by-step guide, written so an agent can follow it too: the project's
+  with the one command when it doesn't. A step-by-step guide, written so any agent can follow it too: the project's
   `docs/setup-for-agents.md`.
 
 ## 0.0.5

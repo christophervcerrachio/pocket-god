@@ -1,7 +1,7 @@
-# Setting PocketGod up on a computer: a guide for an agent (or a person)
+# Setting PocketGod up on a computer: a guide for agents (or a person)
 
 What PocketGod expects of a computer, and how to set it up there, step by step, with what to run to check each step.
-Written so that an agent with a shell on the computer can do it, or a person can follow it. Everything named here is
+Written so that any agent with a shell on the computer can do it, or a person can follow it. Everything named here is
 generic: any model server or agent that speaks the APIs below works.
 
 ## The shape of it
@@ -80,9 +80,14 @@ PocketGod's window says so at each start ("Tailscale Serve hands https://.../poc
 
 ## 4. The phone
 
-- iPhone (iOS 16.4 or newer): sideload `dist/PocketGod-<version>.ipa` (unsigned: with a tool that signs as it
+Ask which phones, and write them into `devices.json` (beside `package.json`): the iPhone's model and iOS version
+(Settings, General, About), the Android phone's model and Android version. The apps are built for them (`build.md`,
+"The phones"; iOS 16.0 and Android 10 at the oldest). Then build (`npm run build`, `npm run ipa`, `npm run apk`, where
+their tools are). Check: `npm run build` prints the phones it built for.
+
+- iPhone (the iOS named, or newer): sideload `dist/PocketGod-<version>.ipa` (unsigned: with a tool that signs as it
   installs, or on a phone that takes unsigned apps).
-- Android (10 or newer): install `dist/PocketGod-<version>.apk` (`android.md`).
+- Android (the version named, or newer): install `dist/PocketGod-<version>.apk` (`android.md`).
 
 Open it, type the computer's name (`<computer>.<tailnet>.ts.net`), then the phone key. Settings shows "Connected".
 
@@ -114,7 +119,7 @@ them); `notes`, a field that, when set, shows its words on the phone.
 **Skills and pictures.** `"skills": "<folder>"` (each `<name>/SKILL.md`, listed on the phone; PocketGod's own agent
 reads them); `"pictures": ["<folder>"]` (an answer's `MEDIA:<path>` in one of them is shown as a picture).
 
-**PocketGod's own agent** (`harness.md`): an agent with no install of its own, run inside PocketGod: the model, the
+**PocketGod's own agent** (`harness.md`): one with no install of its own, run inside PocketGod: the model, the
 files it may read, one folder to write, skills, the web, commands (each asked for on the phone first):
 
 ```json
@@ -132,19 +137,19 @@ app sandbox, writing only to one folder, proven at each start; the phone then us
                       "ready": "/api/sessions?limit=1"}]}
 ```
 
-An agent there must serve the chats-and-runs API (`endpoints.md`, "Agents with chats and runs") on the port it is
+Each agent there must serve the chats-and-runs API (`endpoints.md`, "Agents with chats and runs") on the port it is
 given, asking for the key it is given. Once, as administrator, so that agents inside reach this computer's own
 addresses (the model server, PocketGod's door): the window prints the exact command,
 `CheckNetIsolation.exe LoopbackExempt -a -p=<the fence's SID>`.
 
-**An agent outside the fence** (not on Windows, or with `"required": false`): add it as an endpoint, its key made by
+**Any agent outside the fence** (not on Windows, or with `"required": false`): add it as an endpoint, its key made by
 PocketGod and shown in the window:
 
 ```json
 {"name": "My agent", "url": "http://127.0.0.1:8642", "key": "make", "key_note": "Give your agent this key: {key}"}
 ```
 
-## A checklist, for an agent doing this
+## A checklist, for any agent doing this
 
 1. `python --version` is 3.10 or newer; `tailscale status` shows this computer and the phone.
 2. A model server answers `GET http://127.0.0.1:<port>/v1/models`.
@@ -153,7 +158,8 @@ PocketGod and shown in the window:
 4. `curl http://127.0.0.1:8095/ping` answers with PocketGod's version.
 5. `tailscale serve status` shows `/pocket-god` to `127.0.0.1:8095` (the user runs that one command as administrator:
    ask them to; don't work around it).
-6. The phone key is shown once in the window: the user types it on the phone. Never write it anywhere else.
+6. The phone key is shown in the window at each start: the user types it once on the phone. Never write it anywhere
+   else (PocketGod keeps it in `keys/`, a folder the fence can't read).
 7. On the phone: Settings says Connected; New chat lists the model.
 
 ## When something is off
@@ -167,4 +173,4 @@ PocketGod and shown in the window:
 | The window: "Nothing new answers on the usual ports here" | Start the model server, then type `find`; or add it to the settings by hand |
 | The window: "Tailscale Serve doesn't hand /pocket-god to PocketGod yet" | Run the command it shows, as administrator |
 | The window: "The fence is NOT ready" | It says what a program inside could write; agents stay off until it holds (`fence.md`) |
-| The phone: an agent "Not fenced" | It runs outside the fence: start it inside (`fence.agents`), or set `"required": false` |
+| The phone shows "Not fenced" | It runs outside the fence: start it inside (`fence.agents`), or set `"required": false` |
