@@ -154,9 +154,10 @@ function baseOf(address) {
    always was. The phone alone turns the ring, as a hand on a dial: held turned from where it was when reading began
    (the app opening, or coming back to the front), the phone keeps the ring spinning about that same axis, the same
    way, for as long as it is held so, faster the further it is turned (TILT: 3 radians a second for each radian past a
-   few degrees, at most 9: a quarter turn of the phone, about one and a quarter turns of the ring a second). Turned on
-   to a new angle, the ring eases onto the new spin over about a third of a second, so a change shows without a jolt;
-   held back where it began, it comes to a stop. It has no motion of its own.
+   few degrees, at most 9, about a turn and a half a second: a quarter turn of the phone, about three quarters of a
+   turn of the ring a second). Turned on to a new angle, the ring eases onto the new spin over about a third of a
+   second, so a change shows without a jolt; held back where it began, it comes to a stop. It has no motion of its
+   own.
    How the phone turns comes from the iPhone app itself at each frame (pgMotion: the gyroscope's rate, from CoreMotion,
    once the page has started; its count of starts says when reading began again); in Safari, from the page's own
    reading (device motion, after a first tap, as iOS asks). The turn since reading began is the gyroscope's rate added

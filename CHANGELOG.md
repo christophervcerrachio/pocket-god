@@ -5,9 +5,9 @@ Each version: what changed for you. Installing and updating: the [README](README
 ## 0.0.9
 
 - **The ring answers the phone alone.** Hold the phone turned from where it was when the app opened, and the ring
-  spins about that same axis for as long as you hold it, faster the further you turn (a quarter turn: about one and a
-  quarter turns a second); turn on to a new angle and it eases onto the new spin; hold it back where it began and it
-  stops. It has no motion of its own any more: no drive, no momentum.
+  spins about that same axis for as long as you hold it, faster the further you turn (a quarter turn: about three
+  quarters of a turn a second); turn on to a new angle and it eases onto the new spin; hold it back where it began and
+  it stops. It has no motion of its own any more: no drive, no momentum.
 - **`play.cmd` is your phone's way in, and only that.** No page on the computer, no browser tab. Its window shows
   your phone key at every start (type it once in the app's Settings), your computer's address on the tailnet, and
   whether Tailscale Serve shares PocketGod. `key` in the window shows it again; `new key` makes another.

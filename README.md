@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/icon.png" width="104" alt="PocketGod's icon: a glowing gold ring on a dark tile">
+<img src="docs/assets/icon.png" width="104" alt="PocketGod's app icon">
 
 # PocketGod
 
@@ -16,7 +16,7 @@ Self-hosted and private: everything stays between your phone and your computer, 
 ![Tailscale](https://img.shields.io/badge/link-Tailscale-242424?logo=tailscale&logoColor=white)
 ![No cloud, no account](https://img.shields.io/badge/no_cloud-no_account-8a3d04)
 
-<img src="docs/assets/hero.webp" width="820" alt="PocketGod on an iPhone 12 and on an Android phone, each with its own notch or camera hole: a chat with your agent on the iPhone, a new chat on the Android phone, and the app's gold ring turning behind both">
+<img src="docs/assets/hero.webp" width="820" alt="PocketGod on an iPhone 12 and on an Android phone, each drawn with its own notch or camera hole. On the iPhone, your agent asks before running a command, you tap Allow once, and its answer is written as you watch. On the Android phone, a model is started from the phone, every step shown as the computer takes it">
 
 </div>
 
@@ -46,11 +46,10 @@ servers do, and with any agent that keeps chats and runs. Nothing in it is tied 
 - 📎 **Photos and text files** go with a message.
 - 🤖 **Its own agent**, for whoever has none: your model, your files, your skills, the web and commands (those two ask
   you first). [More](docs/harness.md)
-- 💍 **A ring behind every screen**, ray-traced live on the phone, that turns only when you turn the phone, in sixteen
-  palettes.
+- 🎨 **Make it yours**: sixteen palettes recolor the whole app, in light and dark mode. [See them](#-make-it-yours)
 - 📱 **iPhone and Android**, the same app on both, each built for the phones you name.
 
-<p align="center"><img src="docs/assets/screens.jpg" width="820" alt="Four screens, each on its own phone: Chats and New chat on an iPhone 12, a model starting step by step and the fence's proof on an Android phone"></p>
+<p align="center"><img src="docs/assets/screens.jpg" width="820" alt="Four screens, each on its own phone: Chats and New chat on an iPhone 12; the fence's proof and this phone's files in Settings on an Android phone"></p>
 
 ## 📦 Download
 
@@ -77,7 +76,8 @@ servers do, and with any agent that keeps chats and runs. Nothing in it is tied 
    ```
 
 3. **PocketGod on your computer.** Download this repository and open its folder.
-   - **Windows:** double-click `play.cmd`.
+   - **Windows:** double-click `play.cmd`. If its window says the fence needs an administrator, double-click the
+     `fence-admin.cmd` it names, once: Windows asks for permission, and your agents start a few seconds later.
    - **macOS or Linux:** run `sh play.sh` (or `python3 launch/serve.py`).
 
    Its window stays open while you use PocketGod; it is your phone's way in, and only that (no page, no browser tab).
@@ -178,8 +178,10 @@ read PocketGod's keys. Reading elsewhere stays as wide as you allow.
 }
 ```
 
-Once, as administrator, so that agents in the fence can reach your model server (the window prints the exact line):
-`CheckNetIsolation.exe LoopbackExempt -a -p=<the fence's SID>`. Details: [docs/fence.md](docs/fence.md).
+Once, as administrator, when PocketGod's window asks: double-click the `fence-admin.cmd` it names, in PocketGod's own
+folder. It lets the fence read the folders programs run from (a Python an administrator installed, say) and reach your
+model server on this computer, which Windows keeps an app sandbox away from otherwise. PocketGod sees it's done within
+seconds and starts your agents. Details: [docs/fence.md](docs/fence.md).
 
 ## 📂 Your phone's files
 
@@ -192,28 +194,12 @@ In the app's **Settings**, under **This phone's files**:
 Your agents then get three tools: list, read, and write (only in Downloads). They work while PocketGod is open on the
 phone. [More](docs/phone-files.md)
 
-## 💍 The ring
+## 🎨 Make it yours
 
-<img src="docs/assets/ring.webp" width="240" align="right" alt="The ring on an iPhone 12, its notch and status bar drawn as the phone draws them: held turned, the ring spins; turned further, it spins faster; tipped another way, the spin follows; back where it began, it stops">
+<p align="center"><img src="docs/assets/palettes.jpg" width="820" alt="The sixteen palettes, as Settings, Colors names them: Gilded, Ember, Glacier, Jade, Amethyst, Sakura, Abyss, Saffron, Noir, Synthwave, Dune, Aurora, Patina, Rose Gold, Midnight and Matcha"></p>
 
-Behind every screen, a gold ring with a chrome ball at its heart is ray-traced live on your phone, over a checkered
-floor at dusk (or in daylight, in light mode).
-
-It turns only when you turn the phone, like a dial: hold the phone turned and the ring keeps spinning about that same
-axis, faster the further you turn it (held a quarter turn: about three quarters of a turn a second). Turn on to a new
-angle and it eases onto the new spin; hold the phone back where it began and it stops. It has no motion of its own.
-
-Its heart glows while a model starts or an answer is being written, it flares once when a model is ready, and it greys
-while nothing can answer. With **Reduce Motion** on, it holds still.
-
-<br clear="right">
-
-## 🎨 Colors
-
-<p align="center"><img src="docs/assets/palettes.jpg" width="820" alt="The sixteen palettes, each a scene of the ring: Gilded, Ember, Glacier, Jade, Amethyst, Sakura, Abyss, Saffron, Noir, Synthwave, Dune, Aurora, Patina, Rose Gold, Midnight and Matcha"></p>
-
-Sixteen palettes in **Settings, Colors**. Each one recolors everything: the sky, the ring's metal and its heart, the
-glass, the buttons, in light and dark mode, and keeps every word readable.
+Sixteen palettes in **Settings, Colors**. Each one recolors the whole app, in light and dark mode: the buttons, the
+glass, the text and the 3D ring behind every screen, and keeps every word readable.
 
 ## 🔄 Updating
 
@@ -282,6 +268,7 @@ flowchart LR
 | "PocketGod isn't running" | Open `play.cmd` (or `sh play.sh`) again, and leave its window open |
 | "The phone key is wrong" | Type the key the window shows (`key` shows it again); `new key` makes another |
 | No models in New chat | Start your model server, then type `find` in PocketGod's window |
+| The window: the fence needs an administrator | Double-click the `fence-admin.cmd` it names, once, and say yes when Windows asks |
 | The window: "The fence is NOT ready" | It names what wasn't refused; agents stay off until the fence holds ([docs/fence.md](docs/fence.md)) |
 | Your agent shows "Not fenced" | Start it inside the fence (`fence.agents`), or set `"required": false` |
 
@@ -306,6 +293,10 @@ is awake with PocketGod's window open.
 **Can my agents damage my computer?** On Windows, every agent the phone uses runs in the fence: it can write only to its
 work folder, and PocketGod proves that at each start. Elsewhere the fence isn't there yet, and PocketGod says so. Its
 own agent asks you before each command and each web page it opens, unless you tell it not to.
+
+**Does it need an administrator?** Twice, once each: for `tailscale serve` (step 4), and on Windows, when its window
+asks, for `fence-admin.cmd`, which lets the fence read a folder an administrator owns (often Python's) and reach your
+model server. Everything else runs as you.
 
 **Is it free?** Yes, under the MIT license.
 
