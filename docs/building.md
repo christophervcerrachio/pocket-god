@@ -1,7 +1,8 @@
 # Building from source
 
-Everything is built from this repository with Node.js 22 or newer (`npm` runs the scripts; there is nothing to
-install with it). The results go to `dist/`.
+The apps are built here, for your own phones: the repository carries none ready-made. Name your phones in
+`devices.json` (below), then build. Everything is built from this repository with Node.js 22 or newer (`npm` runs the
+scripts; there is nothing to install with it). The results go to `dist/` (never committed: `.gitignore`).
 
 | Command | What it makes | What it needs |
 | --- | --- | --- |
@@ -23,15 +24,15 @@ the [README](../README.md#-built-for-your-phone).
 
 The page is built with LF line ends whatever the computer's git does, so it is the same file everywhere. Beside each
 app, `<app>.inputs` holds the SHA-256 of what it was made from. Where the app's tools are missing, `npm run ipa` and
-`npm run apk` keep the app made elsewhere, but only when that fingerprint matches and the app carries this very
-`dist/index.html`; otherwise they stop and say what differs.
+`npm run apk` keep an app made elsewhere (on another of your computers, say), but only when that fingerprint matches
+and the app carries this very `dist/index.html`; otherwise they stop and say what differs.
 
 ## The Android app's key
 
 Every `.apk` is signed with one key, so each new one installs over the last. The first build that finds none makes
 one in `../deps/android/` (beside this repository's folder, never inside it), with its password in `key.json`. Keep
-it. `POCKETGOD_ANDROID_KEY` names another. The `.apk` in `dist/` here is signed with the project's own key: one you
-build yourself installs only after that one is uninstalled.
+it: a new version built with another key installs only after the old one is uninstalled. `POCKETGOD_ANDROID_KEY`
+names another.
 
 ## Running PocketGod on the computer
 

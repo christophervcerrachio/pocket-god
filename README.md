@@ -7,10 +7,10 @@
 **Your own computer's AI models and agents, on your iPhone or Android phone.**<br>
 Self-hosted and private: everything stays between your phone and your computer, over your own Tailscale network.
 
-[Quick start](#-quick-start) · [Download](#-download) · [Set it up with your agent](#-set-it-up-with-your-agent) · [How it works](#-how-it-works) · [Docs](docs/README.md) · [Changes](CHANGELOG.md)
+[Quick start](#-quick-start) · [Get the app](#-get-the-app) · [Set it up with your agent](#-set-it-up-with-your-agent) · [How it works](#-how-it-works) · [Docs](docs/README.md) · [Changes](CHANGELOG.md)
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-2b7a4b)](LICENSE)
-![iPhone: iOS 16.6+](https://img.shields.io/badge/iPhone-iOS_16.6%2B-111111?logo=apple)
+![iPhone: iOS 16+](https://img.shields.io/badge/iPhone-iOS_16%2B-111111?logo=apple)
 ![Android 10+](https://img.shields.io/badge/Android-10%2B-3ddc84?logo=android&logoColor=white)
 ![Your computer: Windows, macOS, Linux](https://img.shields.io/badge/your_computer-Windows_%C2%B7_macOS_%C2%B7_Linux-3776ab?logo=python&logoColor=white)
 ![Tailscale](https://img.shields.io/badge/link-Tailscale-242424?logo=tailscale&logoColor=white)
@@ -68,13 +68,18 @@ All changes: [CHANGELOG.md](CHANGELOG.md).
 
 <p align="center"><img src="docs/assets/screens.jpg" width="820" alt="Four screens, each on its own phone: Chats and New chat on an iPhone 18 Pro; the fence's proof and this phone's files in Settings on a Galaxy S26 Ultra"></p>
 
-## 📦 Download
+## 📦 Get the app
 
-| For | File | How |
+The apps aren't handed out ready-made: you build each one from this repository for the phone you name, so it is made
+for your phone's model and its iOS or Android version.
+
+| For | What you make | How |
 | --- | --- | --- |
-| iPhone, iOS 16.6 or newer | [`PocketGod-0.0.15.ipa`](dist/PocketGod-0.0.15.ipa) | Unsigned: [sideload it](#iphone). For an older iPhone (from iOS 16.0), [build it for your phone](#-built-for-your-phone) |
-| Android 10 or newer | [`PocketGod-0.0.15.apk`](dist/PocketGod-0.0.15.apk) | Open it on the phone: [install it](#android) |
+| iPhone, iOS 16 or newer | `dist/PocketGod-0.0.15.ipa`, for your iPhone and its iOS | [Name it in `devices.json`](#-built-for-your-phone), then `npm run build` and `npm run ipa` (LLVM 15 or newer; no Mac, no Xcode). Then [sideload it](#iphone) |
+| Android 10 or newer | `dist/PocketGod-0.0.15.apk`, for your phone and its Android | Name it in `devices.json`, then `npm run build` and `npm run apk` (the Android SDK's build tools and a JDK; no Android Studio). Then [install it](#android) |
 | Your computer: Windows, macOS or Linux | This repository ([zip](https://github.com/christophervcerrachio/pocket-god/archive/refs/heads/main.zip), or `git clone`) | Python 3.10 or newer; nothing to install |
+
+How, step by step: [Building from source](#-building-from-source) and [docs/building.md](docs/building.md).
 
 ## 🚀 Quick start
 
@@ -121,7 +126,8 @@ By hand:
    This shares PocketGod with your own devices only, never the internet. PocketGod's window prints this line whenever
    it's missing.
 
-5. **The app on your phone.** [iPhone](#iphone) or [Android](#android).
+5. **The app on your phone.** Build it for your phone ([how](#-get-the-app)), then install it: [iPhone](#iphone) or
+   [Android](#android).
 
 6. **Connect.** Open the app, type your computer's address (`my-pc.tail1234.ts.net`), then the phone key. Settings says
    **Connected**, and **New chat** lists your agents and models.
@@ -141,19 +147,21 @@ and ask me before anything that needs an administrator or installs something.
 
 ### iPhone
 
-The `.ipa` is unsigned, for sideloading (iOS 16.6 or newer; or the iOS your [`devices.json`](#-built-for-your-phone)
-names). Either:
+The `.ipa` you built (`dist/`) is unsigned, for sideloading, and installs on the iOS your
+[`devices.json`](#-built-for-your-phone) names and newer. Either:
 
 - install it with a tool that signs it with your own Apple ID as it installs it (Sideloadly, AltStore and the like), or
 - open it on an iPhone that installs unsigned apps.
 
 ### Android
 
-1. Copy `PocketGod-0.0.15.apk` to the phone (a cable, a cloud drive, or the phone's browser).
+1. Copy the `.apk` you built (`dist/PocketGod-0.0.15.apk`) to the phone (a cable, a cloud drive, or the phone's
+   browser).
 2. Open it. Android asks once to let that app (Files, or the browser) install apps: allow it.
 3. Install, and open **PocketGod**.
 
-A new version installs over the old one and keeps your settings.
+A new version, built with the same key (kept beside this repository's folder: [docs/building.md](docs/building.md)),
+installs over the old one and keeps your settings.
 
 ## 🔗 Connect the app
 
@@ -247,12 +255,13 @@ the world, every word kept readable. Always night, always dark.
 
 - **Your computer:** get the new version of this repository (`git pull`, or a new zip), then close PocketGod's window
   and open it again. Your settings and keys stay in its own folder.
-- **iPhone:** install the new `.ipa` over the old one.
-- **Android:** install the new `.apk` over the old one.
+- **iPhone:** build the new `.ipa` (your `devices.json` kept) and install it over the old one.
+- **Android:** build the new `.apk` and install it over the old one.
 
 ## 📲 Built for your phone
 
-Name your phones in [`devices.json`](devices.json), beside `package.json`, then [build](#-building-from-source):
+Name your phones, their models and their iOS or Android versions, in [`devices.json`](devices.json), beside
+`package.json`, then [build](#-building-from-source):
 
 ```json
 {

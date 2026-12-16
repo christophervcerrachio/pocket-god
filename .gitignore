@@ -7,3 +7,7 @@ Thumbs.db
 # the Android app's signing key: never in the repository
 *.keystore
 key.json
+# the apps you build for your own phones: not in the repository
+dist/*.ipa
+dist/*.apk
+dist/*.inputs
