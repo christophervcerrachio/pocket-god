@@ -12,7 +12,7 @@
  * iphone.model    the iPhone, as Settings, General, About names it: shown in the app, and how hard the 3D scene starts
  *                 (older chips start it smaller; it adjusts to the phone either way).
  * iphone.trollstore  true when TrollStore installs the app (0.0.18): the .ipa is then signed with TrollStore's
- *                 unsandboxing entitlements (scripts/macho-sign.mjs), so a folder's path typed in Settings
+ *                 unsandboxing entitlements (ios/trollstore.entitlements, by rcodesign), so a folder's path typed in Settings
  *                 (/var/mobile/Downloads) opens. false or left out: the plain .ipa, for Sideloadly, AltStore and the
  *                 like, which sign it with an Apple ID: iOS then opens only folders chosen in the Files app's picker.
  * android.android the Android version: the app installs on that version and newer (minSdkVersion).

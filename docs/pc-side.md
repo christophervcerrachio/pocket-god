@@ -70,6 +70,11 @@ says "no model is running", not "isn't answering".
 - `fence-admin.cmd`, `fence-admin.done` (0.0.10): what only an administrator may do for the fence, written when
   Windows refused PocketGod, and the mark it leaves when run (`fence.md`).
 
+None of it is in a build, so a new one, its setup and its `play.cmd` take it as it is: the chats of PocketGod's own
+agent go on from one version to the next. A fenced agent keeps its own chats in its home in the work folder, which
+its recipe names, and which the fence fills with its files at each start and never empties.
+`check_chats_kept_0_0_18.py` holds each release to it (`app.md`, In 0.0.19).
+
 ## The window
 
 - Each start shows the phone key (four groups of four letters and digits, nothing easy to misread), made at the first

@@ -293,6 +293,14 @@ phone's files, below). Paths come with forward slashes (they work in YAML and JS
 (0.0.18) `<<setting:ID>>`, each of its `settings`: what the phone may change of it, in its recipe's words
 (`pc-side.md`, What each agent may do); one its `settings` don't declare is left as it is, and the window says so.
 
+**Skills made in the fence.** Skills a fenced agent makes stay in the work folder: its recipe has it make them in
+the work folder's own skills folder (in its settings file, `<<write>>/.agents/skills`), which it reads in each new
+chat there and which nothing outside the fence loads. The global skills (`<<skills>>`) stay read-only to it: a change
+it asks for to one is held for a yes, by its own approval step, and its files tell it not to ask (a part after its
+folders: the global skills read-only, never changed through its skill tool; the work folder's own written with the
+file tools; a skill for one project there named `<project>-<job>`). The fence's write rights already cover the
+folder, being in the work folder. `check_recipe_skills_0_0_19.py` reads a recipe for it.
+
 **The relay.** `fenced.py relay` starts its agent, waits until `ready` answers, and says so; then each request the
 phone makes (`/e/<id>/...` at the door) goes to it as one JSON line on its standard input, and the answer comes back
 as JSON lines on its standard output, a piece at a time, so a stream of events stays a stream:

@@ -189,6 +189,16 @@ const TILT = {
 // The one way every world is drawn, at all times: the picture's pixels for each of the screen's points, the rays a
 // pixel where the ring or the heart is, the most frames a second.
 const DRAW = Object.freeze({ scale: 1, rays: 2, fps: 60 });
+// Power saving (0.0.19): one switch in Settings, off at first, on or off as it is set and nothing else (not the phone's
+// own Low Power Mode or Battery Saver). While it is on, the scene rests: its particles stop where they are and nothing
+// is drawn while the phone is still; tilting turns the ring as ever, at DRAW's one size and frame rate. A model's heart
+// glows steadily instead of pulsing, with no flare, as with Reduce Motion. Kept on this phone: true or false.
+const POWER = { on: store.get('power', false) === true, apply: null };
+function saving() { return POWER.on; }
+function powerChanged() {
+  say(`power saving ${saving() ? 'on' : 'off'}`);
+  if (POWER.apply) POWER.apply(saving());
+}
 const scene = (() => {
   const none = { state() {}, wake() {}, palette() {}, look() { return {}; } };
   const off = (why) => { document.documentElement.classList.add('no-scene'); say(`3D scene off${why ? ': ' + why : ''}`); if (why) BOOT.errors.push(why); return none; };
@@ -350,6 +360,19 @@ const scene = (() => {
     let firstShown = false;
     let drawn = 0, gaps = [];                     // (frames shown, and the last 60 gaps between them: look())
     const clock0 = performance.now();
+    // Power saving (POWER): the scene rests. The particles' own clock (seconds) is held where it stood, so they stop
+    // where they are, and goes on from there when saving ends.
+    let saver = saving();
+    let partHeld = saver ? 0 : null, partOff = 0;
+    const partTime = (now) => (partHeld !== null ? partHeld : (now - clock0) / 1000 - partOff);
+    POWER.apply = (on) => {
+      if (on === saver) return;
+      const now = performance.now();
+      if (on) partHeld = partTime(now);
+      else { partOff = (now - clock0) / 1000 - partHeld; partHeld = null; }
+      saver = on;
+      go();
+    };
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); broken = true; off('The phone took the 3D scene\'s WebGL away.'); });
     function frameState() {
       const [w, h] = pictureSize(DRAW.scale);
@@ -360,6 +383,7 @@ const scene = (() => {
       const w = PAL.scene(id), p = w && w.parts;
       return !!(p && p.kind && p.kind !== 'none' && p.count > 0);
     }
+    const particlesMove = () => particlesOn() && !saver;
     function frame(now) {
       asked = false;
       if (broken || document.visibilityState !== 'visible') return;
@@ -376,7 +400,7 @@ const scene = (() => {
       if (r < 1e-4 && Math.hypot(...want) < 1e-4) { spin = [0, 0, 0]; r = 0; }
       if (r > 0 && dt > 0) ring = square(mul(turnBy(apply(VIEW, spin.map((v) => v / r)), r * dt), ring));   // (about the phone's axis, as the view has it)
       const h0 = heart;
-      const glow = reduced.matches ? (mood === 'working' || mood === 'starting' ? 0.4 : 0) : glowNow(now);
+      const glow = reduced.matches || saver ? (mood === 'working' || mood === 'starting' ? 0.4 : 0) : glowNow(now);
       heart += (glow - heart) * Math.min(1, dt * 6);
       if (Math.abs(glow - heart) < 0.002) heart = glow;
       wake = Math.max(0, wake - dt / 1.3);
@@ -388,10 +412,10 @@ const scene = (() => {
       try {
         const f = frameState();
         if (changing) { R.trace('live', f); dirty = false; }      // (the picture: drawn again only when it changes)
-        if (R.pics.live) { R.show(R.pics.live, f, particlesOn() ? (now - clock0) / 1000 : 0, cw, ch); drawn++; }
+        if (R.pics.live) { R.show(R.pics.live, f, particlesOn() ? partTime(now) : 0, cw, ch); drawn++; }
       } catch (e) { broken = true; off(`The 3D scene stopped drawing: ${(e && e.message) || e}`); return; }
       if (!firstShown) { firstShown = true; say(`3D scene: first frame, ${cw} x ${ch} on the screen`); }
-      if (changing || particlesOn()) { asked = true; requestAnimationFrame(frame); }
+      if (changing || particlesMove()) { asked = true; requestAnimationFrame(frame); }    // (else it rests until asked)
     }
     function go() { if (!asked) { asked = true; requestAnimationFrame(frame); } }
     document.addEventListener('visibilitychange', () => { last = 0; dirty = true; go(); });
@@ -401,7 +425,7 @@ const scene = (() => {
     go();
     return {
       state(m) { if (m !== mood) { mood = m; go(); } },
-      wake() { if (!reduced.matches) { wake = 1; go(); } },
+      wake() { if (!reduced.matches && !saver) { wake = 1; go(); } },
       palette(next) {                               // (a palette chosen: its world grows over the old one, or comes at once)
         if (next === id && !from) return;
         try { R.world(next, PAL.scene(next)); } catch (e) { say(`3D scene: ${next} wouldn't build: ${(e && e.message) || e}`); return; }
@@ -416,7 +440,8 @@ const scene = (() => {
         return { spin: spin.slice(), want: want.slice(), tilt, held: tilt, axis: axis.slice(), ring: ring.slice(), world: id, from,
           mood, heart, draw: DRAW, picture: p ? [p.w, p.h] : null, asked: [f.w, f.h], samples: f.samples, canvas: [cw, ch],
           points: [window.innerWidth, window.innerHeight], drawn, gaps: gaps.slice(), metal: (w.ringA || []).slice(),
-          parts: particlesOn() ? w.parts.count : 0 };
+          parts: particlesOn() ? w.parts.count : 0, saving: saver, partsMove: particlesMove(),
+          partTime: particlesOn() ? partTime(performance.now()) : 0 };
       },
     };
   } catch (e) {
@@ -3104,6 +3129,7 @@ function drawSettings() {
   drawSettingsStates();
   drawPalettes();
   drawScene();
+  drawPower();
   drawPhoneFiles();
   lookGrants();
   drawAgents();
@@ -3123,6 +3149,27 @@ function drawScene() {
     if (IOS) native.postMessage({ safe: false });
     else location.reload();
   };
+}
+
+/* Power saving (POWER, at the scene): one switch, as the agents' are. Not shown without the scene. */
+function drawPower() {
+  const none = document.documentElement.classList.contains('no-scene');
+  for (const id of ['power', 'power-foot']) $(id).hidden = none;
+  if (none) return;
+  const g = $('power');
+  g.textContent = '';
+  const b = el('button', 'row switch-row', '<span>Power saving</span><span class="switch" aria-hidden="true"></span>');
+  b.type = 'button';
+  b.setAttribute('role', 'switch');
+  b.setAttribute('aria-checked', String(POWER.on));
+  b.onclick = () => {
+    POWER.on = !POWER.on;
+    store.set('power', POWER.on);
+    b.setAttribute('aria-checked', String(POWER.on));
+    powerChanged();
+  };
+  g.append(b);
+  $('power-foot').textContent = 'Saves battery: the world\'s particles stop, and nothing is drawn while the phone is still. Tilt it and the ring turns as ever.';
 }
 
 // ---- colors: the palettes (palettes.js), each a world of its own, shown by its own picture (swatches.js: the scene

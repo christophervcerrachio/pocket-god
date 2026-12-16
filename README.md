@@ -29,25 +29,20 @@ install) that is your phone's only way in. It works with any model server that s
 servers do, and with any agent that keeps chats and runs. Nothing in it is tied to one model or one agent.
 
 > [!NOTE]
-> PocketGod is young (version 0.0.18): built first for one person's computer and phones, then shared. Expect rough
+> PocketGod is young (version 0.0.19): built first for one person's computer and phones, then shared. Expect rough
 > edges, and say what you find in an issue.
 
-### 🆕 New in 0.0.18
+### 🆕 New in 0.0.19
 
-- **Pair by scanning a code**: PocketGod's window shows a QR code; scan it with your phone's camera and the app opens,
-  connected. The code works once, within 10 minutes.
-- **Sheets ride over the keyboard** on the iPhone, so you can rename a chat without the field hiding under it; and no
-  sheet stops part way across the title behind it.
-- **A strip behind Android's three buttons**, frosted like the bar at the top, so nothing in a list runs under them.
-- **Which Tailscale is off**: when your computer is out of reach, the app says whether it's this phone's Tailscale.
-- **Models that aren't installed say so**, with how to install them, instead of offering Start.
-- **The app's own agent is held as tightly as the fence**: its commands can't write anywhere but its work folder.
-- **Your phone's folders by their paths**: on an iPhone with TrollStore (set `"trollstore": true` in
-  `devices.json`), type `/var/mobile/Downloads` and it's done; signed with an Apple ID, choose them in Files, with
-  iOS's newer picker. Agents write to PocketGod's own folder in Files until you pick another Downloads.
-- **Say what each agent may do, from your phone**: whether its commands wait for Allow once or are all allowed, which
-  tools it has, the commands it always refuses, and how long Allow once waits. Each agent in the fence picks them up
-  once it isn't working on anything.
+- **Power saving**: one switch in Settings. While it is on, the world's particles stop and nothing is drawn while the
+  phone is still; tilt it and the ring turns as ever.
+- **Your chats stay through updates**, now checked before every release: agents' chats on your computer, models' on
+  your phone, there in the new version with nothing to pair again.
+- **Change the model mid-chat** and carry on: the next message reaches the model now running with the whole
+  conversation, also checked before every release.
+
+New in 0.0.18: pairing by scanning a code, sheets over the keyboard, what each agent may do set from your phone, and
+your phone's folders by their paths.
 
 Seventeen worlds behind the app, each its own sky, floor, ring and particles. [See them](#-make-it-yours)
 
@@ -73,7 +68,7 @@ All changes: [CHANGELOG.md](CHANGELOG.md).
   through it), with the app's colors to match. [See them](#-make-it-yours)
 - 📱 **iPhone and Android**, the same app on both, each built for the phones you name.
 
-<p align="center"><img src="docs/assets/screens.jpg" width="820" alt="Four screens, each on its own phone: Chats and New chat on an iPhone 18 Pro; the fence's proof and this phone's files in Settings on a Galaxy S26 Ultra"></p>
+<p align="center"><img src="docs/assets/screens.jpg" width="820" alt="Four screens, each on its own phone: Chats and New chat on an iPhone 18 Pro; the fence's proof, and Power saving and this phone's files in Settings, on a Galaxy S26 Ultra"></p>
 
 ## 📦 Get the app
 
@@ -82,8 +77,8 @@ for your phone's model and its iOS or Android version.
 
 | For | What you make | How |
 | --- | --- | --- |
-| iPhone, iOS 16 or newer | `dist/PocketGod-0.0.18.ipa`, for your iPhone and its iOS | [Name it in `devices.json`](#-built-for-your-phone), then `npm run build` and `npm run ipa` (LLVM 15 or newer; no Mac, no Xcode). Then [sideload it](#iphone) |
-| Android 10 or newer | `dist/PocketGod-0.0.18.apk`, for your phone and its Android | Name it in `devices.json`, then `npm run build` and `npm run apk` (the Android SDK's build tools and a JDK; no Android Studio). Then [install it](#android) |
+| iPhone, iOS 16 or newer | `dist/PocketGod-0.0.19.ipa`, for your iPhone and its iOS | [Name it in `devices.json`](#-built-for-your-phone), then `npm run build` and `npm run ipa` (LLVM 15 or newer; no Mac, no Xcode). Then [sideload it](#iphone) |
+| Android 10 or newer | `dist/PocketGod-0.0.19.apk`, for your phone and its Android | Name it in `devices.json`, then `npm run build` and `npm run apk` (the Android SDK's build tools and a JDK; no Android Studio). Then [install it](#android) |
 | Your computer: Windows, macOS or Linux | This repository ([zip](https://github.com/christophervcerrachio/pocket-god/archive/refs/heads/main.zip), or `git clone`) | Python 3.10 or newer; nothing to install |
 
 How, step by step: [Building from source](#-building-from-source) and [docs/building.md](docs/building.md).
@@ -161,11 +156,12 @@ The `.ipa` you built (`dist/`) is unsigned, for sideloading, and installs on the
 
 - install it with a tool that signs it with your own Apple ID as it installs it (Sideloadly, AltStore and the like), or
 - open it in TrollStore. Set `"trollstore": true` in `devices.json` before you build: the app is then signed with
-  TrollStore's unsandboxing entitlements, so the folder paths you type in Settings open.
+  TrollStore's unsandboxing entitlements (by rcodesign, which the build then needs:
+  [docs/building.md](docs/building.md)), so the folder paths you type in Settings open.
 
 ### Android
 
-1. Copy the `.apk` you built (`dist/PocketGod-0.0.18.apk`) to the phone (a cable, a cloud drive, or the phone's
+1. Copy the `.apk` you built (`dist/PocketGod-0.0.19.apk`) to the phone (a cable, a cloud drive, or the phone's
    browser).
 2. Open it. Android asks once to let that app (Files, or the browser) install apps: allow it.
 3. Install, and open **PocketGod**.

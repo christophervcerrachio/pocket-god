@@ -6,7 +6,8 @@
  * The .ipa is unsigned, for an iPhone that installs unsigned .ipa files (iOS 16.4 or newer), or for a tool that signs
  * as it installs (Sideloadly, AltStore and the like) with the Apple ID it's given. For an iPhone that installs it with
  * TrollStore (devices.json's "trollstore", 0.0.18), its app is signed ad hoc with TrollStore's unsandboxing
- * entitlements (scripts/macho-sign.mjs), which TrollStore keeps: a folder's path typed in Settings then opens. In it is a small iPhone app that
+ * entitlements (ios/trollstore.entitlements) by rcodesign (0.0.19: `rcodesign sign --entitlements-xml-file`, on the PATH
+ * or named by RCODESIGN), which TrollStore keeps: a folder's path typed in Settings then opens. In it is a small iPhone app that
  * shows the page full screen (ios/app.c), the page itself, and the app's icon at the two sizes an iPhone shows it
  * (ios/AppIcon60x60 at 2x and 3x).
  *
@@ -14,9 +15,10 @@
  * or named by CLANG and LD64), against the few parts of iOS it uses, declared by hand (ios/system.h and the stubs in
  * ios/sdk). Apple's SDK is never needed, so it builds on Windows and Linux as well as on a Mac.
  *
- * Where LLVM isn't installed (a PC without it: the build there runs this step too), the .ipa made elsewhere is kept, but
- * only if it was made from these same files (dist/PocketGod-<version>.ipa.inputs, written beside it, holds their
- * fingerprint) and carries this very page; otherwise it stops and says what differs.
+ * Where LLVM isn't installed, or rcodesign for TrollStore's .ipa (a computer without them: the build there runs this step
+ * too), the .ipa made elsewhere is kept, but only if it was made from these same files
+ * (dist/PocketGod-<version>.ipa.inputs, written beside it, holds their fingerprint) and carries this very page;
+ * otherwise it stops and says what differs.
  *
  * Made as the author's earlier iPhone app is made, less what was that app's own and the Xcode route for App Store
  * Connect, which this app never goes to.
@@ -29,12 +31,14 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { devices } from './devices.mjs';
 import { plist, unzipEntry, zip } from './ipa-files.mjs';
-import { TROLLSTORE_ENTITLEMENTS, signWithEntitlements } from './macho-sign.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 const NAME = 'PocketGod';
 const BUNDLE = 'app.pocketgod.PocketGod';
+/** What the app asks TrollStore for (TrollStore's README, "Unsandboxing"): unsandboxed, as a platform app, keeping its
+ *  own data container, so that a folder's typed path (/var/mobile/Downloads) opens. */
+const ENTITLEMENTS = join(root, 'ios', 'trollstore.entitlements');
 /** The iPhone it is built for (devices.json): it installs on that iOS and newer, and its code is built for it. */
 let phone;
 try {
@@ -64,7 +68,7 @@ const ICONS = [2, 3].map((x) => `AppIcon60x60@${x}x.png`);
 function fingerprint() {
   const hash = createHash('sha256').update(`version ${version}\n`).update(`iphone ${JSON.stringify(phone)}\n`);
   const files = ['ios/app.c', 'ios/system.h', ...ICONS.map((name) => `ios/${name}`),
-    'scripts/build-ipa.mjs', 'scripts/ipa-files.mjs', 'scripts/devices.mjs', 'scripts/macho-sign.mjs',
+    'scripts/build-ipa.mjs', 'scripts/ipa-files.mjs', 'scripts/devices.mjs', 'ios/trollstore.entitlements',
     ...readdirSync(join(root, 'ios', 'sdk')).sort().map((name) => `ios/sdk/${name}`)];
   for (const name of files) {
     let data = readFileSync(join(root, name));
@@ -84,30 +88,44 @@ function here(tool) {
   }
 }
 
-if (!here(process.env.CLANG ?? 'clang') || !here(process.env.LD64 ?? 'ld64.lld')) {
+/** The tools it is made with: LLVM's compiler and linker, and for TrollStore's .ipa rcodesign, which signs it. */
+const CLANG = process.env.CLANG ?? 'clang';
+const LD64 = process.env.LD64 ?? 'ld64.lld';
+const RCODESIGN = process.env.RCODESIGN ?? 'rcodesign';
+const LLVM_HELP = 'Install LLVM 15 or newer (llvm.org), or say where it is with CLANG and LD64.';
+const RCODESIGN_HELP = 'Install rcodesign (apple-codesign: github.com/indygreg/apple-platform-rs), or say where it is with RCODESIGN.';
+/** What isn't here: [what, how to get it]. */
+const missing = [!(here(CLANG) && here(LD64)) && ['LLVM\'s clang and ld64.lld', LLVM_HELP],
+  phone.trollstore && !here(RCODESIGN) && ['rcodesign', RCODESIGN_HELP]].filter(Boolean);
+
+if (missing.length) {
+  const names = missing.map(([name]) => name);
+  const what = `${names.join(' and ')} ${names.length > 1 || names[0].includes(' and ') ? 'aren\'t' : 'isn\'t'} on this computer`;
   const made = existsSync(out) ? readFileSync(out) : null;
   const carried = made && unzipEntry(made, `Payload/${NAME}.app/index.html`);
   const said = existsSync(inputsFile) ? readFileSync(inputsFile, 'utf8').split('\n')[0].trim() : '';
   if (made && carried && carried.equals(page) && said === fingerprint()) {
-    console.log(`LLVM isn't on this computer: dist/${NAME}-${version}.ipa, made elsewhere from these same files and carrying this page, is kept.`);
+    console.log(`${what}: dist/${NAME}-${version}.ipa, made elsewhere from these same files and carrying this page, is kept.`);
     process.exit(0);
   }
-  console.error(`LLVM's clang and ld64.lld aren't on this computer, and dist/${NAME}-${version}.ipa can't be kept: `
+  console.error(`${what}, and dist/${NAME}-${version}.ipa can't be kept: `
     + (!made ? 'there is none.' : !carried || !carried.equals(page) ? 'it carries another page than dist/index.html.'
       : 'it was made from other files than these, or for another iPhone (devices.json).')
-    + ' Install LLVM 15 or newer (llvm.org), or say where it is with CLANG and LD64.');
+    + ` ${missing.map(([, help]) => help).join(' ')}`);
   process.exit(1);
 }
 
-/** Run one of the tools, saying which to install if it isn't there. */
-function run(tool, args) {
+/** Run one of the tools, saying which to install if it isn't there. A quiet one (rcodesign, which tells each step)
+ *  shows what it said only when it fails. */
+function run(tool, args, help, quiet = false) {
   try {
-    execFileSync(tool, args, { stdio: 'inherit' });
+    execFileSync(tool, args, { stdio: quiet ? 'pipe' : 'inherit' });
   } catch (error) {
     if (error.code === 'ENOENT') {
-      console.error(`${tool} isn't installed, or isn't on the PATH. Install LLVM 15 or newer (llvm.org), or say where it is with CLANG and LD64.`);
+      console.error(`${tool} isn't installed, or isn't on the PATH. ${help}`);
       process.exit(1);
     }
+    if (quiet) process.stderr.write(Buffer.concat([error.stdout ?? Buffer.alloc(0), error.stderr ?? Buffer.alloc(0)]));
     throw error;
   }
 }
@@ -119,13 +137,15 @@ const object = join(work, 'app.o');
 const executable = join(work, NAME);
 let program;
 try {
-  run(process.env.CLANG ?? 'clang', ['-target', `arm64-apple-ios${OLDEST}`, '-O2', '-ffreestanding', '-nostdlibinc', '-fno-stack-protector', '-Wall', '-Wextra', '-Werror', '-c', join(root, 'ios', 'app.c'), '-o', object]);
+  run(CLANG, ['-target', `arm64-apple-ios${OLDEST}`, '-O2', '-ffreestanding', '-nostdlibinc', '-fno-stack-protector', '-Wall', '-Wextra', '-Werror', '-c', join(root, 'ios', 'app.c'), '-o', object], LLVM_HELP);
   const stubs = ['libSystem', 'libobjc', 'UIKit', 'WebKit', 'CoreMotion'].map((name) => join(root, 'ios', 'sdk', `${name}.tbd`));
   // Signed for no one: the phone's sideloading tool signs it again, or the phone takes it unsigned.
-  run(process.env.LD64 ?? 'ld64.lld', ['-arch', 'arm64', '-platform_version', 'ios', OLDEST, OLDEST, '-dead_strip', '-adhoc_codesign', '-o', executable, object, ...stubs]);
-  program = readFileSync(executable);
-  // For TrollStore (devices.json): unsandboxed, so the folders typed in Settings open (ios/app.c, grantPath).
-  if (phone.trollstore) program = signWithEntitlements(program, { identifier: BUNDLE, entitlements: TROLLSTORE_ENTITLEMENTS });
+  run(LD64, ['-arch', 'arm64', '-platform_version', 'ios', OLDEST, OLDEST, '-dead_strip', '-adhoc_codesign', '-o', executable, object, ...stubs], LLVM_HELP);
+  // For TrollStore (devices.json): signed again, ad hoc, with its entitlements (as an XML plist and as DER, as iOS 15
+  // and newer read them), unsandboxed, so the folders typed in Settings open (ios/app.c, grantPath).
+  const signed = join(work, `${NAME}.signed`);
+  if (phone.trollstore) run(RCODESIGN, ['sign', '--binary-identifier', BUNDLE, '--entitlements-xml-file', ENTITLEMENTS, executable, signed], RCODESIGN_HELP, true);
+  program = readFileSync(phone.trollstore ? signed : executable);
 } finally {
   rmSync(work, { recursive: true, force: true });
 }

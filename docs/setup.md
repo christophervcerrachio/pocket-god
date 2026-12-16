@@ -156,7 +156,10 @@ a tool's, where it is and how to install it (a command, or one file fetched and 
 `recipes/README.md`. Read from `recipes/` beside `setup.cmd`, from `recipes/` in PocketGod's folder, and from the
 folders the answers (or `setup.recipes`) name. A recipe's file name is its id. Each agent's recipe may declare what
 the phone may change of it (0.0.18: its `fence.settings`, `agents.py` says how), its files taking each as
-`<<setting:ID>>` (`pc-side.md`, What each agent may do).
+`<<setting:ID>>` (`pc-side.md`, What each agent may do). A recipe also says where its agent keeps the skills it makes:
+in the work folder's own skills folder, `<<write>>/.agents/skills`, read there alone, with the global skills
+(`<<skills>>`) read-only to it, its files telling it so (`fence.md`, Skills made in the fence). One already in the
+fence gets this, as any change to its recipe, at the next setup.
 
 ## What it writes
 

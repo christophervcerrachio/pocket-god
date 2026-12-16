@@ -2,6 +2,24 @@
 
 Each version: what changed for you. Installing and updating: the [README](README.md).
 
+## 0.0.19
+
+- **Power saving.** Settings has a Power saving switch, off at first. While it is on, the world's particles stop where
+  they are and nothing is drawn while the phone is still; tilting turns the ring as ever, at the one size and frame
+  rate. A model's heart glows steadily, without its pulse or its flare. Only the switch decides: the phone's own Low
+  Power Mode or Battery Saver doesn't turn it on.
+- **Chats kept through updates, checked before each release.** Agents' chats are kept on the computer, outside every
+  build; chats straight with a model, on the phone, in the app's own data, which a new version installed over the
+  old keeps. Each release now opens the last version's chat in the new page, at the same address and with the same
+  data, and it must be there, connected, with nothing to pair again.
+- **A chat goes on when its model changes.** Stop the model in the middle of a chat and start another, or the same
+  one: the next message reaches the model now running with the whole conversation, as it always did. Each release
+  now checks it with a stand-in model switched mid-chat.
+- **TrollStore's app, signed by a standard tool.** The .ipa for TrollStore is signed ad hoc by rcodesign
+  (`rcodesign sign --entitlements-xml-file`), with the same three entitlements (`ios/trollstore.entitlements`) as an
+  XML plist and as DER, in place of the project's own signer; each release reads the signature back apart from the
+  signer. The plain .ipa, for Sideloadly and the like, is as before.
+
 ## 0.0.18
 
 - **Pair a phone by scanning a code.** PocketGod's window shows a QR code at each start (and when you type `pair`

@@ -182,6 +182,23 @@ own notice, and with no crash or memory report on the phone. Nothing the page us
   file went in the message as `[File: <name>]` and its text in a fenced block. 0.0.17: any kind, size and number
   (below, "What goes with a message").
 
+## In 0.0.19
+
+- **Power saving** (Settings, after Colors): one switch, off at first, the agents' kind of switch. A line under it
+  says what it does: "Saves battery: the world's particles stop, and nothing is drawn while the phone is still. Tilt
+  it and the ring turns as ever." While it is on, the scene rests (`design.md`, One size and one frame rate): the
+  particles stop where they are, a model's heart glows steadily, and no frame is drawn until the phone tilts. Only the
+  switch decides: the phone's own Low Power Mode or Battery Saver doesn't turn it on, and the apps aren't asked (a
+  first version followed them, with three choices; one switch, on or off, says it plainer). Not shown when the 3D
+  scene is off. Kept on the phone (`power`).
+- **Chats kept through an update** (as they were): `check_chats_kept_0_0_18.py` saves a chat with a model and the key
+  with the last version's page, then opens the new page at the same address with the same storage: it is connected,
+  the chat listed and opened with its messages; and PocketGod's own agent's chats, and a fenced agent's home, are kept
+  where they were (`pc-side.md`).
+- **A chat going on after its model changes** (as it did): `check_model_switch_0_0_18.py` switches a stand-in model in
+  the middle of a chat: the next message names the model now running and carries the whole conversation, from the
+  phone and from PocketGod's own agent.
+
 ## In 0.0.18
 
 - **Pairing by a code.** In the app the Connect screen leads with a card, "Scan the code on the computer" ("Point your
@@ -366,7 +383,7 @@ one place, one way to each action:
 - **Settings**: Computer: how it is ("Connected" alone; or what is wrong, with Try again), its address
   (Change), the fence's row, and Models (the model sheet; the one running by name, else how many); the phone key
   (Save key once a new one is typed; it checks it and says so); Colors (the swatch picked is marked: its name isn't
-  over them again); this phone's files (0.0.18: each folder with where it is, a field for a folder's path where one
+  over them again); Power saving (0.0.19: a switch; `In 0.0.19`); this phone's files (0.0.18: each folder with where it is, a field for a folder's path where one
   opens, "Choose a folder in Files", and Downloads apart, with Change: `phone-files.md`); under Advanced, Endpoints;
   the app's version and PocketGod's on the computer. Agents (0.0.18), under the phone key: a row for each, what its
   commands do (`In 0.0.18`).
@@ -526,4 +543,6 @@ Its storage for the computer's address (`pg.` before each name): `key` (the phon
 picked), `endpoints` (those added here), `chats` and `chat.<id>` (models' chats), `models`, `open` (the chat open last), `live` (a run going
 on), `lastEp`, `lastAgent` and `lastModel` (New chat's last picks), `choices` (the model each agent's chat was
 started with), `connected` (connected once: no connecting screen again), `draft` (what was being written in a chat,
-or waiting, when you left it). Storage that fails keeps them in memory only.
+or waiting, when you left it), `power` (Power saving: `true` or `false`). Storage that fails keeps them in memory
+only. A new version installed over the old one keeps all of it (the app's own data); a new computer address starts
+afresh, as another address's storage.
