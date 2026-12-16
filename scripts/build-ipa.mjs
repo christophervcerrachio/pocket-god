@@ -4,7 +4,9 @@
  *   npm run build && npm run ipa
  *
  * The .ipa is unsigned, for an iPhone that installs unsigned .ipa files (iOS 16.4 or newer), or for a tool that signs
- * as it installs (Sideloadly, AltStore and the like) with the Apple ID it's given. In it is a small iPhone app that
+ * as it installs (Sideloadly, AltStore and the like) with the Apple ID it's given. For an iPhone that installs it with
+ * TrollStore (devices.json's "trollstore", 0.0.18), its app is signed ad hoc with TrollStore's unsandboxing
+ * entitlements (scripts/macho-sign.mjs), which TrollStore keeps: a folder's path typed in Settings then opens. In it is a small iPhone app that
  * shows the page full screen (ios/app.c), the page itself, and the app's icon at the two sizes an iPhone shows it
  * (ios/AppIcon60x60 at 2x and 3x).
  *
@@ -27,6 +29,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { devices } from './devices.mjs';
 import { plist, unzipEntry, zip } from './ipa-files.mjs';
+import { TROLLSTORE_ENTITLEMENTS, signWithEntitlements } from './macho-sign.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
@@ -61,7 +64,7 @@ const ICONS = [2, 3].map((x) => `AppIcon60x60@${x}x.png`);
 function fingerprint() {
   const hash = createHash('sha256').update(`version ${version}\n`).update(`iphone ${JSON.stringify(phone)}\n`);
   const files = ['ios/app.c', 'ios/system.h', ...ICONS.map((name) => `ios/${name}`),
-    'scripts/build-ipa.mjs', 'scripts/ipa-files.mjs', 'scripts/devices.mjs',
+    'scripts/build-ipa.mjs', 'scripts/ipa-files.mjs', 'scripts/devices.mjs', 'scripts/macho-sign.mjs',
     ...readdirSync(join(root, 'ios', 'sdk')).sort().map((name) => `ios/sdk/${name}`)];
   for (const name of files) {
     let data = readFileSync(join(root, name));
@@ -121,6 +124,8 @@ try {
   // Signed for no one: the phone's sideloading tool signs it again, or the phone takes it unsigned.
   run(process.env.LD64 ?? 'ld64.lld', ['-arch', 'arm64', '-platform_version', 'ios', OLDEST, OLDEST, '-dead_strip', '-adhoc_codesign', '-o', executable, object, ...stubs]);
   program = readFileSync(executable);
+  // For TrollStore (devices.json): unsandboxed, so the folders typed in Settings open (ios/app.c, grantPath).
+  if (phone.trollstore) program = signWithEntitlements(program, { identifier: BUNDLE, entitlements: TROLLSTORE_ENTITLEMENTS });
 } finally {
   rmSync(work, { recursive: true, force: true });
 }
@@ -160,6 +165,13 @@ const info = plist({
     UIApplicationSupportsMultipleScenes: false,
     UISceneConfigurations: { UIWindowSceneSessionRoleApplication: [{ UISceneConfigurationName: 'Default', UISceneDelegateClassName: 'PGSceneDelegate' }] },
   },
+  // Its pairing links (pocketgod://pair?a=<computer>&c=<code>): the code PocketGod's window on the computer shows,
+  // scanned with the phone's own camera, opens the app with it (ios/app.c, takeLink).
+  CFBundleURLTypes: [{ CFBundleURLName: `${BUNDLE}.pair`, CFBundleURLSchemes: ['pocketgod'] }],
+  // Its own folder in the Files app (On My iPhone > PocketGod: its Documents), where agents write when no other
+  // Downloads was chosen (ios/app.c, ownDownloads).
+  UIFileSharingEnabled: true,
+  LSSupportsOpeningDocumentsInPlace: true,
   // It encrypts nothing of its own: it talks to your computer over HTTPS, as iOS does it.
   ITSAppUsesNonExemptEncryption: false,
   // A photo to send: taken, or picked from the library, only when you choose to.
@@ -187,4 +199,5 @@ const files = [
 ];
 writeFileSync(out, zip([{ name: 'Payload/' }, { name: app }, ...files]));
 writeFileSync(inputsFile, `${fingerprint()}\nThe fingerprint of the files ${NAME} ${version}'s app was made from (scripts/build-ipa.mjs).\n`);
-console.log(`dist/${NAME}-${version}.ipa  ${(statSync(out).size / 1024).toFixed(0)} kB: for ${phone.model}, iOS ${OLDEST} or newer, unsigned, for sideloading`);
+console.log(`dist/${NAME}-${version}.ipa  ${(statSync(out).size / 1024).toFixed(0)} kB: for ${phone.model}, iOS ${OLDEST} or newer, `
+  + (phone.trollstore ? 'for TrollStore (unsandboxed: typed folder paths open)' : 'unsigned, for sideloading'));

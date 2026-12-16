@@ -66,25 +66,34 @@ A tool that fails or is refused comes back to the model as `{"error": "..."}`, a
 
 ## The lock for commands (Windows)
 
-Windows' mandatory integrity control, the lock browsers use for their sandboxes. A command runs as a low-integrity
-process: a copy of PocketGod's own token with its level set to Low (`S-1-16-4096`), started with it
-(`CreateProcessAsUserW`), suspended until it is in a job of its own (`kill on job close`), then let go. A low process
-may read what you can read, and write only to what is labelled low.
+Since 0.0.18 a command runs as the fence runs its programs (`fence.md`), with the fence's write-restricted token, so a
+write needs one of its own SIDs let in too, and at low trust (Windows' mandatory integrity control, the lock browsers
+use for their sandboxes). Low trust alone, before, still let a command write wherever Windows labels low:
+`AppData\LocalLow`, the low temp folders. The token's SIDs are the lock's own (made up once for this computer, as the
+fence's is, and kept in `harness/lock.json`: its own, so fenced agents are not let into this write folder by it), the
+session's logon SID and Everyone; the lock's SID is let into the write folder alone. The token is made by
+`fence.Win.token`, and a command started with it (`CreateProcessAsUserW`), suspended until it is in a job of its own
+(`kill on job close`), then let go. It may read what you can read.
 
 At each start, and each change of its settings, PocketGod:
 
-1. labels the write folder low: `icacls <write> /setintegritylevel (OI)(CI)low`. Everything made in it from then on is
-   low too;
-2. makes `<write>/.temp`, which commands get as `TEMP` and `TMP`;
-3. tries the lock: a locked `echo` into `harness/lock-check-outside.txt` in PocketGod's own folder must fail, and one
-   into `<write>/.temp/lock-check.txt` must work. They are the same two files every time, and nothing is deleted.
-   If either test goes wrong, commands stay off and the window says why.
+1. labels the write folder low: `icacls <write> /setintegritylevel (OI)(CI)low`, and lets the lock's SID into it
+   (modify, inherited by all in it: `fence.Win.grant`, as icacls won't name a made-up SID);
+2. makes `<write>/.temp`, which commands get as `TEMP` and `TMP`; Python programs among them get the fence's start-up
+   file (`POCKET_GOD_FENCED`, `launch/fenced_site` on `PYTHONPATH`), so the private folders and pipes they make are
+   usable;
+3. tries the lock: a locked `echo` into `harness/lock-check-outside.txt` in PocketGod's own folder must fail;
+   LocalLow and your temp folder must refuse a new file (asked from inside without making anything there:
+   `fenced.may_add`, through `<write>/.temp/lock-places.py`, as the fence's proof asks); one into
+   `<write>/.temp/lock-check.txt` must work. They are the same files every time, and nothing is deleted. If any test
+   goes wrong, commands stay off and the window and the phone say why ("the lock did not hold: a locked command could
+   make a file in LocalLow (...)").
 
 What that means for a command: it can read anything, run programs and use the network; it cannot write outside the
-write folder (Windows' own low places, such as `AppData\LocalLow`, aside: nothing of yours is there), change
-settings, or leave a program running: when it ends, is stopped, or passes 120 s, its job ends with everything it
-started. Files put in the write folder before it was labelled keep their own label: commands can't change those
-(`write_file` can). Away from Windows, commands are off.
+write folder, LocalLow included, change settings, or leave a program running: when it ends, is stopped, or passes
+120 s, its job ends with everything it started. Files put in the write folder before it was labelled keep their own
+label: commands can't change those (`write_file` can). A tool that insists on keeping its cache outside the write
+folder fails there. Away from Windows, commands are off.
 
 ## Asking first
 
@@ -92,6 +101,20 @@ started. Files put in the write folder before it was labelled keep their own lab
 what was read (a web address can carry it), and a page it reads could try to talk the model into it. The phone shows
 "PocketGod wants to run this command" (or "open this web page"), what it is, and Allow once or Deny. Deny tells the
 model "The user denied this."; Stop while it waits ends the run. Writing in the work folder doesn't ask.
+
+It waits `wait` seconds (300; 0.0.18): with no answer by then the command isn't run, and the model is told "Not run:
+no answer came within 5 minutes."; on the phone the question gives way to "Not run: no answer came in time." Before
+0.0.18 it waited until an answer came.
+
+`refuses` (0.0.18) lists the commands it never runs, asked or not, Allow all or not: patterns, `*` for any words,
+whatever the case, spaces counted as one (`*rm -r*` refuses `RM  -R build`). The model is told which one refused it.
+Left out, the list is `agents.py`'s: what deletes a whole folder or drive in cmd, PowerShell and a Unix shell (`rm -r`,
+`rm -fr`, `rmdir /s`, `rd /s`, `del /s`, `Remove-Item -Recurse`, `Format-Volume`, `diskpart`).
+
+The phone changes these in Settings > Agents (0.0.18; `pc-side.md`, What each agent may do): Commands and Web pages
+("Ask about each one" or "Allow all": `commands` and `web` in `ask`), Its tools (`tools`), Commands it refuses
+(`refuses`) and Allow once waits (`wait`). Kept on the computer in `agents.json`, they win over its settings, from its
+next run.
 
 ## The model a chat thinks with
 
@@ -128,7 +151,7 @@ The `harness` part of `pocket-god.json`:
   "read": ["C:/agents"],
   "write": "C:/agents/pocket-god-work",
   "tools": ["files", "write", "skills", "web", "commands"], "ask": ["commands", "web"], "steps": 40,
-  "rules": ["C:/agents/rules.md"]
+  "rules": ["C:/agents/rules.md"], "refuses": ["*rm -r*", "*del /s*"], "wait": 300
 }
 ```
 
@@ -142,6 +165,8 @@ The `harness` part of `pocket-god.json`:
 | `ask` | The groups that wait for Allow once | `commands`, `web` |
 | `steps` | The most tool calls one message may take (1 to 200) | 40 |
 | `rules` | Files whose text it keeps to | none |
+| `refuses` | The commands it never runs (patterns: Asking first, above) | what deletes a whole folder or drive |
+| `wait` | Seconds Allow once waits, then the command isn't run (10 to 86400) | 300 |
 
 Without a `harness` part it is off. With no model's server to think with, it is off too, and not listed on the
 phone, until one is there.

@@ -21,15 +21,18 @@ never read: `fence.md`), `phone.py` (the phone's files: `phone-files.md`), `setu
 | Route | What it does |
 | --- | --- |
 | `GET /ping` (no key needed) | `{"pocket_god": "<version>", "key": true or false}`: whether the key sent is right |
+| `POST /pair {"code"}` (0.0.18; no key needed: the code stands in for it) | The phone key, for a pairing code from the QR code the window shows (`{"pocket_god", "key"}`): once, within its 10 minutes. A used or old one: `403 pair`, saying to type `pair` for a new one; after 5 wrong codes in 10 minutes, `429 pair` until they are past |
 | `GET /status` | Its version; each endpoint (`id`, `name`, `kind`, `state`: ready, off, key, odd, nomodel; `models: true` for the models' own server, below); its own agent (`id` `harness`, kind `runs`) when it is on; how many launchers; whether skills and pictures are set |
 | `/e/<id>/<path>` (any method) | Passed on to the endpoint `<id>` with its key added, only when the path starts with one it allows (else 404); the answer comes back as it comes (a stream stays a stream). Not answering: `502 endpoint_off`, or `503 no_model` when it is the models' own server; turning its key away: `502 endpoint_key` |
 | `/e/harness/<path>` | Its own agent, answered here (`harness.md`) |
-| `GET /models` | The launchers (`id`, `name`), which runs, its state, `busy`, a `note`, what is being done, the last start or stop, how long a model takes to load |
-| `POST /models/start {"model", "force"}` | Start one, or switch to it: `202` and it starts; `200 {"already": true}`; `409 busy` while the model answers (unless `force`); `409 switching`; `404 no_model` |
+| `GET /models` | The launchers (`id`, `name`; `missing`, what one says isn't installed, 0.0.18: below), which runs, its state, `busy`, a `note`, what is being done, the last start or stop, how long a model takes to load |
+| `POST /models/start {"model", "force"}` | Start one, or switch to it: `202` and it starts; `200 {"already": true}`; `409 busy` while the model answers (unless `force`); `409 switching`; `409 not_installed` (0.0.18: its launcher says its model isn't on this computer; the message is what it said); `404 no_model` |
 | `POST /models/stop {"force"}` | Stop the one running, the same answers |
 | `GET /skills` | `{"skills": [{"name", "description"}]}` from each `<name>/SKILL.md` in the skills folder |
 | `GET /media?path=<path>` | A picture an answer named: only a picture (png, jpg, gif, webp), only from inside the pictures folders, never from a place agents never read (`fence.off_limits`, checked by its words first), else 404 |
 | `/e/<agent>/<path>` | Any agent PocketGod started in the fence, through its relay (`fence.md`) |
+| `GET /agents` (0.0.18) | What the phone may change of each agent (below, What each agent may do): `{"agents": [{"id", "name", "own", "now", "settings": [{"id", "kind", "name", "about", "value", "default", "changed", and "picks" or "switches"}]}]}`, its own agent first (`id` `harness`). `now`: `in_use`; `waiting`, a fenced agent the phone changed, until it is idle; `next_start`, one not running; `next_answer`, its own agent |
+| `POST /agents/<id> {"setting", "value"}`, or `{"reset": true}` (0.0.18) | One change, kept in `agents.json` (below), or all of that agent's taken away: `{"agent": ...}` as `GET /agents` lists it. A value it can't take: `400 bad_value`, nothing kept; no such agent or setting: `404`. The window says each change |
 | `GET /phone/next`, `POST /phone/answer {"id", "ok", "text"}` | The phone takes the agents' requests for its files, one at a time (held 25 s when there is none), and answers (`phone-files.md`) |
 | `POST /phone-tools/call {"tool", "args"}` | (the agents' tools key, `X-PocketGod-Tools-Key`, not the phone's) agents in the fence ask for the phone's files: the phone's answer comes back |
 
@@ -54,6 +57,13 @@ says "no model is running", not "isn't answering".
   `made`) and the keys it made for endpoints (`made`: `{"<id>": "<48 hex>"}`). The `keys` folder is kept from the
   fence, so no agent's program can read them (`fence.md`). Before 0.0.9 the file was `keys.json` beside the settings
   and the phone key only its hash: it is moved at the first start, and the phone key made again, to be shown.
+- `keys/pair.json` (0.0.18): the pairing codes, each a salted hash with when it stops working and whether it was used
+  (`{"codes": [{"salt", "hash", "until", "used"}]}`). Read again at each use, so a code the setup made works with
+  the window's PocketGod; those past their time are dropped as new ones are made.
+- `harness/lock.json` (0.0.18): the SID its own agent's lock lets into the write folder (`harness.md`).
+- `agents.json` (0.0.18): what the phone changed of each agent, `{"about", "agents": {"<id>": {"<setting>": <value>}}}`
+  (below, What each agent may do): read at each use, written whole. A value no longer one its setting can take is
+  passed over for the default.
 - `harness/`: its own agent's chats, one file each, and `lock-check-outside.txt`, the file its lock for commands must
   fail to write at each start (`harness.md`).
 - `fence.json`: the fence's grants, made once (`fence.md`).
@@ -66,7 +76,12 @@ says "no model is running", not "isn't answering".
   start; you type it once in the app's Settings, which keeps it. It shows where its settings are, what they hold, and
   a line for each endpoint as it answers or stops answering, with what to do (the key to give it, from its
   `key_note`).
-- Typed in the window: `key` (the phone key again), `new key` (a new phone key; the old one stops working), `keys`
+- Once it knows this computer's name on the tailnet (below), a QR code to pair a phone (0.0.18, `qr.py`): a
+  `pocketgod://pair?a=<name>&c=<code>` link, which the phone's own camera opens in PocketGod's app, connected; its
+  code works once, within 10 minutes (`keys/pair.json`). Drawn in the window's text, two rows of modules a line, its
+  light parts drawn as a window's text is; a window that can't draw those characters says to type the key instead.
+- Typed in the window: `pair` (a new QR code to pair a phone, 0.0.18), `key` (the phone key again), `new key` (a new
+  phone key; the old one stops working), `keys`
   (the keys made for endpoints, with their notes, again), `find` (look for model servers on this computer, below),
   `reload` (read the settings again), `fence` (set the fence up again: after an administrator did by hand what
   `fence-admin.cmd` does, say), `fence list` (let the fence list the folders it found another app's sandbox entry on)
@@ -153,9 +168,38 @@ Every part may be left out; a part it can't use is named in the window and skipp
 | `models.loads_in`, `settle`, `start_wait` | Words for how long a start takes; seconds to wait after a stop (3); seconds a start may take to answer (60) |
 | `skills` | A folder of skills, `<name>/SKILL.md` each |
 | `pictures` | The folders whose pictures the phone may be shown |
-| `harness` | Its own agent (`harness.md`): `model` (an endpoint's id; when left out, the first model's server), `read`, `write`, `tools`, `ask`, `steps`, `rules` |
-| `fence` | The fence (`fence.md`): `write`, `read` (its first: the top folder), `see` (which of its folders agents see; all when left out), `off_limits` (paths agents never read: labelled, never opened), `required`, `agents` (each with what its own programs need beyond the work folder: `links`, `reads`, `writes`; its `files`, each `text` or `copy`, with `append` after; a `strict` from 0.0.11 is passed over) |
+| `harness` | Its own agent (`harness.md`): `model` (an endpoint's id; when left out, the first model's server), `read`, `write`, `tools`, `ask`, `steps`, `rules`, `refuses`, `wait` |
+| `fence` | The fence (`fence.md`): `write`, `read` (its first: the top folder), `see` (which of its folders agents see; all when left out), `off_limits` (paths agents never read: labelled, never opened), `required`, `agents` (each with what its own programs need beyond the work folder: `links`, `reads`, `writes`; its `files`, each `text` or `copy`, with `append` after; its `settings`, what the phone may change of it, 0.0.18: below; a `strict` from 0.0.11 is passed over) |
 | `setup` | What the setup keeps for its next run (`setup.md`): `home` (where it puts what it fetches), `engine` (the model server it found or installed), `recipes` (more folders of agents' recipes) |
+
+## What each agent may do (0.0.18)
+
+Settings > Agents on the phone (`app.md`): for each agent, whether its commands wait for Allow once, which of its
+tools it has, the commands it refuses, and how long Allow once waits. What each has to set is declared (`agents.py`
+says how, with an example): its own agent's there (Commands and Web pages, "Ask about each one" or "Allow all"; Its
+tools; Commands it refuses; Allow once waits: 1, 5 or 15 minutes, or an hour), their defaults its settings'
+(`harness.md`); a fenced agent's by its recipe, carried by the setup into its entry (`fence.agents[].settings`,
+`setup.md`). A setting is one of four kinds: `pick` (one of its picks), `switches` (which are on), `list` (lines of
+words, at most 100 of 200 characters), `seconds` (one of its picks).
+
+What the phone changes is kept in `agents.json` (above), never in `pocket-god.json`, and wins over the defaults;
+"Use the usual settings" on the phone takes that agent's changes away. Its own agent takes them at its next run. A
+fenced agent gets them in its files: each `<<setting:ID>>` in its `start`, `env` and files' text is filled in at its
+start with its recipe's words (a pick's `gives`, written as it is: `'off'` keeps its quotes for YAML; the switches
+off, with those `always_off`, as a JSON list, which YAML reads as a list too; the lines as a JSON list; the
+seconds). So a change means a new start, and PocketGod waits until that agent is idle: no request of the phone's on
+its way through, and no run the phone started or follows still going, as it says when asked
+(`GET /v1/runs/<id>`: `started`, `queued`, `running`, `waiting_for_approval` and `stopping` are going; no answer, and
+it waits). Then it starts it again, and the window says so:
+
+```
+12:40 My agent: Commands: Allow all (the phone). It starts again with this once it is idle.
+12:41 My agent (in the fence) starts again, with what the phone changed in its settings.
+12:41 My agent (in the fence): answering.
+```
+
+Only the phone's key changes them: the agents' tools key is turned away, and no agent in the fence can read this
+folder.
 
 ## Starting and stopping models
 
@@ -165,6 +209,17 @@ everything it started, then waits for the port to close. Either waits while the 
 anyway. One at a time. Which one runs is found from the process holding `models.port` and its parent windows (6
 at most), matched to a launcher's file or command. On Windows with `netstat`, PowerShell's `Get-CimInstance` and
 `taskkill`; elsewhere from `/proc`.
+
+Whether each one's model is installed (0.0.18, `models.missing`), asked as a model gate asks the start files it is
+handed: the launcher itself when it answers `check` (its text compares its first word with "check": `=="check"`, and
+asked so it starts nothing), else the start file it hands a model gate (`--launcher "<file>"`; `%~dp0` is the
+launcher's folder, a `%VARIABLE%` this computer has is read from it, and one only the launcher sets is read as the
+folder, the launcher's or one of the six above it, that the rest of the path is in) when that one answers `check`.
+Run with `cmd /c <file> check` (`sh` elsewhere), no window, in the file's folder, 3 seconds at most. Exit 0:
+installed; anything else: what it printed is what is missing (which setup installs it). One that answers neither is
+never run, and one that doesn't answer in time counts as installed until it is asked again. Asked when `GET /models`
+is read, each in a thread of its own, the answers kept a minute (the list comes back at once, and with what was found
+the next time the phone reads it); asked again before a start, which a missing one is refused.
 
 ## For a test
 

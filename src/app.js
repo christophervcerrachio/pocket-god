@@ -522,7 +522,7 @@ function errorText(r, ep, doing) {
   const e = (r.data && r.data.error) || {};
   const name = ep ? ep.name : 'PocketGod';
   const so = doing ? `, so ${doing} didn't happen` : '';
-  if (r.offline) return `Couldn't reach the computer${so}. Is Tailscale on, here and there?`;
+  if (r.offline) return `Couldn't reach the computer${so}. ${reachAdvice()}`;
   if (e.type === 'key') return 'Your phone key is missing or wrong: type it in Settings.';
   if (e.type === 'endpoint_off') return `${name} isn't answering on the computer${so}.`;
   if (e.type === 'no_model') return `No model is running on the computer${so}: start one.`;
@@ -567,6 +567,22 @@ let looking = false;
 let looked = false;          // (the computer looked at once: until then the status card says it is checking)
 let pinged = false;                             // (the first answer, for the app's start log)
 let missed = 0;              // (pings in a row the computer didn't answer: 0.0.17, three before it is out of reach)
+/* This phone's own Tailscale (0.0.18): with the computer out of reach the app is asked whether this phone has a
+   Tailscale address (a tunnel's, in Tailscale's ranges), so the advice names the side that is off. null: not known
+   (in a browser, or before the app has answered). */
+let phoneTail = null;
+window.pgNet = (n) => {
+  const was = phoneTail;
+  phoneTail = n && typeof n.tailscale === 'boolean' ? n.tailscale : null;
+  if (was !== phoneTail) { paint(); if (!$('setup').hidden && reach === 'none') connectNote(reachAdvice(), true); }
+};
+function askNet() { if (native) native.postMessage({ net: true }); }
+function reachAdvice() {
+  if (phoneTail === false) return 'Tailscale is off on this phone: turn it on in the Tailscale app.';
+  if (phoneTail === true) return 'This phone\'s Tailscale is on: the computer may be asleep, or its Tailscale off.';
+  return 'Is Tailscale on, here and there?';
+}
+
 async function lookHelper() {
   if (looking) return;
   looking = true;
@@ -580,7 +596,7 @@ async function lookHelper() {
       setTimeout(lookHelper, missed === 1 ? 1500 : 4000);
       return;
     }
-    if (r.offline) { reach = 'none'; helper.state = helper.state === 'ok' ? 'ok' : 'unknown'; return; }
+    if (r.offline) { reach = 'none'; helper.state = helper.state === 'ok' ? 'ok' : 'unknown'; askNet(); return; }
     missed = 0;
     reach = 'ok';
     if (!r.ours) helper.state = r.status === 502 ? 'off' : 'none';
@@ -850,6 +866,7 @@ function openSheet(id) {
   $('shade').classList.remove('on');
   s.hidden = false;
   for (const b of s.querySelectorAll('.sheet-body')) b.scrollTop = 0;
+  fitSheet(s);
   s.classList.add('away');
   void s.offsetWidth;
   s.classList.remove('away');
@@ -865,6 +882,29 @@ function closeSheet(now) {
   if (now) { s.hidden = true; $('shade').hidden = true; return; }
   s.classList.add('away');
   setTimeout(() => { if (sheet !== s.id) s.hidden = true; if (!sheet) $('shade').hidden = true; }, 330);
+}
+/* A sheet never stops across the title of the screen behind it (its bar, and its big title while that shows): it stops
+   8px below them, or rises to the status bar and covers them (0.0.18; 0.0.17's tallest stopped 24px under the status
+   bar, across the bar's "< Chats" and title). Fitted as it opens, and again as what it holds changes. */
+function fitSheet(s) {
+  if (!s || s.hidden) return;
+  const under = $(topScreen());
+  let edge = 0;
+  if (under) for (const t of under.querySelectorAll('.bar, .large')) {
+    const r = t.getBoundingClientRect();
+    if (r.height && r.bottom > 0) edge = Math.max(edge, r.bottom);
+  }
+  s.classList.remove('tall');
+  let need = s.offsetHeight;                     // (its height as it is, and what its lists hide under their scroll)
+  for (const b of s.querySelectorAll('.sheet-body')) if (b.getClientRects().length) need += b.scrollHeight - b.clientHeight;
+  s.classList.toggle('tall', ($('stack').clientHeight || innerHeight) - need < edge + 8);
+}
+for (const s of document.querySelectorAll('.sheet')) {
+  let soon = 0;
+  new MutationObserver(() => {
+    if (sheet !== s.id || soon) return;
+    soon = requestAnimationFrame(() => { soon = 0; fitSheet(s); });
+  }).observe(s, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['hidden'] });
 }
 $('shade').onclick = () => closeSheet();
 for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => closeSheet();
@@ -1070,7 +1110,7 @@ function swLine() {
 /* The status card, on top of the chats: the one thing to know now (the computer out of reach, PocketGod there off,
    its key) or else the model: how it is, a start going on step by step, or none running with Start beside it. */
 function statusLook() {
-  if (reach === 'none') return { state: 'off', name: 'Can\'t reach the computer', line: 'Is Tailscale on, here and there?', act: 'Try again', go: retry, bad: true };
+  if (reach === 'none') return { state: 'off', name: 'Can\'t reach the computer', line: reachAdvice(), act: 'Try again', go: retry, bad: true };
   if (helper.state === 'off') return { state: 'off', name: 'PocketGod isn\'t running', line: 'Open it on the computer.', act: 'Try again', go: retry, bad: true };
   if (helper.state === 'key') return { state: 'off', name: 'That phone key is wrong', line: 'Type the one its window shows.', act: 'Fix it', go: () => goSettings(true), bad: true };
   if (helper.state === 'nokey' && endpoints().length) return { state: '', name: 'PocketGod needs your phone key', line: 'Its window on the computer shows it.', act: 'Type it', go: () => goSettings(true) };
@@ -1133,7 +1173,7 @@ function drawStatus() {
 
 /* The strip under a chat's bar: the one thing in the way of this chat, or its model on the way up. */
 function noticeFor(ep) {
-  if (reach === 'none') return { bad: true, ring: 'off', b: 'Can\'t reach the computer.', say: 'Is Tailscale on, here and there?', act: 'Try again', go: retry };
+  if (reach === 'none') return { bad: true, ring: 'off', b: 'Can\'t reach the computer.', say: reachAdvice(), act: 'Try again', go: retry };
   if (ep && ep.via === 'helper') {
     if (helper.state === 'off') return { bad: true, ring: 'off', b: 'PocketGod isn\'t running on the computer.', say: 'Open it there.', act: 'Try again', go: retry };
     if (helper.state === 'nokey') return { b: 'PocketGod needs your phone key.', say: 'Its window on the computer shows it.', act: 'Settings', go: () => goSettings(true) };
@@ -1210,6 +1250,7 @@ function paint() {
   if (sheet === 'pick-sheet') drawPick();
   if (sheet === 'fence-sheet') drawFence();
   if (topScreen() === 'settings') drawSettingsStates();
+  if (topScreen() === 'agent' && (agentsNow || []).some((a) => a.id === agentOpen && a.now === 'waiting')) lookAgents();
   $('desk-version').textContent = helper.version || (helper.state === 'none' ? 'Not found' : '-');
   sendHeld();
 }
@@ -1498,7 +1539,7 @@ function agentChoices() {
 }
 /* Radio rows: the dot springs in on the one picked, with a click under the finger. */
 function radios(box, rows, on, pick) {
-  const keys = rows.map((r) => r.key + '|' + r.name + '|' + (r.tag || '') + '|' + (r.cls || '') + '|' + (r.off ? 1 : 0)).join('\n');
+  const keys = rows.map((r) => r.key + '|' + r.name + '|' + (r.tag || '') + '|' + (r.cls || '') + '|' + (r.off ? 1 : 0) + (r.dim ? 1 : 0)).join('\n');
   if (box.dataset.keys !== keys) {
     box.dataset.keys = keys;
     box.innerHTML = '';
@@ -1506,6 +1547,7 @@ function radios(box, rows, on, pick) {
       const b = pressable(el('div', 'model'), 'radio');
       b.dataset.key = r.key;
       b.innerHTML = `${RADIO}<span class="nm">${esc(r.name)}</span><span class="tag ${esc(r.cls || '')}">${r.cls === 'starting' || r.cls === 'stopping' ? '<span class="spin"></span>' : ''}${esc(r.tag || '')}</span>`;
+      if (r.dim) b.classList.add('dim');
       if (r.off) {
         b.classList.add('off');
         b.setAttribute('aria-disabled', 'true');
@@ -1967,12 +2009,22 @@ function freeTool(entry, allowed) {
 }
 function finishTool(entry, failed, result, seconds) {
   if (!entry) return;
+  const asked = entry.box.querySelector('.approval.asking');
+  if (asked) lapse(entry, asked, failed || /denied|blocked|timed? ?out|no answer/i.test(result || ''));
   entry.box.classList.remove('running', 'waiting');
   entry.box.classList.add(failed ? 'failed' : 'done');
   const took = seconds != null ? seconds : entry.live ? (Date.now() - entry.at) / 1000 : 0;
   entry.box.querySelector('.mark').innerHTML = (took >= 1 ? `<span class="secs">${Math.round(took)}s</span>` : '') + icon(failed ? 'x' : 'check')
     + `<span class="vh">${failed ? 'Failed' : 'Done'}</span>`;
   if (result) entry.more.textContent = (entry.what ? entry.what + '\n\n' : '') + result;
+}
+/* A question the run went on from with no answer from here: its time to answer ran out (Allow once waits, in the
+   agent's settings), or it was answered somewhere else. Its buttons go; a line says which. */
+function lapse(entry, card, notRun) {
+  card.classList.remove('asking');
+  entry.box.classList.remove('asking');
+  const row = card.querySelector('.acts');
+  if (row) row.replaceWith(el('div', 'note answered' + (notRun ? ' lapsed' : ''), icon(notRun ? 'clock' : 'check') + (notRun ? 'Not run: no answer came in time.' : 'Allowed somewhere else.')));
 }
 function addNote(t, text, bad) {
   typing(t, false);
@@ -2974,10 +3026,12 @@ function drawModels() {
   state.innerHTML = look && !said && words ? `<span class="light-slot mini"></span><span>${esc(words)}</span>` : '';
   state.hidden = !state.innerHTML;
   if (look && !said) drawLight(state.querySelector('.light-slot'), sw && !sw.end ? 'starting' : look.state);
-  if (!picked || !launchers.some((x) => x.id === picked)) picked = m.running && m.running !== 'other' ? m.running : (launchers[0] || {}).id;
+  if (!picked || !launchers.some((x) => x.id === picked)) picked = m.running && m.running !== 'other' ? m.running : (launchers.find((x) => !x.missing) || launchers[0] || {}).id;
   radios(list, launchers.map((x) => {
     const isRun = x.id === m.running;                  // (the radio is your pick; the word on the right, what runs)
     if (sw && !sw.end) return { key: x.id, name: x.name, tag: '', cls: '' };      // (its steps say it, below)
+    // (0.0.18: one whose launcher says its model isn't on the computer, greyed; picked, its words where Start is)
+    if (x.missing && !isRun) return { key: x.id, name: x.name, tag: 'Not installed', cls: 'missing', dim: true };
     return { key: x.id, name: x.name, tag: isRun ? runWord(m.state) : '', cls: isRun ? m.state || 'ready' : '' };
   }), picked, (k) => { picked = k; forceNext = false; drawModels(); });
   if (!launchers.length && !list.querySelector('.row')) list.append(el('div', 'row', '<span class="value">No launchers in PocketGod\'s settings on the computer.</span>'));
@@ -2987,12 +3041,16 @@ function drawModels() {
   else steps.innerHTML = '';
   const doing = m.doing || (sw && !sw.end);
   const note = $('model-note');            // (only what the steps and the line on top can't say)
-  if (m.last && !m.last.ok && !doing && !forceNext && !sw) { note.textContent = m.last.message; note.dataset.from = 'last'; }
-  else if (note.dataset.from === 'last') { note.textContent = ''; delete note.dataset.from; }
+  const pick = launchers.find((x) => x.id === picked);
+  const lacking = !!(pick && pick.missing && pick.id !== m.running && !doing);
+  if (lacking) { note.textContent = pick.missing; note.dataset.from = 'missing'; }
+  else if (m.last && !m.last.ok && !doing && !forceNext && !sw) { note.textContent = m.last.message; note.dataset.from = 'last'; }
+  else if (note.dataset.from === 'last' || note.dataset.from === 'missing') { note.textContent = ''; delete note.dataset.from; }
+  note.classList.toggle('lines', lacking);
   const isRunning = picked && picked === m.running;
   const name = (launchers.find((x) => x.id === picked) || {}).name || '';
   if (!start.classList.contains('busy')) label(start, forceNext ? 'Switch anyway' : m.running && m.running !== picked ? `Switch to ${name}` : `Start ${name}`);
-  start.hidden = !picked || !!doing || (isRunning && ['ready', 'starting', 'sleeping'].includes(m.state));
+  start.hidden = !picked || !!doing || lacking || (isRunning && ['ready', 'starting', 'sleeping'].includes(m.state));
   start.disabled = !!doing;
   stop.hidden = !m.running || !!doing;
   stop.disabled = !!doing;
@@ -3048,6 +3106,8 @@ function drawSettings() {
   drawScene();
   drawPhoneFiles();
   lookGrants();
+  drawAgents();
+  lookAgents();
   $('built-row').hidden = !DEVICE;
   if (DEVICE) $('built-for').textContent = [DEVICE.model, DEVICE.system].filter(Boolean).join(', ');
 }
@@ -3103,7 +3163,7 @@ function pickPalette(id) {
   scene.palette(id);
 }
 function computerLook() {
-  if (reach === 'none') return { state: 'off', name: 'Can\'t reach it', line: 'Is Tailscale on, here and there?', retry: true };
+  if (reach === 'none') return { state: 'off', name: 'Can\'t reach it', line: reachAdvice(), retry: true };
   return {
     ok: { state: 'ready', name: 'Connected', line: '' },    // (its version is under About, its models a row of their own)
     key: { state: 'off', name: 'The phone key is wrong', line: 'Type the one PocketGod\'s window shows.' },
@@ -3136,6 +3196,7 @@ function drawSettingsStates() {
     $('fence-line').textContent = f.line;
   }
   for (const r of [$('fence-row'), $('go-models')]) r.classList.toggle('stale', reach === 'none');
+  if (agentsNow === null && helper.state === 'ok') lookAgents(); else drawAgents();
   if (sheet === 'fence-sheet') drawFence();
 }
 $('fence-row').onclick = () => openFence();
@@ -3184,6 +3245,189 @@ function keyTyped(v) {
   const c = cleanKey(v).slice(0, 16);
   return c.match(/.{1,4}/g) ? c.match(/.{1,4}/g).join('-') : '';
 }
+
+// ---- agents: what each may do on the computer without asking you (0.0.18). The computer keeps it (launch/agents.py,
+// its agents.json); the phone shows what each agent declares (PocketGod's own: commands and web pages asked about or
+// allowed, its tools, the commands it refuses, how long Allow once waits; a fenced agent's: as its recipe says) and
+// sends each change as it is made. A fenced agent starts again with them once it is idle; PocketGod's own uses them
+// from its next answer.
+
+let agentsNow = null;                  // [{id, name, own, now, settings}], as the computer last said; null: not known
+let agentOpen = null;                  // which agent's screen is open
+let agentsLooking = false;
+const agentsTouched = new Set();       // agents changed on this visit to their screen (to say when it counts)
+async function lookAgents() {
+  if (helper.state !== 'ok' || agentsLooking) { drawAgents(); return; }
+  agentsLooking = true;
+  try {
+    const r = await call(null, 'GET', '/agents');
+    if (r.ok && r.data && Array.isArray(r.data.agents)) agentsNow = r.data.agents;
+    else if (r.status === 404) agentsNow = [];          // (an older PocketGod on the computer: nothing to set)
+  } finally {
+    agentsLooking = false;
+  }
+  drawAgents();
+  if (topScreen() === 'agent') drawAgent();
+}
+function agentSummary(a) {
+  const c = a.settings.find((x) => x.kind === 'pick');
+  if (!c) return a.settings.length ? '' : 'Nothing to set';
+  const p = c.picks.find((x) => x.id === c.value);
+  return p ? p.name : '';
+}
+function drawAgents() {
+  const list = $('agent-list');
+  const show = !!(agentsNow && agentsNow.length) && helper.state === 'ok';
+  for (const id of ['agents-head', 'agent-list', 'agents-foot']) $(id).hidden = !show;
+  if (!show) return;
+  const keys = agentsNow.map((a) => a.id + '|' + a.name + '|' + agentSummary(a)).join('\n');
+  if (list.dataset.keys !== keys) {
+    list.dataset.keys = keys;
+    list.innerHTML = '';
+    for (const a of agentsNow) {
+      const b = el('button', 'row');
+      b.type = 'button';
+      const v = agentSummary(a);
+      b.innerHTML = `<span>${esc(a.name)}</span><span class="value">${esc(v)}</span><svg aria-hidden="true" class="chev"><use href="#i-next"/></svg>`;
+      b.setAttribute('aria-label', `${a.name}${v ? ', ' + v : ''}`);
+      b.onclick = () => openAgent(a.id);
+      list.append(b);
+    }
+  }
+  for (const r of list.children) r.classList.toggle('stale', reach === 'none');
+}
+function openAgent(id) {
+  agentOpen = id;
+  agentsTouched.delete(id);
+  $('agent-sets').dataset.keys = '';
+  $('agent-now').textContent = '';
+  push('agent');
+  drawAgent();
+}
+function waitWords(n) {
+  if (n % 3600 === 0) return n === 3600 ? '1 hour' : `${n / 3600} hours`;
+  if (n % 60 === 0) return n === 60 ? '1 minute' : `${n / 60} minutes`;
+  return `${n} seconds`;
+}
+/* Each agent's screen: a section for each setting, in the order it declares them; drawn again only when what it shows
+   changed (so a command being typed in is never lost). */
+function drawAgent() {
+  const a = (agentsNow || []).find((x) => x.id === agentOpen);
+  if (!a) return;
+  $('agent-title').textContent = $('agent-large').textContent = a.name;
+  const box = $('agent-sets');
+  const keys = JSON.stringify(a.settings);
+  if (box.dataset.keys !== keys) {
+    box.dataset.keys = keys;
+    const typed = box.querySelector('.add-line input');
+    const kept = typed ? { value: typed.value, focused: document.activeElement === typed } : null;
+    box.innerHTML = '';
+    if (!a.settings.length) {
+      box.append(el('p', 'foot', `Nothing of ${esc(a.name)} can be set from here yet: running PocketGod's setup on the computer brings these settings from its recipe.`));
+    }
+    for (const s of a.settings) {
+      box.append(el('h2', 'section', esc(s.name)));
+      const g = el('div', 'group');
+      box.append(g);
+      if (s.kind === 'pick' || s.kind === 'seconds') {
+        g.setAttribute('role', 'radiogroup');
+        g.setAttribute('aria-label', s.name);
+        const rows = s.kind === 'pick' ? s.picks.map((p) => ({ key: p.id, name: p.name }))
+          : s.picks.map((n) => ({ key: String(n), name: waitWords(n) }));
+        radios(g, rows, String(s.value), (k) => setAgent(a, s, s.kind === 'seconds' ? Number(k) : k));
+      } else if (s.kind === 'switches') {
+        for (const w of s.switches) {
+          const on = s.value.includes(w.id);
+          const b = el('button', 'row switch-row', `<span>${esc(w.name)}</span><span class="switch" aria-hidden="true"></span>`);
+          b.type = 'button';
+          b.setAttribute('role', 'switch');
+          b.setAttribute('aria-checked', String(on));
+          b.onclick = () => setAgent(a, s, on ? s.value.filter((x) => x !== w.id) : s.value.concat([w.id]));
+          g.append(b);
+        }
+      } else if (s.kind === 'list') {
+        for (const line of s.value) {
+          const r = el('div', 'row line-row', `<code>${esc(line)}</code>`);
+          const x = el('button', 'line-out', icon('minus'));
+          x.type = 'button';
+          x.setAttribute('aria-label', `Take away ${line}`);
+          x.onclick = () => setAgent(a, s, s.value.filter((y) => y !== line));
+          r.append(x);
+          g.append(r);
+        }
+        const add = el('label', 'field full add-line');
+        add.innerHTML = '<input type="text" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="200" placeholder="Add one, like *git push*" aria-label="A command it refuses"><button class="pill quiet" type="button">Add</button>';
+        const input = add.querySelector('input');
+        const go = () => {
+          const v = input.value.trim().replace(/\s+/g, ' ');
+          if (!v) { input.focus(); return; }
+          input.value = '';
+          if (!s.value.includes(v)) setAgent(a, s, s.value.concat([v]));
+        };
+        add.querySelector('button').onclick = go;
+        input.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); go(); } });
+        g.append(add);
+        if (kept && !kept.done) { input.value = kept.value; if (kept.focused) input.focus(); kept.done = true; }
+      }
+      if (s.about) box.append(el('p', 'foot', esc(s.about)));
+    }
+  }
+  const now = $('agent-now');
+  if (!now.classList.contains('bad')) {
+    now.className = 'foot';
+    now.textContent = a.now === 'waiting' ? `${a.name} starts again with these once it isn't working on anything: nothing it is doing is cut off.`
+      : !agentsTouched.has(a.id) ? ''
+        : a.now === 'next_start' ? `${a.name} uses these from its next start.`
+          : a.now === 'next_answer' ? 'In use from its next answer.' : 'In use.';
+  }
+  const changed = a.settings.some((s) => s.changed);
+  $('agent-reset-group').hidden = !changed;
+  if (!changed) agentReset(false);
+}
+function agentReset(sure) {
+  const b = $('agent-reset');
+  if (sure) { b.dataset.sure = '1'; b.textContent = 'Tap again to use the usual settings'; return; }
+  delete b.dataset.sure;
+  b.textContent = 'Use the usual settings';
+}
+/* One change, shown at once and sent; the computer's answer is then what shows (or, refused, it goes back). */
+async function setAgent(a, s, value) {
+  const was = { value: s.value, changed: s.changed };
+  s.value = value;
+  s.changed = JSON.stringify(value) !== JSON.stringify(s.default);
+  buzz('select');
+  agentReset(false);
+  drawAgent();
+  const r = await call(null, 'POST', `/agents/${encodeURIComponent(a.id)}`, { setting: s.id, value });
+  answered(a, r, () => { s.value = was.value; s.changed = was.changed; });
+}
+function answered(a, r, undo) {
+  const now = $('agent-now');
+  if (r.ok && r.data && r.data.agent) {
+    agentsTouched.add(a.id);
+    agentsNow = agentsNow.map((x) => (x.id === a.id ? r.data.agent : x));
+    now.classList.remove('bad');
+  } else {
+    undo();
+    now.className = 'foot bad';
+    now.textContent = errorText(r, null, 'the change');
+    buzz('error');
+    setTimeout(() => { now.classList.remove('bad'); drawAgent(); }, 6000);
+  }
+  drawAgent();
+  drawAgents();
+}
+$('agent-reset').onclick = async () => {
+  const b = $('agent-reset');
+  const a = (agentsNow || []).find((x) => x.id === agentOpen);
+  if (!a) return;
+  if (!b.dataset.sure) { agentReset(true); buzz('warning'); return; }
+  agentReset(false);
+  busy(b, true);
+  const r = await call(null, 'POST', `/agents/${encodeURIComponent(a.id)}`, { reset: true });
+  busy(b, false);
+  answered(a, r, () => {});
+};
 
 // ---- endpoints: what the computer shares through PocketGod, and any added on this phone
 
@@ -3324,6 +3568,12 @@ function setupActs(acts) {
   }
 }
 function connectNote(text, bad) { const n = $('setup-note'); n.className = 'foot' + (bad ? ' bad' : ''); n.textContent = text || ''; if (text) enter(n, 0); }
+/* In the app, the Connect screen leads with the pairing code (0.0.18): scanned with the phone's own camera, it opens
+   the app connected. Typing the address and key stays, under it. */
+function scanLead(i) {
+  $('scan-lead').hidden = $('scan-or').hidden = !native;
+  if (native) { enter($('scan-lead'), i); enter($('scan-or'), i); }
+}
 /* The first time the app opens (as if from nowhere yet): the address; the key comes after the app opens there. */
 function setup() {
   for (const s of document.querySelectorAll('.screen')) s.hidden = s.id !== 'setup';
@@ -3332,6 +3582,7 @@ function setup() {
   $('key-group').hidden = true;
   $('key-foot').textContent = 'Once the computer is found: PocketGod\'s window there shows it.';
   enter($('setup').querySelector('.hero'), 0);
+  scanLead(1);
   enter($('step-address'), 1);
   enter($('step-key'), 2);
   enter($('setup-go'), 3);
@@ -3355,6 +3606,7 @@ async function onboard() {
   $('key-group').hidden = true;
   $('setup-go').hidden = true;
   enter($('setup').querySelector('.hero'), 0);
+  scanLead(1);
   enter($('step-address'), 1);
   enter($('step-key'), 2);
   await lookHelper();
@@ -3366,7 +3618,7 @@ function found() {
   setupActs([]);
   if (reach === 'none') {
     cstep('step-address', 'bad', 'Can\'t reach it', 'x');
-    connectNote('Is Tailscale on, here and on the computer?', true);
+    connectNote(reachAdvice(), true);
     setupActs(again.concat(change));
     buzz('error');
   } else if (helper.state === 'off') {
@@ -3380,6 +3632,7 @@ function found() {
     setupActs(again.concat([['Go on without it', () => done()]], change));
   } else {
     cstep('step-address', 'done', 'Found', 'check');
+    if (pairing || paired) return;                // (a pairing code traded for the key: pgPair says how it went)
     connectNote('');
     buzz('select');
     cstep('step-key', 'active', '');
@@ -3424,6 +3677,8 @@ async function connect() {
 }
 /* Connected (or going on without PocketGod): the chats come up from under the connecting screen. */
 function done() {
+  if (done.ran) return;                           // (once: a pairing code and the key's own check may both get here)
+  done.ran = true;
   onboarding = false;
   store.set('connected', true);
   const s = $('setup');
@@ -3439,9 +3694,21 @@ function done() {
 function sizeComposer() { document.documentElement.style.setProperty('--composer-h', $('composer').offsetHeight + 'px'); }
 function fit() {
   const v = window.visualViewport;
-  document.documentElement.style.setProperty('--app-h', (v ? v.height : window.innerHeight) + 'px');
+  const root = document.documentElement;
+  root.style.setProperty('--app-h', (v ? v.height : window.innerHeight) + 'px');
   if (v) window.scrollTo(0, 0);
+  // The keyboard (0.0.18): on the iPhone it covers the foot of the page rather than shortening it, so what is fixed
+  // there (a sheet, with the field being typed in) is lifted by as much as it covers, as the screens already are by
+  // --app-h. The Android app shortens the page itself: nothing covered, 0. (0.0.17: a sheet stayed under it.)
+  const kb = v ? Math.max(0, Math.round(Math.max(window.innerHeight, root.clientHeight) - v.height - v.offsetTop)) : 0;
+  root.style.setProperty('--kb', kb + 'px');
+  root.classList.toggle('typing', kb > 80);
   sizeComposer();
+  if (sheet) fitSheet($(sheet));
+  // A field in a screen's list ("Add one" on each agent's screen, the phone key): the screen just got shorter, so the field may
+  // now be below what shows of it; it is brought into view, just over the keyboard.
+  const f = document.activeElement;
+  if (kb > 80 && f && f.matches('input, textarea') && f.closest('.screen .scroll')) f.scrollIntoView({ block: 'nearest' });
 }
 if (window.visualViewport) {
   visualViewport.addEventListener('resize', () => { fit(); toBottom(); });
@@ -3645,52 +3912,125 @@ function phoneFiles(op, args, timeout = 20000) {
     try { native.postMessage({ files: Object.assign({ id, op }, args || {}) }); } catch { resolve({ ok: false, text: 'The app didn\'t take it.' }); }
   });
 }
-let grants = null;          // {read: [{name}], write: {name} or null, auto: bool}
+let grants = null;          // {read: [{name, path}], write: {name, path, own}, auto, paths} as the app says
+let changingDownloads = false;
 async function lookGrants() {
   const a = await phoneFiles('grants', {}, 8000);
   grants = a.ok ? a : null;
   if (topScreen() === 'settings') drawPhoneFiles();
 }
+/* Where a folder is, in the words the Files app uses: On My iPhone, iCloud Drive, PocketGod's own; else its path. */
+function whereIs(path) {
+  const p = String(path || '').replace(/^\/private\//, '/');
+  const walk = (top, rest) => [top, ...rest.split('/').filter(Boolean)].join(' › ');
+  let m = p.match(/\/File Provider Storage\/?(.*)$/);
+  if (m) return walk('On My iPhone', m[1]);
+  m = p.match(/\/Mobile Documents\/com~apple~CloudDocs\/?(.*)$/);
+  if (m) return walk('iCloud Drive', m[1]);
+  m = p.match(/\/Containers\/Data\/Application\/[^/]+\/Documents\/?(.*)$/);
+  if (m) return walk('On My iPhone › PocketGod', m[1]);
+  return p;
+}
+/* A folder's row: its name, where it is under it, and what agents do there (or a button). */
+function folderRow(name, path, value) {
+  const row = el('div', 'row folder-row', `${icon('folder')}<span class="st-text"><span class="nm">${esc(name)}</span>${path ? `<span class="where">${esc(path)}</span>` : ''}</span>`);
+  if (value) row.append(el('span', 'value', esc(value)));
+  return row;
+}
+/* A field for a folder's path (where the app may open what is typed: an iPhone app installed by TrollStore). */
+function pathField(example, label, go, what) {
+  const add = el('label', 'field full add-line');
+  add.innerHTML = `<input type="text" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="1024" placeholder="${esc(example)}" aria-label="${esc(what)}, like ${esc(example)}"><button class="pill quiet" type="button"><span class="spinner" aria-hidden="true"></span><span class="label">${esc(label)}</span></button>`;
+  const input = add.querySelector('input');
+  const b = add.querySelector('button');
+  const send = async () => {
+    const v = input.value.trim();
+    if (!v) { input.focus(); return; }
+    busy(b, true);
+    const a = await go(v);
+    busy(b, false);
+    if (a.ok) { input.value = ''; buzz('success'); } else if (a.text) noteSettings(a.text);
+    lookGrants();
+  };
+  b.onclick = send;
+  input.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); send(); } });
+  return add;
+}
+/* The Files app's own picker, after a line on its one step that isn't plain: going into the folder first. */
+function chooseRow(words, kind) {
+  const b = el('button', 'row link folder-pick', `${icon('plus')}<span class="st-text"><span class="nm">${esc(words)}</span><span class="where">${IOS ? 'Go into the folder, then tap Open.' : 'Go into the folder, then tap Use this folder.'}</span></span>`);
+  b.type = 'button';
+  b.onclick = async () => {
+    const a = await phoneFiles('grant', { kind }, 600000);
+    if (a.ok) { buzz('success'); changingDownloads = false; } else if (a.text) noteSettings(a.text);
+    lookGrants();
+  };
+  return b;
+}
 function drawPhoneFiles() {
   const box = $('phone-files');
   const foot = $('phone-files-foot');
   box.innerHTML = '';
+  const out = $('phone-files-out');
+  if (out) out.remove();
   if (!native) {
     box.append(el('div', 'row', '<span class="dim">Open PocketGod\'s app to share this phone\'s files.</span>'));
     foot.textContent = '';
     return;
   }
   const g = grants || { read: [], write: null };
+  // What agents read: each folder let in, a field for a folder's path where one opens, and the Files picker.
   for (const r of g.read || []) {
-    const row = el('div', 'row', `${icon('folder')}<span>${esc(r.name)}</span><span class="value">Read</span>`);
+    const row = folderRow(r.name, r.path ? whereIs(r.path) : '', '');
     const x = el('button', 'pill quiet', 'Remove');
     x.type = 'button';
+    x.setAttribute('aria-label', `Stop letting agents read ${r.name}`);
     x.onclick = async () => { await phoneFiles('forget', { name: r.name }); buzz('light'); lookGrants(); };
     row.append(x);
     box.append(row);
   }
-  const add = el('button', 'row link', `${icon('plus')}<span>Let agents read a folder</span>`);
-  add.type = 'button';
-  add.onclick = async () => { const a = await phoneFiles('grant', { kind: 'read' }, 600000); if (a.ok) buzz('success'); else if (a.text) noteSettings(a.text); lookGrants(); };
-  box.append(add);
-  if (g.auto) box.append(el('div', 'row', `${icon('folder')}<span>${esc((g.write || {}).name || 'Download/PocketGod')}</span><span class="value">Write</span>`));
-  else if (g.write) {
-    const row = el('div', 'row', `${icon('folder')}<span>${esc(g.write.name)}</span><span class="value">Write</span>`);
-    box.append(row);
-  } else {
-    const w = el('button', 'row link', `${icon('plus')}<span>Choose your Downloads folder</span>`);
-    w.type = 'button';
-    w.onclick = async () => { const a = await phoneFiles('grant', { kind: 'write' }, 600000); if (a.ok) buzz('success'); else if (a.text) noteSettings(a.text); lookGrants(); };
-    box.append(w);
+  if (g.paths) box.append(pathField('/var/mobile/Documents', 'Add', (path) => phoneFiles('grant', { kind: 'read', path }, 20000), 'A folder\'s path'));
+  box.append(chooseRow(IOS ? 'Choose a folder in Files' : 'Choose a folder', 'read'));
+  // Where agents write: Downloads (PocketGod's own folder until another is chosen), and the ways to change it.
+  const w = el('div', 'group');
+  w.id = 'phone-files-out';
+  const own = !g.write || g.write.own;
+  const where = g.auto ? ((g.write || {}).name || 'Download/PocketGod') : g.write && g.write.path ? whereIs(g.write.path) : '';
+  const row = folderRow('Downloads', where, g.auto || !IOS ? 'Write' : '');
+  if (IOS && !g.auto) {
+    const change = el('button', 'pill quiet', changingDownloads ? 'Done' : 'Change');
+    change.type = 'button';
+    change.setAttribute('aria-expanded', String(changingDownloads));
+    change.onclick = () => { changingDownloads = !changingDownloads; drawPhoneFiles(); };
+    row.append(change);
   }
-  foot.textContent = 'Agents on the computer can list and read these folders, and write only in Downloads. They ask while PocketGod is open on this phone.';
+  w.append(row);
+  if (IOS && !g.auto && changingDownloads) {
+    if (g.paths) w.append(pathField('/var/mobile/Downloads', 'Use', (path) => phoneFiles('grant', { kind: 'write', path }, 20000).then((a) => { if (a.ok) changingDownloads = false; return a; }), 'Another Downloads folder\'s path'));
+    w.append(chooseRow('Choose a Downloads folder in Files', 'write'));
+    if (!own) {
+      const back = el('button', 'row link', `<span>Use PocketGod's own folder</span>`);
+      back.type = 'button';
+      back.onclick = async () => { await phoneFiles('grant', { kind: 'write', own: true }); buzz('light'); changingDownloads = false; lookGrants(); };
+      w.append(back);
+    }
+  }
+  box.after(w);
+  if (!foot.dataset.hold) {                          // (what the app just said stays its 5 s: noteSettings)
+    foot.className = 'foot';
+    foot.textContent = 'Agents on the computer list and read these folders, and write only in Downloads, while PocketGod is open on this phone.'
+      + (IOS && own && !g.auto ? ' PocketGod\'s own folder is in the Files app, under On My iPhone.' : '');
+  }
+  w.after(foot);
 }
 function noteSettings(text) {
   const n = $('phone-files-foot');
   n.className = 'foot bad';
   n.textContent = text;
+  n.dataset.hold = '1';
   enter(n, 0);
-  setTimeout(() => { n.className = 'foot'; drawPhoneFiles(); }, 5000);
+  clearTimeout(noteSettings.timer);
+  noteSettings.timer = setTimeout(() => { delete n.dataset.hold; drawPhoneFiles(); }, 5000);
 }
 /* One of the agents' requests for this phone's files: (ok, text) as that agent reads it. */
 async function phoneTool(tool, args) {
@@ -3732,6 +4072,50 @@ async function phoneWork() {
   }
 }
 
+// ---- a pairing code (0.0.18)
+
+/* The phone's camera opened the app with the QR code PocketGod's window shows (pocketgod://pair?a=<computer>&c=<code>):
+   the app kept the computer's address, opened the page there, and gives the code here (pgPair once the page has
+   started, or window.PG_PAIR as it opens), to trade for the phone key at the door's /pair: once, within 10 minutes. */
+let pairing = false, paired = false;
+async function pgPair(code) {
+  code = String(code || '').trim().toLowerCase();
+  if (!/^[a-z0-9-]{6,32}$/.test(code) || pairing) return;
+  pairing = true;
+  const here = !$('setup').hidden;
+  if (here) { cstep('step-key', 'active', 'Pairing', 'spin'); $('key-group').hidden = true; setupActs([]); connectNote(''); }
+  const r = await callOnce(null, 'POST', '/pair', { code }, 15000);
+  if (r.ok && r.data && r.data.key) {
+    key = shapeKey(r.data.key);
+    store.set('key', key);
+    await lookHelper();
+  }
+  pairing = false;
+  if (r.ok && helper.state === 'ok') {
+    paired = true;
+    buzz('success');
+    if (here) {
+      cstep('step-address', 'done', 'Found', 'check');
+      cstep('step-key', 'done', 'Paired', 'check');
+      scene.wake();
+      setTimeout(done, reduced.matches ? 0 : 700);
+    }
+    return;
+  }
+  buzz('error');
+  if (!here) return;
+  const why = r.offline ? errorText(r, null, null) : (r.data && r.data.error && r.data.error.message)
+    || 'The computer didn\'t take the code: type the key instead.';
+  cstep('step-key', 'active bad', 'That code didn\'t work', 'x');
+  $('key-group').hidden = false;
+  $('key-foot').textContent = 'PocketGod\'s window on the computer shows it.';
+  $('setup-go').hidden = false;
+  label($('setup-go'), 'Connect');
+  $('setup-go').onclick = connect;
+  connectNote(why, true);
+}
+window.pgPair = pgPair;
+
 // ---- start
 
 function begin() {
@@ -3752,4 +4136,5 @@ say(`palette ${PAL.current()}; first screen: ${SETUP ? 'the computer\'s address'
 if (SETUP) setup();
 else if (onboarding) onboard();
 else { $('setup').hidden = true; begin(); }
+if (window.PG_PAIR) pgPair(window.PG_PAIR);     // (the Android app gives it as the page opens; the iPhone app, after)
 BOOT.done();                                    // (started: guard.js tells the app, two frames on)

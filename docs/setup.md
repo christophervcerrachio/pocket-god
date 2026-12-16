@@ -103,8 +103,8 @@ Closing the window ends both (on Windows the engine is in a job that ends with t
   can't start). Then PocketGod's own agent (on when the settings have a `harness`), then each recipe's agent (below):
   found where its recipe says, installed by its installer on your yes; one with no entry in the fence yet gets its
   recipe's. One already in the fence is brought up to its recipe (0.0.16): a file it lacks added, a file the recipe
-  keeps current (`"refresh": true`) made the recipe's again, an env name it lacks added, and the report says which;
-  `--check` says what is behind. Agents whose files don't tell them their folders yet get `<<folders>>` appended to
+  keeps current (`"refresh": true`) made the recipe's again, an env name it lacks added, what the phone may change of
+  it (its recipe's `settings`, 0.0.18) made the recipe's, and the report says which; `--check` says what is behind. Agents whose files don't tell them their folders yet get `<<folders>>` appended to
   the file their recipe names (`told_in`). Agents in the fence with no recipe are named, with whether their program is
   there.
 - **Tailscale and Serve**: found where its installers put it, signed in (its name on the tailnet), and whether Serve
@@ -113,7 +113,9 @@ Closing the window ends both (on Windows the engine is in a job that ends with t
   (`tailscale serve --bg --set-path=/pocket-god 8095`; again as administrator when Windows asks for one). Tailscale may
   ask you to turn on HTTPS for your tailnet first: the report says what it said.
 - **Pairing the phone**: the address the app asks for, and the phone key, shown in the window (made when there is
-  none). The report says the key was shown, never the key.
+  none). The report says the key was shown, never the key. With the address known (0.0.18), a QR code too, to scan
+  with the phone's own camera (`pc-side.md`, The window): its code works once, within 10 minutes, with PocketGod
+  open, and goes in `keys/pair.json`, never in the report.
 - **The fence**: when PocketGod is open, it proves the fence again by itself when the settings change: the setup
   waits for that and reads its result. Else it proves it here, as PocketGod does at each start (`fence.py`, "The proof,
   at each start"). When the old fence's entry is still where only an administrator can take it off, it offers to run
@@ -152,7 +154,9 @@ Anything a step would install that `yes` doesn't name is left, and the report sa
 Each agent's recipe says where it is usually installed, how to install it, and how PocketGod starts it in the fence;
 a tool's, where it is and how to install it (a command, or one file fetched and checked by its SHA-256):
 `recipes/README.md`. Read from `recipes/` beside `setup.cmd`, from `recipes/` in PocketGod's folder, and from the
-folders the answers (or `setup.recipes`) name. A recipe's file name is its id.
+folders the answers (or `setup.recipes`) name. A recipe's file name is its id. Each agent's recipe may declare what
+the phone may change of it (0.0.18: its `fence.settings`, `agents.py` says how), its files taking each as
+`<<setting:ID>>` (`pc-side.md`, What each agent may do).
 
 ## What it writes
 

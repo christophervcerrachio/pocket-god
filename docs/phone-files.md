@@ -55,12 +55,27 @@ goes back to whichever agent asked.
 
 ## On an iPhone (`ios/app.c`)
 
-- **Reading**: in Settings, "This phone's files", "Let agents read a folder" opens the Files app's own picker
-  (`UIDocumentPickerViewController`, folders): any folder On My iPhone, in iCloud Drive or another place Files shows.
-  The app keeps a bookmark of each (in its settings), opened for each request; "Remove" forgets one. A folder whose
-  bookmark has gone stale (moved) is kept again where it is.
-- **Writing**: "Choose your Downloads folder" opens the same picker; the folder picked must be called Downloads (On My
-  iPhone's, where Safari puts downloads, or iCloud Drive's). Agents write there and nowhere else.
+- **Reading**, two ways (0.0.18), in Settings, "This phone's files":
+  - **Its path, typed** (`/var/mobile/Documents`, then Add; `~` is `/var/mobile`): kept as it is, and opened as it
+    is for each request. iOS lets an app open a path it types only when it runs unsandboxed: installed by TrollStore,
+    with the .ipa built for that (`devices.json`, `"trollstore": true`: `build.md`). The field shows only where a
+    path can open (the app may list `/var/mobile`); a path it can't open is refused with why ("There's no folder at
+    ...", "PocketGod may not open ...").
+  - **Chosen in Files**: "Choose a folder in Files", with its one step that isn't plain under it ("Go into the folder,
+    then tap Open."), opens the Files app's own picker for a folder (iOS 14's, `initForOpeningContentTypes:` with
+    `public.folder`: inside a folder, Open at the top; 0.0.17's used iOS 13's, whose Open could stay grey): any folder
+    On My iPhone, in iCloud Drive or another place Files shows. The app keeps a bookmark of each (in its settings),
+    opened for each request. A folder whose bookmark has gone stale (moved) is kept again where it is. This is the way
+    on an app signed with an Apple ID (Sideloadly, AltStore and the like), which opens no path it types.
+  
+  Each shows where it is under its name: a typed path as it is; a chosen one in the Files app's words ("On My iPhone
+  › Notes", "iCloud Drive › Work"). "Remove" forgets one.
+- **Writing**: Downloads, and nowhere else. Until another is chosen, PocketGod's own folder in the Files app (On My
+  iPhone › PocketGod › Downloads: the app's Documents, shared by `UIFileSharingEnabled` and
+  `LSSupportsOpeningDocumentsInPlace` in its Info.plist; made when missing): nothing to choose, as Android's
+  `Download/PocketGod`. "Change" shows the ways to another: its path (`/var/mobile/Downloads`, where a path opens),
+  or chosen in Files; either must be called Downloads, and a typed one written to. Once it is another, "Use
+  PocketGod's own folder" goes back.
 - A path is put together from its parts and must still be inside its folder once its links are followed (the nearest
   part of it that exists is the folder or inside it). Writing replaces a file whole (written beside it first).
 - Listing leaves out hidden files, 500 things at most.
@@ -78,4 +93,6 @@ goes back to whichever agent asked.
 The page asks for the next request while it is open and connected (`phoneWork`), passes it to the app
 (`postMessage({files: {id, op, ...}})`, answered by `pgFiles(id, answer)`), and answers the computer. In a browser
 (not the app) it answers that the phone's files can't be reached from there. Settings shows the folders kept, each
-with Remove, "Let agents read a folder", and Downloads (to choose on an iPhone; always there on Android).
+with where it is and Remove; a field for a folder's path where one opens; "Choose a folder in Files" (on Android
+"Choose a folder", "Go into the folder, then tap Use this folder."); and, apart, Downloads with where it is (on an
+iPhone with Change). What the app refuses stays under them for 5 s (0.0.17's was drawn over at once).

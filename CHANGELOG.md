@@ -2,6 +2,48 @@
 
 Each version: what changed for you. Installing and updating: the [README](README.md).
 
+## 0.0.18
+
+- **Pair a phone by scanning a code.** PocketGod's window shows a QR code at each start (and when you type `pair`
+  there), and its setup shows one too. Scan it with the phone's own camera: PocketGod's app opens, connected. The
+  code is good once, for 10 minutes: the app trades it for the phone key over Tailscale (the door's `/pair`, no key
+  asked), so a photo of the screen taken later is no use, and after five wrong codes none is taken for ten minutes.
+  The app's Connect screen leads with "Scan the code on the computer"; typing the address and the key stays under
+  it.
+- **Sheets over the keyboard.** On the iPhone a sheet with a field being typed in (renaming a chat, say) stayed at the
+  foot of the screen, under the keyboard. It now sits on the keyboard, its field in view.
+- **No sheet across the title behind it.** A sheet stops below the title of the screen behind it, or, when what it
+  holds is taller, rises to the status bar and covers it: never part way, cutting "< Chats" in half.
+- **Android's three buttons get a strip of their own.** With the bottom bar holding Back, Home and Recents, a frosted
+  strip in the world's own tint sits behind them, as the bar at the top does once a screen scrolls, so no line of a
+  list runs under the buttons. With gestures, nothing changes.
+- **Which side's Tailscale is off.** When the computer can't be reached, the app asks the phone whether its own
+  Tailscale is on, and says "Tailscale is off on this phone: turn it on in the Tailscale app." or "This phone's
+  Tailscale is on: the computer may be asleep, or its Tailscale off."
+- **Models that aren't installed say so.** Each launcher is asked, as a model gate asks the start files it is handed,
+  whether its model is on the computer. A missing one is greyed in the model list, "Not installed", and picked, what
+  it said (which setup installs it) stands where Start was; it isn't started.
+- **PocketGod's own agent's commands are held as the fence holds its programs.** Low trust alone still let a command
+  write where Windows labels low (`AppData\LocalLow`); the fence's write-restricted token now closes that, and its test
+  at each start asks LocalLow and your temp folder too.
+- **What each agent may do, set on the phone.** Settings has Agents: for each one, whether its commands wait for
+  Allow once ("Ask about risky ones" or "Allow all"), which of its tools it has, the commands it refuses
+  (never run, even with Allow all; add or take away one at a tap), and how long Allow once waits before the command
+  is refused. The computer keeps them (`agents.json` in PocketGod's folder) and each agent in the fence starts again with
+  them once it isn't working on anything, so nothing it does is cut off; PocketGod's own uses them from its next
+  answer. What a fenced agent has to set comes from its recipe (`launch/agents.py` says how one declares them).
+- **The phone's folders by their paths.** In Settings, "This phone's files", type a folder's path
+  (`/var/mobile/Documents`) to let agents read it, or `/var/mobile/Downloads` for where they write: on an iPhone that
+  installs PocketGod with TrollStore, set `"trollstore": true` in `devices.json` and the .ipa is built unsandboxed for
+  it, so any path opens. Signed with an Apple ID (Sideloadly, AltStore), iOS opens only folders chosen in Files: "Choose
+  a folder in Files" uses iOS's newer picker, and says its one step ("Go into the folder, then tap Open."). Agents'
+  Downloads is PocketGod's own folder in the Files app (On My iPhone › PocketGod) until you choose another, so there
+  is nothing to pick before they can write.
+- **A question nobody answered folds away.** When the time to answer a question ran out, its Allow once and Deny give
+  way to "Not run: no answer came in time."
+- **Every web feature the page uses, checked against the phones in `devices.json` before the release** (MDN's
+  compatibility data): nothing new since 0.0.8's check.
+
 ## 0.0.17
 
 - **Send anything with a message: any kind, any size, any number.** A video, a PDF, an archive, as many photos as you

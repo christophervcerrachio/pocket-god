@@ -16,25 +16,33 @@ phone's way to this computer over Tailscale, and nothing else (no page here, no 
        /e/<agent>/...     each agent PocketGod started in its fence (fence.py), through its relay.
        /status            PocketGod's version, each endpoint (its kind, runs or chat; whether it answers; whether it
                           is fenced), and the fence (whether it holds, what its proof found).
+       /agents, /agents/<id>   (0.0.18) what the phone may change of each agent (Settings > Agents: agents.py):
+                          its commands asked about or allowed, its tools, the commands it refuses, how long Allow
+                          once waits; kept in agents.json here. A fenced agent starts again with them once it is
+                          idle (no request of the phone's on its way, no run of the phone's going).
        /phone/next, /phone/answer   the phone takes the agents' requests for its files, and answers (phone.py).
        /phone-tools/call  (the agents' key, not the phone's) agents in the fence ask for the phone's files.
        /ping              (no key needed) PocketGod's version, and whether the key sent is right.
+       /pair              (0.0.18; no key needed: a pairing code instead) the phone key, for a code from the QR
+                          code this window shows (keys.py): once, within its 10 minutes; after 5 wrong codes in
+                          10 minutes, none is taken until they are past.
      With a fence that is required (the default), any agent outside it (an endpoint of the runs kind) is turned
      away (403 not_fenced): the phone uses only fenced agents.
   3. The window: the phone's key at each start (type it in the app's Settings; keys.py), this computer's address on
      the tailnet, whether Tailscale Serve hands /pocket-god to PocketGod (the command that makes it so, when it
-     doesn't), the fence, and what the phone asks for.
+     doesn't), a QR code to pair a phone by scanning it (0.0.18: qr.py; a pocketgod://pair link with this computer's
+     address and a pairing code), the fence, and what the phone asks for.
 
-Its folder (its keys in keys\\, pocket-god.json; labelled so the fence can't read anything in it): POCKET_GOD_STATE
-when set; else runtime\\state\\pocket-god in the nearest folder above it that has a runtime\\state folder (a workspace
-that keeps its tools' state there); else ~/.pocket-god. In the window: "new key" makes a new phone key; "keys" shows
-the keys made for endpoints again; "find" looks for model servers on this computer and adds those found to the
-settings (discover.py: done by itself at the first start, when the settings are made); "reload" reads the settings
-again (they are also read again when they change); "fence" sets the fence up again (after an administrator did by hand
-what its fence-admin.cmd does, say); "fence list" lets the fence list the folders it found another app's sandbox entry
-on, and "fence unlist" takes that back (fence.py, Fence.let_list). At each start the window also says this computer's
-address on the tailnet, and whether Tailscale Serve hands /pocket-god to PocketGod (the command that makes it so, when
-it doesn't). Closing the window stops it. Python's standard library only.
+Its folder (its keys in keys\\, pocket-god.json, agents.json; labelled so the fence can't read anything in it):
+POCKET_GOD_STATE when set; else runtime\\state\\pocket-god in the nearest folder above it that has a runtime\\state
+folder (a workspace that keeps its tools' state there); else ~/.pocket-god. In the window: "pair" shows a new QR code to
+pair a phone; "new key" makes a new phone key; "keys" shows the keys made for endpoints again; "find" looks for model
+servers on this computer and adds those found to the settings (discover.py: done by itself at the first start, when the
+settings are made); "reload" reads the settings again (they are also read again when they change); "fence" sets the
+fence up again (after an administrator did by hand what its fence-admin.cmd does, say); "fence list" lets the fence list
+the folders it found another app's sandbox entry on, and "fence unlist" takes that back (fence.py, Fence.let_list). At
+each start the window also says this computer's address on the tailnet, and whether Tailscale Serve hands /pocket-god to
+PocketGod (the command that makes it so, when it doesn't). Closing the window stops it. Python's standard library only.
 
     py launch\\serve.py            (play.cmd runs it)
 
@@ -65,7 +73,9 @@ from harness import Harness                                                     
 from fence import Agent, Fence, FENCED                                               # noqa: E402
 from phone import Phone                                                              # noqa: E402
 from uploads import Uploads                                                          # noqa: E402
+import agents                                                                        # noqa: E402
 import discover                                                                      # noqa: E402
+import qr                                                                            # noqa: E402
 import limits                                                                        # noqa: E402
 
 BUILD = os.path.dirname(HERE)
@@ -123,12 +133,15 @@ class Desk:
         self.states = {}                     # endpoint id -> {'state': ready|key|off, 'kind': runs|chat|None}
         self.skills_cache = (0, '', [])
         self.turned_away = 0
+        self.host = None                     # (this computer on the tailnet, once Tailscale says it: for pairing links)
+        self.pair_misses = []                # (when wrong pairing codes came, the last 10 minutes)
         self.told = set()
         self.phone = Phone()
         self.tools_key = secrets.token_hex(24)          # (for the agents' phone tools; made at each start, kept here)
         self.fence = Fence(self.settings, self.folder, say, ports=self.fence_ports)
         self.agents = {}                     # fenced agent id -> fence.Agent
         self.agents_lock = threading.Lock()
+        self.choices = agents.Choices(self.folder)      # (what the phone set in Settings > Agents: agents.py)
         self.harness = Harness(self, say)
         self.uploads = Uploads(self.work_folder, say)
 
@@ -177,13 +190,15 @@ class Desk:
 
     def agent_values(self, c, spec):
         slash = lambda p: str(p).replace('\\', '/')             # noqa: E731  (forward slashes: in YAML and JSON alike)
-        return {'key': self.keys.made('fenced-' + spec['id']), 'write': slash(c['write']),
-                'skills': slash(self.settings.skills()), 'python': slash(sys.executable), 'fenced': slash(FENCED),
-                'door': f'http://127.0.0.1:{PHONE_PORT}', 'tools_key': self.tools_key}
+        return dict({'key': self.keys.made('fenced-' + spec['id']), 'write': slash(c['write']),
+                     'skills': slash(self.settings.skills()), 'python': slash(sys.executable), 'fenced': slash(FENCED),
+                     'door': f'http://127.0.0.1:{PHONE_PORT}', 'tools_key': self.tools_key},
+                    **agents.texts(spec.get('settings') or {}, self.choices.of(spec['id'])))
 
     def keep_agents(self):
-        """Start the fence's agents once it holds; again when one failed (each 2 minutes at most) or its settings
-        changed; stop those no longer in the settings, or all of them when the fence doesn't hold."""
+        """Start the fence's agents once it holds; again when one failed (each 2 minutes at most), when its settings
+        changed, or when the phone changed what it may do (Settings > Agents: once it is idle, so that nothing it does
+        is cut off); stop those no longer in the settings, or all of them when the fence doesn't hold."""
         c = self.fence.ensure()
         with self.agents_lock:
             want = {a['id']: a for a in (c['agents'] if c else [])}
@@ -194,12 +209,79 @@ class Desk:
                     del self.agents[ident]
             for ident, spec in want.items():
                 a = self.agents.get(ident)
+                values = self.agent_values(c, spec)
                 if a is None:
-                    a = self.agents[ident] = Agent(self.fence, spec, self.agent_values(c, spec), say)
+                    a = self.agents[ident] = Agent(self.fence, spec, values, say)
                     a.start()
                 elif a.state == 'failed' and time.time() - a.started_at > 120:
                     a.stop()
+                    a = self.agents[ident] = Agent(self.fence, spec, values, say)
                     a.start()
+                elif a.values != values and a.state == 'ready' and not a.busy():
+                    say(f'{a.name} (in the fence) starts again, with what the phone changed in its settings.')
+                    a.stop()
+                    a = self.agents[ident] = Agent(self.fence, spec, values, say)
+                    a.start()
+
+    # ---- what the phone may change of each agent (Settings > Agents: agents.py)
+
+    def agent_settings(self, ident=None):
+        """[{id, name, settings, now}] of PocketGod's own agent and each fenced one (or the one asked for). now: in_use;
+        waiting, until that agent is idle (a fenced agent the phone changed: it starts again with them then);
+        next_start, for one not running; next_answer, PocketGod's own (it takes its settings at each run)."""
+        out = []
+        c = self.settings.harness()
+        if c and ident in (None, 'harness'):
+            out.append({'id': 'harness', 'name': c['name'], 'own': True, 'now': 'next_answer',
+                        'settings': agents.view(agents.own(c), self.choices.of('harness'))})
+        f = self.settings.fence()
+        for spec in (f['agents'] if f else []):
+            if ident not in (None, spec['id']):
+                continue
+            a = self.agents.get(spec['id'])
+            now = 'next_start'
+            if a and a.state == 'ready':
+                now = 'in_use' if a.values == self.agent_values(f, spec) else 'waiting'
+            out.append({'id': spec['id'], 'name': spec['name'], 'own': False, 'now': now,
+                        'settings': agents.view(spec.get('settings') or {}, self.choices.of(spec['id']))})
+        return out
+
+    def set_agent(self, h, ident, body):
+        """The phone changing a setting of one of the agents ({setting, value}), or taking its changes away ({reset})."""
+        try:
+            ask = json.loads(body or b'{}')
+        except ValueError:
+            ask = {}
+        ask = ask if isinstance(ask, dict) else {}
+        c = self.settings.harness()
+        f = self.settings.fence()
+        spec = next((a for a in (f['agents'] if f else []) if a['id'] == ident), None)
+        if ident == 'harness' and c:
+            decl, name = agents.own(c), c['name']
+        elif spec:
+            decl, name = spec.get('settings') or {}, spec['name']
+        else:
+            return h.send_json(404, {'error': {'type': 'not_found', 'message': f'PocketGod has no agent {ident}.'}})
+        if ask.get('reset'):
+            self.choices.clear(ident)
+            say(f'{name}: its settings are the usual ones again (the phone).')
+        else:
+            s = decl.get(str(ask.get('setting') or ''))
+            if not s:
+                return h.send_json(404, {'error': {'type': 'not_found', 'message': f'{name} has no such setting.'}})
+            ok, v = agents.clean(s, ask.get('value'))
+            if not ok:
+                return h.send_json(400, {'error': {'type': 'bad_value', 'message': f'{s["name"]} takes {v}.'}})
+            was = agents.value(s, self.choices.of(ident).get(s['id']))
+            self.choices.put(ident, s['id'], v)
+            if s['kind'] == 'list':
+                gone, added = [x for x in was if x not in v], [x for x in v if x not in was]
+                what = '; '.join([f'added {x}' for x in added] + [f'took away {x}' for x in gone]) or 'the same'
+            else:
+                what = agents.words(s, v)
+            say(f'{name}: {s["name"]}: {what} (the phone).'
+                + (' It starts again with this once it is idle.' if spec and ident in self.agents else ''))
+        return h.send_json(200, {'agent': self.agent_settings(ident)[0]})
 
     # ---- endpoints
 
@@ -345,6 +427,47 @@ class Desk:
         self.skills_cache = (time.time(), root, items)
         return items
 
+    # ---- pairing a phone
+
+    def pair(self, h):
+        """POST /pair {"code": "<pairing code>"}, asked without a key (the code stands in for it): the phone's key, for
+        a good code (keys.py: once, within its 10 minutes). After 5 wrong codes in 10 minutes none is taken until
+        they are past."""
+        now = time.time()
+        self.pair_misses = [t for t in self.pair_misses if t > now - 600]
+        if len(self.pair_misses) >= 5:
+            return h.send_json(429, {'error': {'type': 'pair', 'message': 'Too many wrong codes: wait a few minutes, '
+                                               'then scan a new one.'}})
+        body = h.read_body()
+        try:
+            code = str((json.loads(body or b'{}') or {}).get('code') or '') if body is not False else ''
+        except (ValueError, AttributeError):
+            code = ''
+        key = self.keys.pair(code) if code else ''
+        if not key:
+            self.pair_misses.append(now)
+            return h.send_json(403, {'error': {'type': 'pair', 'message': 'That code was used, or is more than 10 '
+                                               'minutes old: type "pair" in PocketGod\'s window on the computer for '
+                                               'a new one.'}})
+        say('A phone was paired, with a code from this window.')
+        return h.send_json(200, {'pocket_god': self.version, 'key': key})
+
+    def show_pair(self):
+        """A new pairing code, as a QR code to scan with the phone's own camera: a pocketgod://pair link with this
+        computer's address, which opens PocketGod's app there, connected. Good once, for 10 minutes."""
+        if not self.host:
+            say('A code to pair a phone needs this computer\'s address on your tailnet: Tailscale isn\'t connected yet.')
+            return
+        code = self.keys.new_pair_code()
+        art = '\n'.join(qr.console(qr.encode(f'pocketgod://pair?a={self.host}&c={code}')))
+        try:
+            art.encode(sys.stdout.encoding or 'utf-8')
+        except (UnicodeEncodeError, LookupError):
+            art = ''                                 # (a window that can't draw it: the key, typed, still works)
+        say('To pair a phone, scan this with its camera: PocketGod opens there, connected. It works once, within 10 '
+            'minutes; type "pair" for another.' + ('\n' + art if art else ' (This window can\'t draw it: type the key '
+                                                                         'in the app instead.)'))
+
     # ---- the door
 
     def serve(self, h, method):
@@ -355,6 +478,8 @@ class Desk:
             return self.phone_tools(h)
         if path == '/ping' and method == 'GET':
             return h.send_json(200, {'pocket_god': self.version, 'key': self.keys.phone_ok(key)})
+        if path == '/pair' and method == 'POST':
+            return self.pair(h)
         if not self.keys.phone_ok(key):
             self.turned_away += 1
             if self.turned_away in (1, 10, 100):
@@ -393,6 +518,11 @@ class Desk:
             return self.media(h, (urllib.parse.parse_qs(query).get('path') or [''])[0])
         if path == '/models' and method == 'GET':
             return h.send_json(200, self.models.state())
+        if path == '/agents' and method == 'GET':
+            return h.send_json(200, {'agents': self.agent_settings()})
+        m = re.match(r'^/agents/([a-z0-9-]+)$', path)
+        if m and method == 'POST':
+            return self.set_agent(h, m.group(1), body)
         if path in ('/models/start', '/models/stop') and method == 'POST':
             try:
                 ask = json.loads(body or b'{}')
@@ -458,6 +588,11 @@ class Desk:
         except OSError as e:
             return h.send_json(502, {'error': {'type': 'endpoint_off', 'message': f'{agent.name} isn\'t answering '
                                                f'in the fence: {e}'}})
+        run = re.match(r'^/v1/runs/([A-Za-z0-9_-]{1,80})(/|$)', path)
+        if run:
+            agent.runs.add(run.group(1))                # (a run the phone follows: is it over? before a restart)
+        elif method == 'POST' and path == '/v1/runs' and 200 <= status < 300:
+            pieces = agent.keep_run(pieces)
         h.pass_pieces(status, head, pieces)
 
     def pass_on(self, h, method, ident, path, query, body):
@@ -654,13 +789,24 @@ def listen(port, desk):
         return None
 
 
+def tailnet(desk):
+    """Tailscale, as the window tells it at each start (discover.tell); then, with this computer's address known, a
+    QR code to pair a phone."""
+    t = discover.tell(PHONE_PORT, say)
+    desk.host = t.get('host')
+    if desk.host:
+        desk.show_pair()
+
+
 def window_commands(desk):
     while True:
         try:
             line = input().strip().lower()
         except (EOFError, OSError):
             return
-        if line in ('new key', 'newkey'):
+        if line == 'pair':
+            desk.show_pair()
+        elif line in ('new key', 'newkey'):
             key = desk.keys.new_phone_key()
             say(f"Your new phone key: {key}  (type it in PocketGod's Settings on your phone; the old one no longer "
                 'works. This window shows it at each start.)')
@@ -691,7 +837,8 @@ def window_commands(desk):
         elif line == 'fence unlist':
             say(desk.fence.unlist())
         elif line:
-            say('Type "key" to see the phone key again, "new key" for a new one, "keys" for the keys made for endpoints, '
+            say('Type "pair" for a code to pair a phone, "key" to see the phone key again, "new key" for a new one, '
+                '"keys" for the keys made for endpoints, '
                 '"find" to look for model servers on this computer, "reload" to read the settings again, "fence" to '
                 'set the fence up again, or "fence list" to let it list the folders another app\'s sandbox entry keeps '
                 'it from listing ("fence unlist" takes that back). Close this window to stop.')
@@ -717,11 +864,12 @@ def main():
             pass
         return 1
     print(f"Your phone's way in: port {PHONE_PORT}, which Tailscale Serve hands out as /pocket-god.", flush=True)
-    print(f'\nYour phone key: {desk.shown_key}\n  Type it in PocketGod\'s Settings on your phone (once: the app keeps it). '
-          'This window shows it at each start; "new key" makes another.'
+    print(f'\nYour phone key: {desk.shown_key}\n  Type it in PocketGod\'s Settings on your phone (once: the app keeps it), '
+          'or scan the code below, once this window has found your tailnet. This window shows the key at each start; '
+          '"new key" makes another.'
           + ('\n  It is new: PocketGod kept only a fingerprint of the one before, which could be shown just once, so the '
              'app needs this one.' if desk.keys.remade else '') + '\n', flush=True)
-    threading.Thread(target=discover.tell, args=(PHONE_PORT, say), daemon=True).start()
+    threading.Thread(target=tailnet, args=(desk,), daemon=True).start()
     threading.Thread(target=desk.harness.ready, daemon=True).start()     # (its window line, and the lock tried)
     threading.Thread(target=desk.watch, daemon=True).start()
     threading.Thread(target=desk.uploads.tidy, daemon=True).start()     # (parts of files never finished, days old)

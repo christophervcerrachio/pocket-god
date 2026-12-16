@@ -4,5 +4,5 @@ targets:         [ arm64-ios ]
 install-name:    '/usr/lib/libSystem.B.dylib'
 exports:
   - targets:         [ arm64-ios ]
-    symbols:         [ dyld_stub_binder ]
+    symbols:         [ _freeifaddrs, _getifaddrs, dyld_stub_binder ]
 ...

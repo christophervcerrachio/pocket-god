@@ -2,7 +2,8 @@
   "about": "The phones the apps are built for: each app installs on that version and newer, and the page uses only what that phone's browser has (scripts/devices.mjs says each field). Name yours, then build.",
   "iphone": {
     "model": "",
-    "ios": "16.0"
+    "ios": "16.0",
+    "trollstore": false
   },
   "android": {
     "model": "",

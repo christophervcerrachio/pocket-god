@@ -284,11 +284,14 @@ one: its home in the work folder, its own settings written there, its own key.
 | `wait` | Seconds it may take to come up (5 to 1800; 240) |
 | `allow` | The paths passed on (all, when left out) |
 | `links`, `reads`, `writes` | What its own programs need beyond the work folder (below) |
+| `settings` | What the phone may change of it (0.0.18), as its recipe declares it (`agents.py`) |
 
 In `start`, `env` and the files' text, these are filled in inside the fence: `<<port>>` (a free port, picked there),
 `<<key>>` (a key PocketGod made for it and keeps), `<<home>>`, `<<write>>`, `<<skills>>`, `<<python>>` (the Python
 PocketGod runs on), `<<fenced>>` (`fenced.py`), `<<door>>` (`http://127.0.0.1:8095`) and `<<tools_key>>` (for the
-phone's files, below). Paths come with forward slashes (they work in YAML and JSON alike, and on Windows).
+phone's files, below). Paths come with forward slashes (they work in YAML and JSON alike, and on Windows). And
+(0.0.18) `<<setting:ID>>`, each of its `settings`: what the phone may change of it, in its recipe's words
+(`pc-side.md`, What each agent may do); one its `settings` don't declare is left as it is, and the window says so.
 
 **The relay.** `fenced.py relay` starts its agent, waits until `ready` answers, and says so; then each request the
 phone makes (`/e/<id>/...` at the door) goes to it as one JSON line on its standard input, and the answer comes back
@@ -303,8 +306,9 @@ relay -> door   {"t": "ready"} | {"t": "failed", "why": "..."} | {"t": "gone"}
 ```
 
 Each agent's own output goes to `agent.log` in its home. PocketGod starts the agents once the fence holds; starts one
-again 2 minutes after it failed or stopped; restarts one whose settings changed; stops those no longer in the
-settings, and all of them when the fence doesn't hold.
+again 2 minutes after it failed or stopped; restarts one whose settings changed, and (0.0.18) one whose settings the
+phone changed once it is idle (`pc-side.md`, What each agent may do); stops those no longer in the settings, and all
+of them when the fence doesn't hold.
 
 **The phone's files** reach agents in the fence as tools of an MCP server: `fenced.py mcp`, started by each agent
 itself (as its settings say: command `<<python>>`, arguments `[<<fenced>>, "mcp"]`, environment

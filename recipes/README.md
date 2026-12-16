@@ -26,8 +26,11 @@ The first recipe of a name wins. A recipe's file name is its id: what the answer
     "start": ["<<found>>", "serve"],
     "home": "my-agent-home",
     "env": {"MY_AGENT_HOME": "<<home>>", "MY_AGENT_PORT": "<<port>>", "MY_AGENT_KEY": "<<key>>"},
-    "files": {"settings.yaml": {"text": "model: <<model_url>>/v1\nwork: <<write>>\n"},
+    "files": {"settings.yaml": {"text": "model: <<model_url>>/v1\nwork: <<write>>\nask_first: <<setting:commands>>\n"},
               "RULES.md": {"copy": "<<found_home>>/RULES.md"}},
+    "settings": {"commands": {"kind": "pick", "name": "Commands", "default": "ask",
+                              "picks": {"ask": {"name": "Ask about risky ones", "gives": "true"},
+                                        "all": {"name": "Allow all", "gives": "false"}}}},
     "ready": "/api/sessions?limit=1",
     "reads": ["<<found_home>>/runtime"]
   },
@@ -45,11 +48,12 @@ The first recipe of a name wins. A recipe's file name is its id: what the answer
 | `needs` | A program the install or the check needs: `{"name": "...", "find": [...]}`; `<<needs>>` in `install` and `check` is where it was found. |
 | `check` | For a `tool`: a command that says whether it is there (`argv`), and the words its answer has when it is (`has`). |
 | `fence` | Its entry in the settings' `fence.agents` (docs/fence.md), made when it is found and has none yet. Put in when made: `<<found>>` (the program found), `<<found_dir>>` (its folder), `<<found_home>>` (the folder above that), `<<model_url>>` (the first chat model's address) and `<<tool:ID>>` (where the `tool` of recipe ID was found: an env value naming a tool that isn't there is left out until it is). Put in at each start, by PocketGod: `<<home>>`, `<<write>>`, `<<port>>`, `<<key>>`, `<<folders>>` and the rest docs/fence.md lists. A file of its `files` marked `"refresh": true` is kept as the recipe has it (below). |
+| `fence.settings` | (0.0.18) What the phone may change of it, in Settings > Agents: each setting a `pick` (one of its picks), `switches` (which are on), `list` (lines of words) or `seconds` (one of its picks), with its `name`, an `about` line and its `default` (`launch/agents.py` says each kind, with an example). Its `start`, `env` and files take each as `<<setting:ID>>`, filled in at each start with what the phone chose, in the recipe's words (a pick's `gives`, as written). Kept as the recipe has it. |
 | `told_in` | The file of its `fence.files` where it is told its folders: the setup adds `<<folders>>` there (as `append`) when none of its files has it. |
 
 Agents already in the settings are never made again; the setup brings each up to its recipe: a file of its `files`
 the entry lacks is added, one marked `"refresh": true` is made the recipe's again (keeping the folders line the setup
-added to it), and an env name it lacks is added; it adds what they are told at each start when that is missing, and
+added to it), an env name it lacks is added, and its `settings` are made the recipe's; it adds what they are told at each start when that is missing, and
 says what it brought up. `--check` says what is behind and changes nothing.
 
 Tools come first: agents' recipes may need one (`<<tool:ID>>`). For example, a shell agents can run inside the

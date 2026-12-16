@@ -11,7 +11,13 @@ seen comes from the settings (settings.py, "models"):
   - stopping: the launcher's own stop command, or its window and everything it started ending at once (as closing
     the window does), then models.port waited on until it closes; models.server_port, a second port read from the
     status (a model server started apart), ended too if it stays open, when what holds it runs from its "from" folder;
-  - starting: the launcher in a window of its own, as a double-click does; done when models.port answers.
+  - starting: the launcher in a window of its own, as a double-click does; done when models.port answers;
+  - installed (0.0.18): each launcher asked, as a model gate asks the start files it is handed, whether its engine
+    and model are on this computer: the launcher itself when it answers `check` (its text compares its first word
+    with "check", and then it starts nothing), else the start file it hands a model gate (--launcher "<file>") when
+    that one does. Asked when the phone's list is read, all at once, 3 seconds at most each, the answers kept a
+    minute; one that can't be asked counts as installed. A missing one is listed with what it says (which setup
+    installs it), and isn't started.
 
 Starting or stopping waits while the model is busy, unless told to go anyway. One at a time.
 On Windows processes are found with netstat, PowerShell's Get-CimInstance and taskkill; elsewhere from /proc.
@@ -161,6 +167,73 @@ def launch_window(bat, cwd):
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).pid
 
 
+# ---- whether a launcher's model is installed
+
+CHECK_WAIT = 3               # (seconds a launcher is given to say whether its model is installed)
+CHECK_FOR = 60               # (seconds its answer is kept)
+
+
+def answers_check(path):
+    """Whether a script says it answers `check` (its text compares its first word with "check", as a model gate's
+    start files do): asked so, it says whether its engine and model are installed, and starts nothing."""
+    try:
+        with open(path, encoding='utf-8', errors='replace') as f:
+            return '=="check"' in f.read(400000)
+    except OSError:
+        return False
+
+
+def handed(path):
+    """The start file a launcher hands a model gate (--launcher "<file>"), or ''. %~dp0 is the launcher's folder and
+    %VARIABLES% this computer's; one this computer doesn't have (a launcher sets it as it runs) is read as the folder,
+    the launcher's or one above it, that the rest of the path is in."""
+    try:
+        with open(path, encoding='utf-8', errors='replace') as f:
+            m = re.search(r'--launcher\s+"([^"]+)"', f.read(400000))
+    except OSError:
+        return ''
+    if not m:
+        return ''
+    folder = os.path.dirname(os.path.abspath(path))
+    raw = m.group(1).replace('%~dp0', folder + os.sep)
+    found = os.path.expandvars(raw)
+    if os.path.isfile(found):
+        return found
+    rest = re.match(r'%[A-Za-z_][A-Za-z0-9_]*%[\\/](.+)$', raw)
+    if rest:
+        d = folder
+        for _ in range(6):
+            p = os.path.join(d, *re.split(r'[\\/]', rest.group(1)))
+            if os.path.isfile(p):
+                return p
+            if os.path.dirname(d) == d:
+                break
+            d = os.path.dirname(d)
+    return ''
+
+
+def missing(launcher):
+    """What a launcher says is missing on this computer: '' when its model is installed or it can't be asked, None
+    when it didn't answer in time (asked again next time)."""
+    path = launcher.get('file') or ''
+    for f in ([path] + [handed(path)]) if path else []:
+        if not f or not answers_check(f):
+            continue
+        argv = ['cmd.exe', '/c', f, 'check'] if WIN else ['sh', f, 'check']
+        try:
+            r = subprocess.run(argv, cwd=os.path.dirname(f), capture_output=True, text=True, errors='replace',
+                               stdin=subprocess.DEVNULL, timeout=CHECK_WAIT, creationflags=NO_WINDOW if WIN else 0)
+        except subprocess.TimeoutExpired:
+            return None
+        except (OSError, subprocess.SubprocessError):
+            return ''
+        if r.returncode == 0:
+            return ''
+        said = '\n'.join(line.rstrip() for line in (r.stdout + r.stderr).strip().splitlines() if line.strip())
+        return said or f'{launcher["name"]}: its engine or its model is not installed on this computer.'
+    return ''
+
+
 # ---- the launchers
 
 STARTING_FOR = 240           # (seconds after a start that a model not yet answering is said to be starting)
@@ -177,6 +250,8 @@ class Models:
         self.last = None        # the last switch's outcome: {action, model, name, ok, message, at}
         self.started = None     # (launcher id, when, the process started for it) of the last start made here
         self.seen = (None, None)  # (the pid answering at the port, the launcher it runs under): looked up once a pid
+        self.checks = {}          # launcher id -> (when, its file, what it says is missing: '' installed, None asking)
+        self.checking = threading.Lock()
 
     def cfg(self):
         return self.settings.models()
@@ -187,6 +262,31 @@ class Models:
 
     def launchers(self):
         return self.settings.launchers()
+
+    def missing(self, launchers):
+        """{launcher id: what it says is missing} of those known not installed; the others asked (each in a thread of
+        its own) when their answer is older than a minute, and listed when it comes."""
+        now, out, ask = time.time(), {}, []
+        with self.checking:
+            for x in launchers:
+                had = self.checks.get(x['id'])
+                if had and had[1] == x.get('file') and (had[2] is None or now - had[0] < CHECK_FOR):
+                    if had[2]:
+                        out[x['id']] = had[2]
+                    continue
+                self.checks[x['id']] = (now, x.get('file'), None)
+                ask.append(x)
+        for x in ask:
+            threading.Thread(target=self._check, args=(x,), daemon=True).start()
+        return out
+
+    def _check(self, x):
+        said = missing(x)
+        with self.checking:
+            if said is None:
+                self.checks.pop(x['id'], None)                     # (no answer in time: asked again next time)
+            else:
+                self.checks[x['id']] = (time.time(), x.get('file'), said)
 
     def status(self):
         url = self.cfg().get('status')
@@ -268,7 +368,10 @@ class Models:
             state = 'stopping' if self.doing['step'] == 'stopping' else 'starting'
         last = self.last if self.last and time.time() - self.last['at'] < 120 else None
         loads = self.cfg().get('loads_in')
-        return {'launchers': [{'id': x['id'], 'name': x['name']} for x in launchers], 'running': running,
+        lacking = self.missing(launchers)
+        return {'launchers': [dict({'id': x['id'], 'name': x['name']},
+                                   **({'missing': lacking[x['id']]} if x['id'] in lacking else {})) for x in launchers],
+                'running': running,
                 'state': state, 'busy': busy, 'note': note, 'doing': self.doing, 'last': last,
                 'loads_in': loads if isinstance(loads, str) else ''}
 
@@ -279,6 +382,10 @@ class Models:
         launchers = {x['id']: x for x in self.launchers()}
         if action == 'start' and model not in launchers:
             return 404, {'error': 'no_model', 'message': f'There is no launcher {model} in PocketGod\'s settings.'}
+        if action == 'start':
+            said = missing(launchers[model])                           # (asked again now: it may just have been installed)
+            if said:
+                return 409, {'error': 'not_installed', 'message': said}
         with self.lock:
             if self.doing:
                 return 409, {'error': 'switching', 'message': 'A model is being started or stopped already.',

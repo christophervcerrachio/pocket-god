@@ -277,6 +277,75 @@ static void haptic(id kind) {
 
 static void filesAsked(id self, id ask);      /* (the phone's files: below) */
 static void begun(void);
+
+/*
+ * Whether this phone's Tailscale is on ({net: true}, asked when the computer can't be reached): a tunnel (utun) with
+ * one of Tailscale's addresses (IPv4 100.64.0.0/10, IPv6 fd7a:115c:a1e0::/48), told to the page as
+ * pgNet({tailscale: true | false}), so its advice names the side that is off. A cellular network's shared 100.64
+ * addresses are on its own interface, never a tunnel.
+ */
+static bool tailscaleOn(void) {
+  struct ifaddrs *list = 0;
+  bool on = false;
+  if (getifaddrs(&list) != 0) return false;
+  for (struct ifaddrs *i = list; i && !on; i = i->ifa_next) {
+    const char *n = i->ifa_name;
+    const uint8_t *a = (const uint8_t *)i->ifa_addr;
+    if (!a || !n || !(i->ifa_flags & 0x1) || n[0] != 'u' || n[1] != 't' || n[2] != 'u' || n[3] != 'n') continue;
+    if (a[1] == 2) on = a[4] == 100 && (a[5] & 0xC0) == 0x40;
+    else if (a[1] == 30) on = a[8] == 0xfd && a[9] == 0x7a && a[10] == 0x11 && a[11] == 0x5c && a[12] == 0xa1 && a[13] == 0xe0;
+  }
+  freeifaddrs(list);
+  return on;
+}
+static void net(void) {
+  if (!web_) return;
+  id js = string(tailscaleOn() ? "window.pgNet&&pgNet({tailscale:true})" : "window.pgNet&&pgNet({tailscale:false})");
+  MSG(void, id, id)(web_, sel("evaluateJavaScript:completionHandler:"), js, (id)0);
+}
+
+/*
+ * A pairing link, from the code PocketGod's window on the computer shows, scanned with the phone's own camera:
+ * pocketgod://pair?a=<computer>&c=<code>. The computer's address is kept (as if typed), the page opened again there,
+ * and, once it has started, given the code (pgPair) to trade for the phone key: once, within its 10 minutes.
+ */
+static id pair_;
+static bool codeOk(id code) {
+  const char *c = code ? MSG(const char *)(code, sel("UTF8String")) : 0;
+  int n = 0;
+  if (!c) return false;
+  for (; c[n]; n++) if (!((c[n] >= 'a' && c[n] <= 'z') || (c[n] >= '0' && c[n] <= '9') || c[n] == '-')) return false;
+  return n >= 6 && n <= 32;
+}
+static bool takeLink(id url) {
+  if (!url || !is(MSG(id)(url, sel("scheme")), "pocketgod") || !is(MSG(id)(url, sel("host")), "pair")) return false;
+  id parts = MSG(id, id, bool)(class("NSURLComponents"), sel("componentsWithURL:resolvingAgainstBaseURL:"), url, false);
+  id items = parts ? MSG(id)(parts, sel("queryItems")) : 0;
+  unsigned long n = items ? MSG(unsigned long)(items, sel("count")) : 0;
+  id a = 0, c = 0;
+  for (unsigned long i = 0; i < n; i++) {
+    id item = MSG(id, unsigned long)(items, sel("objectAtIndex:"), i);
+    if (is(MSG(id)(item, sel("name")), "a")) a = MSG(id)(item, sel("value"));
+    if (is(MSG(id)(item, sel("name")), "c")) c = MSG(id)(item, sel("value"));
+  }
+  id address = a ? join(string("https://"), a) : 0;
+  if (!address || !https(address) || !codeOk(c)) return false;
+  MSG(void, id, id)(defaults(), sel("setObject:forKey:"), address, string("address"));
+  if (pair_) release(pair_);
+  pair_ = MSG(id)(c, sel("copy"));
+  sayC("a pairing code came: opening the page there");
+  return true;
+}
+/* The URL of the first of a set of UIOpenURLContexts, or 0. */
+static id firstLink(id contexts) {
+  id one = contexts ? MSG(id)(contexts, sel("anyObject")) : 0;
+  return one ? MSG(id)(one, sel("URL")) : 0;
+}
+/* UISceneDelegate scene:openURLContexts: — a pairing link while the app runs. */
+static void linked(id self, SEL cmd, id scene, id contexts) {
+  (void)self, (void)cmd, (void)scene;
+  if (takeLink(firstLink(contexts))) open();
+}
 static void gave(void);
 static void safety(bool on);
 static bool yesFor(id body, const char *key, bool *value) {
@@ -304,6 +373,7 @@ static void told(id self, SEL cmd, id controller, id message) {
     id line = MSG(id, id)(body, sel("objectForKey:"), string("log"));
     if (line && MSG(bool, id)(line, sel("isKindOfClass:"), class("NSString"))) say(join(string("page: "), line));
     if (MSG(id, id)(body, sel("objectForKey:"), string("beat"))) beatAt_ = now();
+    if (MSG(id, id)(body, sel("objectForKey:"), string("net"))) net();
     bool v;
     if (yesFor(body, "started", &v) && v) begun();
     if (yesFor(body, "failed", &v) && v) gave();
@@ -512,6 +582,7 @@ static void connected(id self, SEL cmd, id scene, id session, id options) {
   web_ = web;
   sayC("window shown, web view in it");
   makePanel();
+  takeLink(firstLink(options ? MSG(id)(options, sel("URLContexts")) : 0));
   open();
 }
 
@@ -687,6 +758,19 @@ static void watch(id self, SEL cmd) {
 static void begun(void) {
   started_ = true;
   sayC("page started");
+  if (pair_ && web_) {
+    id list = MSG(id)(class("NSMutableArray"), sel("array"));
+    MSG(void, id)(list, sel("addObject:"), pair_);
+    id data = MSG(id, id, unsigned long, id *)(class("NSJSONSerialization"), sel("dataWithJSONObject:options:error:"), list, 0, (id *)0);
+    id json = data ? MSG(id, id, unsigned long)(MSG(id)(class("NSString"), sel("alloc")), sel("initWithData:encoding:"), data, 4) : 0;
+    if (json) {
+      id js = join(join(string("(function(a){window.pgPair&&pgPair(a[0])})("), json), string(")"));
+      MSG(void, id, id)(web_, sel("evaluateJavaScript:completionHandler:"), js, (id)0);
+      release(json);
+    }
+    release(pair_);
+    pair_ = 0;
+  }
   unnotice();
   arm();
   if (front_ && motionOn_ && delegate_) moving(delegate_);
@@ -753,13 +837,18 @@ static void fold(id self, SEL cmd) {
 /*
  * The page asks, for agents on the computer, {files: {id, op, ...}}; the answer goes back to it as
  * pgFiles(id, answer). Paths are "<folder>/<path in it>": each folder the user let agents read, by its name, and
- * "Downloads". An app sees a folder only once the user picks it in the Files app's own picker; it is kept as a
- * bookmark (in the app's settings) and opened for each request. Writing goes only into the folder picked as Downloads
- * (it must be called Downloads), and nowhere else: a path is put together from its parts, none of them "..", and must
+ * "Downloads". A folder is let in one of two ways (0.0.18): chosen in the Files app's own picker, kept as a bookmark
+ * (in the app's settings) and opened for each request; or typed as a path, kept as it is, which opens only when iOS
+ * lets the app open it (installed by TrollStore and built unsandboxed for it: devices.json's "trollstore"; else
+ * only a folder in its own container). Writing goes only into Downloads, and nowhere else: PocketGod's own folder
+ * in the Files app (On My iPhone > PocketGod > Downloads, the app's Documents shared by its Info.plist) until another
+ * folder called Downloads is chosen or typed. A path is put together from its parts, none of them "..", and must
  * still be inside its folder once its links are followed.
  *
- *   grants           {read: [{name}], write: {name} or null}
- *   grant {kind}     the Files picker, for a folder to read ("read") or the Downloads folder ("write")
+ *   grants           {read: [{name, path}], write: {name, path, own}, paths}: paths, whether a typed path outside
+ *                    the app's own folders can open here
+ *   grant {kind}     the Files picker, for a folder to read ("read") or the Downloads folder ("write"); with {path},
+ *                    that folder, typed; {kind: "write", own: true}, back to PocketGod's own folder
  *   forget {name}    a folder no longer read
  *   list {path}      [{name, dir, size}]: "" gives the folders themselves
  *   read {path, max} {kind: "text", text} or {kind: "binary", size, type}
@@ -813,10 +902,33 @@ static id writeKept(void) { return MSG(id, id)(defaults(), sel("dictionaryForKey
 
 static id writeKept(void);
 static id readKept(void);
+static id fileManager(void);
+
+/* PocketGod's own Downloads, in its folder in the Files app (On My iPhone > PocketGod), made when missing. */
+static id ownDownloads(void) {
+  id docs = MSG(id, unsigned long, unsigned long, id, bool, id *)(fileManager(), sel("URLForDirectory:inDomain:appropriateForURL:create:error:"), 9 /* documents */, 1 /* the user's */, (id)0, true, (id *)0);
+  if (!docs) return 0;
+  id url = MSG(id, id)(docs, sel("URLByAppendingPathComponent:"), string("Downloads"));
+  MSG(bool, id, bool, id, id *)(fileManager(), sel("createDirectoryAtURL:withIntermediateDirectories:attributes:error:"), url, true, (id)0, (id *)0);
+  return url;
+}
+
+/* Where agents write: the Downloads kept, or else PocketGod's own ({name, own}). */
+static id writeFolder(void) {
+  id w = writeKept();
+  if (w) return w;
+  id own = dict();
+  put(own, "name", string("Downloads"));
+  put(own, "own", yes(true));
+  return own;
+}
 
 /* A kept folder, opened: its URL, with access started (stopped by done()), or nothing. Its bookmark, gone stale (the
    folder moved, say), is made again and kept. */
 static id opened(id kept) {
+  if (kept && MSG(id, id)(kept, sel("objectForKey:"), string("own"))) return ownDownloads();
+  id typed = kept ? said(kept, "path") : 0;           /* (typed: opened as it is, when iOS lets the app) */
+  if (typed) return MSG(id, id, bool)(class("NSURL"), sel("fileURLWithPath:isDirectory:"), typed, true);
   id data = kept ? MSG(id, id)(kept, sel("objectForKey:"), string("bookmark")) : 0;
   if (!data) return 0;
   bool stale = false;
@@ -854,7 +966,7 @@ static void done(id url) { if (url) MSG(void)(url, sel("stopAccessingSecuritySco
 /* The kept folder a path starts with: the folder for writing when it is "Downloads"; *writable says which. */
 static id keptFor(id name, bool *writable) {
   *writable = false;
-  id w = writeKept();
+  id w = writeFolder();
   if (w && MSG(bool, id)(MSG(id, id)(w, sel("objectForKey:"), string("name")), sel("isEqualToString:"), name)) {
     *writable = true;
     return w;
@@ -909,17 +1021,114 @@ static void listRoots(id ident) {
     put(e, "dir", yes(true));
     MSG(void, id)(out, sel("addObject:"), e);
   }
-  id w = writeKept();
-  if (w) {
-    id e = dict();
-    put(e, "name", string("Downloads"));
-    put(e, "dir", yes(true));
-    MSG(void, id)(out, sel("addObject:"), e);
-  }
+  id e = dict();                                       /* (Downloads is always there: PocketGod's own, at least) */
+  put(e, "name", string("Downloads"));
+  put(e, "dir", yes(true));
+  MSG(void, id)(out, sel("addObject:"), e);
   id d = dict();
   put(d, "ok", yes(true));
   put(d, "entries", out);
   answer(ident, d);
+}
+
+/* Where a kept folder is, for the page to show: its path (a picked one's, from its bookmark, not opened). */
+static id whereOf(id kept) {
+  if (!kept) return 0;
+  if (MSG(id, id)(kept, sel("objectForKey:"), string("own"))) return MSG(id)(ownDownloads(), sel("path"));
+  id typed = said(kept, "path");
+  if (typed) return typed;
+  id data = MSG(id, id)(kept, sel("objectForKey:"), string("bookmark"));
+  if (!data) return 0;
+  bool stale = false;
+  id url = MSG(id, id, unsigned long, id, bool *, id *)(class("NSURL"), sel("URLByResolvingBookmarkData:options:relativeToURL:bookmarkDataIsStale:error:"), data, 0, (id)0, &stale, (id *)0);
+  return url ? MSG(id)(url, sel("path")) : 0;
+}
+
+/* Whether a typed path outside the app's own folders can open here: the app runs unsandboxed (TrollStore) when it
+   may list /var/mobile. Asked once. */
+static int paths_ = -1;
+static bool pathsOpen(void) {
+  if (paths_ < 0) paths_ = MSG(id, id, id *)(fileManager(), sel("contentsOfDirectoryAtPath:error:"), string("/var/mobile"), (id *)0) ? 1 : 0;
+  return paths_ == 1;
+}
+
+/* A folder to read, kept under a name of its own among those kept: its name, or its name with a number after it. */
+static id keepRead(id kept, id name) {
+  id all = MSG(id)(readKept(), sel("mutableCopy"));
+  id unique = name;
+  bool clash = true;
+  for (int n = 2; clash && n < 50; n++) {
+    clash = false;
+    unsigned long count_ = MSG(unsigned long)(all, sel("count"));
+    for (unsigned long i = 0; i < count_; i++) {
+      if (MSG(bool, id)(MSG(id, id)(MSG(id, unsigned long)(all, sel("objectAtIndex:"), i), sel("objectForKey:"), string("name")), sel("isEqualToString:"), unique)) clash = true;
+    }
+    if (is(unique, "Downloads")) clash = true;
+    if (clash) {
+      char tail[4] = {' ', 0, 0, 0};
+      if (n < 10) tail[1] = (char)('0' + n);
+      else tail[1] = (char)('0' + n / 10), tail[2] = (char)('0' + n % 10);
+      unique = MSG(id, id)(name, sel("stringByAppendingString:"), string(tail));
+    }
+  }
+  put(kept, "name", unique);
+  MSG(void, id)(all, sel("addObject:"), kept);
+  MSG(void, id, id)(defaults(), sel("setObject:forKey:"), all, string("files.read"));
+  release(all);
+  return unique;
+}
+
+/* A folder typed as a path: kept when it is a folder the app may open (and, for writing, one called Downloads that
+   it may write in). "~" is /var/mobile, the phone's own user's folder. */
+static void grantPath(id ident, bool write, id typed) {
+  id path = MSG(id, id)(typed, sel("stringByTrimmingCharactersInSet:"), MSG(id)(class("NSCharacterSet"), sel("whitespaceAndNewlineCharacterSet")));
+  if (is(path, "~")) path = string("/var/mobile");
+  else if (MSG(bool, id)(path, sel("hasPrefix:"), string("~/")))
+    path = MSG(id, id)(string("/var/mobile/"), sel("stringByAppendingString:"), MSG(id, unsigned long)(path, sel("substringFromIndex:"), 2));
+  if (!MSG(bool, id)(path, sel("hasPrefix:"), string("/"))) return refuse(ident, "A folder's path starts with /, like /var/mobile/Downloads.");
+  path = MSG(id)(path, sel("stringByStandardizingPath"));
+  id fm = fileManager();
+  bool dir = false;
+  bool there = MSG(bool, id, bool *)(fm, sel("fileExistsAtPath:isDirectory:"), path, &dir);
+  id listed = there && dir ? MSG(id, id, id *)(fm, sel("contentsOfDirectoryAtPath:error:"), path, (id *)0) : 0;
+  if (!listed) {
+    id d = dict();
+    put(d, "ok", yes(false));
+    put(d, "pick", yes(!pathsOpen()));                 /* (the page offers the Files picker instead) */
+    const char *why = !pathsOpen() ? "This install of PocketGod opens only folders chosen in Files: choose it there."
+                    : there && !dir ? "That's a file, not a folder: " : there ? "PocketGod may not open " : "There's no folder at ";
+    id words = string(why);
+    if (pathsOpen()) words = MSG(id, id)(MSG(id, id)(words, sel("stringByAppendingString:"), path), sel("stringByAppendingString:"), string("."));
+    put(d, "text", words);
+    return answer(ident, d);
+  }
+  id name = MSG(id)(path, sel("lastPathComponent"));
+  if (write && !is(name, "Downloads")) return refuse(ident, "That folder isn't called Downloads: agents may write only in one that is.");
+  if (write && !MSG(bool, id)(fm, sel("isWritableFileAtPath:"), path)) return refuse(ident, "PocketGod may not write in that folder: iOS keeps it from changing anything there.");
+  id kept = dict();
+  put(kept, "path", path);
+  id d = dict();
+  put(d, "ok", yes(true));
+  if (write) {
+    put(kept, "name", string("Downloads"));
+    MSG(void, id, id)(defaults(), sel("setObject:forKey:"), kept, string("files.write"));
+    put(d, "name", string("Downloads"));
+  } else {
+    put(d, "name", keepRead(kept, name));
+  }
+  answer(ident, d);
+}
+
+/* The Files app's own picker, for a folder: iOS 14's (its Open button, inside the folder), else iOS 13's. */
+static id folderPicker(void) {
+  id types = 0, ut = class("UTType");
+  id folder = ut ? MSG(id, id)(ut, sel("typeWithIdentifier:"), string("public.folder")) : 0;
+  if (folder && MSG(bool, SEL)(class("UIDocumentPickerViewController"), sel("instancesRespondToSelector:"), sel("initForOpeningContentTypes:"))) {
+    types = MSG(id, id)(class("NSArray"), sel("arrayWithObject:"), folder);
+    return MSG(id, id)(MSG(id)(class("UIDocumentPickerViewController"), sel("alloc")), sel("initForOpeningContentTypes:"), types);
+  }
+  types = MSG(id, id)(class("NSArray"), sel("arrayWithObject:"), string("public.folder"));
+  return MSG(id, id, unsigned long)(MSG(id)(class("UIDocumentPickerViewController"), sel("alloc")), sel("initWithDocumentTypes:inMode:"), types, 1 /* open */);
 }
 
 /* list, read and write, on one path. */
@@ -1025,17 +1234,20 @@ static void filesAsked(id self, id ask) {
     id all = readKept();
     unsigned long n = MSG(unsigned long)(all, sel("count"));
     for (unsigned long i = 0; i < n; i++) {
+      id k = MSG(id, unsigned long)(all, sel("objectAtIndex:"), i);
       id e = dict();
-      put(e, "name", MSG(id, id)(MSG(id, unsigned long)(all, sel("objectAtIndex:"), i), sel("objectForKey:"), string("name")));
+      put(e, "name", MSG(id, id)(k, sel("objectForKey:"), string("name")));
+      put(e, "path", whereOf(k));
       MSG(void, id)(read, sel("addObject:"), e);
     }
     put(d, "read", read);
-    id w = writeKept();
-    if (w) {
-      id e = dict();
-      put(e, "name", string("Downloads"));
-      put(d, "write", e);
-    }
+    id w = writeFolder();
+    id e = dict();
+    put(e, "name", string("Downloads"));
+    put(e, "path", whereOf(w));
+    put(e, "own", yes(MSG(id, id)(w, sel("objectForKey:"), string("own")) != 0));
+    put(d, "write", e);
+    put(d, "paths", yes(pathsOpen()));
     return answer(ident, d);
   }
   if (is(op, "forget")) {
@@ -1053,12 +1265,21 @@ static void filesAsked(id self, id ask) {
     return answer(ident, d);
   }
   if (is(op, "grant")) {
+    bool write = is(said(ask, "kind"), "write");
+    if (write && MSG(id, id)(ask, sel("objectForKey:"), string("own"))) {      /* (back to PocketGod's own folder) */
+      MSG(void, id)(defaults(), sel("removeObjectForKey:"), string("files.write"));
+      id d = dict();
+      put(d, "ok", yes(true));
+      put(d, "name", string("Downloads"));
+      return answer(ident, d);
+    }
+    id typed = said(ask, "path");
+    if (typed) return grantPath(ident, write, typed);
     if (pendingId_) refuse(pendingId_, "Another folder was asked for.");
     if (pendingId_) release(pendingId_);
     pendingId_ = MSG(id)(ident, sel("copy"));
-    pendingKind_ = is(said(ask, "kind"), "write") ? 1 : 0;
-    id types = MSG(id, id)(class("NSArray"), sel("arrayWithObject:"), string("public.folder"));
-    id picker = MSG(id, id, unsigned long)(MSG(id)(class("UIDocumentPickerViewController"), sel("alloc")), sel("initWithDocumentTypes:inMode:"), types, 1 /* open */);
+    pendingKind_ = write ? 1 : 0;
+    id picker = folderPicker();
     MSG(void, id)(picker, sel("setDelegate:"), self);
     id top = MSG(id)(window_, sel("rootViewController"));
     MSG(void, id, bool, id)(top, sel("presentViewController:animated:completion:"), picker, true, (id)0);
@@ -1095,29 +1316,7 @@ static void picked(id self, SEL cmd, id picker, id urls) {
     put(kept, "name", string("Downloads"));
     MSG(void, id, id)(defaults(), sel("setObject:forKey:"), kept, string("files.write"));
   } else {
-    /* A name of its own among the folders kept: its name, or its name with a number after it. */
-    id all = MSG(id)(readKept(), sel("mutableCopy"));
-    id unique = name;
-    bool clash = true;
-    for (int n = 2; clash && n < 50; n++) {
-      clash = false;
-      unsigned long count_ = MSG(unsigned long)(all, sel("count"));
-      for (unsigned long i = 0; i < count_; i++) {
-        if (MSG(bool, id)(MSG(id, id)(MSG(id, unsigned long)(all, sel("objectAtIndex:"), i), sel("objectForKey:"), string("name")), sel("isEqualToString:"), unique)) clash = true;
-      }
-      if (is(unique, "Downloads")) clash = true;
-      if (clash) {
-        char tail[4] = {' ', 0, 0, 0};
-        if (n < 10) tail[1] = (char)('0' + n);
-        else tail[1] = (char)('0' + n / 10), tail[2] = (char)('0' + n % 10);
-        unique = MSG(id, id)(name, sel("stringByAppendingString:"), string(tail));
-      }
-    }
-    put(kept, "name", unique);
-    MSG(void, id)(all, sel("addObject:"), kept);
-    MSG(void, id, id)(defaults(), sel("setObject:forKey:"), all, string("files.read"));
-    release(all);
-    name = unique;
+    name = keepRead(kept, name);
   }
   id d = dict();
   put(d, "ok", yes(true));
@@ -1151,6 +1350,7 @@ int main(int argc, char *argv[]) {
   /* Named in the app's Info.plist (scripts/build-ipa.mjs) as its scenes' delegate; the web view's too. */
   Class scene = objc_allocateClassPair(objc_getClass("UIResponder"), "PGSceneDelegate", 0);
   class_addMethod(scene, sel("scene:willConnectToSession:options:"), (IMP)connected, "v@:@@@");
+  class_addMethod(scene, sel("scene:openURLContexts:"), (IMP)linked, "v@:@@");
   class_addMethod(scene, sel("window"), (IMP)windowOf, "@@:");
   class_addMethod(scene, sel("webView:decidePolicyForNavigationAction:decisionHandler:"), (IMP)decide, "v@:@@@?");
   class_addMethod(scene, sel("webView:didCommitNavigation:"), (IMP)committed, "v@:@@");

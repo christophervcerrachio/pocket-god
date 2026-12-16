@@ -35,7 +35,7 @@ over your private [Tailscale](https://tailscale.com) network. No cloud, no accou
   "description": "A phone app for the local LLMs and AI agents on your own computer, private over Tailscale.",
   "applicationCategory": "UtilitiesApplication",
   "operatingSystem": "iOS 16, Android 10",
-  "softwareVersion": "0.0.17",
+  "softwareVersion": "0.0.18",
   "license": "https://opensource.org/licenses/MIT",
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
   "codeRepository": "https://github.com/christophervcerrachio/pocket-god",

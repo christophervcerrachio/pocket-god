@@ -16,7 +16,8 @@ the computer's address. Everything it asks for goes to that address: PocketGod's
   opens the page again as if from there. There, with no phone key yet, the page looks for PocketGod (step 1 ticked
   "Found PocketGod", or what is wrong: out of reach, not running, not shared at `/pocket-god`, with Try again and
   Change address) and asks for its phone key (step 2, checked as soon as its 16th letter is typed, or pasted; a wrong
-  one shakes). Connected, the chats come up. Settings changes the address the same way.
+  one shakes). Connected, the chats come up. Settings changes the address the same way. Above the two steps (0.0.18),
+  "Scan the code on the computer": the QR code PocketGod's window shows does both at once (Pairing links, below).
 - Motion: the app reads the phone's motion itself (CoreMotion: its attitude, gravity, and the gyroscope's rate) from
   the moment it shows, and gives it to the page at every frame the screen draws (CADisplayLink), as
   `pgMotion(x, y, z, w, gx, gy, gz, rx, ry, rz, start)`: the attitude as a quaternion, gravity in the phone's axes,
@@ -43,6 +44,15 @@ the computer's address. Everything it asks for goes to that address: PocketGod's
   a tap tries again. Stopped after it had started (as the phone may stop it while the app is away): opened again at
   once; stopped again within a minute, without its 3D scene. The page asks `{safe: false}` to turn the scene back on
   (Settings) and `{safe: true}` to turn it off (its notice).
+- Pairing links (0.0.18): `pocketgod://pair?a=<computer>&c=<code>`, the QR code PocketGod's window and its setup show,
+  opened by the phone's own camera (the app's `CFBundleURLTypes`). The scene's `openURLContexts` while the app runs,
+  or the `URLContexts` it was opened with: the address kept (as if typed), the page opened there and, once it has
+  started, given the code (`pgPair(code)`), which it trades at the door's `/pair` for the phone key (What goes on at
+  first, below). A code is 6 to 32 of a-z, 0-9 and `-`; anything else is let be.
+- This phone's Tailscale (0.0.18): asked `postMessage({net: true})` when the computer can't be reached, the app looks
+  for a tunnel (`utun`, up) with one of Tailscale's addresses (IPv4 100.64.0.0/10, IPv6 fd7a:115c:a1e0::/48) with
+  `getifaddrs`, and answers `pgNet({tailscale: true | false})`. A cellular network's shared 100.64 addresses are on
+  its own interface, never a tunnel.
 
 ## In 0.0.14
 
@@ -171,6 +181,53 @@ own notice, and with no crash or memory report on the phone. Nothing the page us
 - **The paperclip** (0.0.6): a photo (4 at most) or a text file (6 at most, 300 kB each, UTF-8) with a message; a
   file went in the message as `[File: <name>]` and its text in a fenced block. 0.0.17: any kind, size and number
   (below, "What goes with a message").
+
+## In 0.0.18
+
+- **Pairing by a code.** In the app the Connect screen leads with a card, "Scan the code on the computer" ("Point your
+  phone's camera at the code in PocketGod's window there: PocketGod opens, connected."), then "Or type them" over the
+  two steps, which stay. The QR code PocketGod's window and its setup show (`pc-side.md`) is a pocketgod://pair link:
+  the app keeps its address and opens the page there, which trades its code at the door's `/pair` for the phone key
+  (`pgPair`, or `window.PG_PAIR` as the Android app opens it). Step 2 says "Pairing", then "Paired", and the chats
+  come up; a used or old code: "That code didn't work", the door's words under it, and the key's field to type it.
+  Scanned while connected (a new key, another computer), the key is changed and the app goes on.
+- **Over the keyboard.** On the iPhone the keyboard covers the foot of the page (the visual viewport shrinks, the page
+  doesn't): a sheet is lifted by as much as it covers (`--kb`, `fit`), and its room for the home bar dropped
+  (`.typing`), so a field in it is in view. 0.0.17's stayed under the keyboard, so a chat couldn't be renamed. The Android app ends the page at the keyboard's top itself.
+- **Sheets and the title behind them.** A sheet stops 8px below the title of the screen behind it (its bar, and its
+  big title while that shows), or, when what it holds is taller, rises to the status bar and covers it (`.tall`):
+  never across it. `fitSheet` says which as the sheet opens, and again as what it holds changes and the screen's
+  height does. 0.0.17's tallest stopped 24px under the status bar, across the bar's "< Chats" and title.
+- **Android's three buttons.** With the bottom bar holding Back, Home and Recents (`--keys`, from the Android app),
+  each screen has a frosted strip that high at its foot (`.screen::after`: the top bar's glass, in the world's tint),
+  so no line of a list sits under the buttons. None with gestures (0), on the iPhone, or in a chat, whose box is that
+  strip.
+- **Which side's Tailscale is off.** When the computer is out of reach, the app is asked whether this phone has a
+  Tailscale address (`{net: true}`, answered `pgNet`), and the status card, Settings' computer row, a chat's strip, an
+  error and the Connect screen say "Tailscale is off on this phone: turn it on in the Tailscale app." or "This
+  phone's Tailscale is on: the computer may be asleep, or its Tailscale off."; until it answers, and in a browser,
+  "Is Tailscale on, here and there?" (`reachAdvice`).
+- **Models not installed.** A launcher that says its model isn't on the computer (`pc-side.md`, Starting and stopping
+  models) is greyed in the model list, "Not installed"; picked, what it said (which setup installs it) stands where
+  Start was, line by line.
+- **Its own agent's commands** run with the fence's token as well as low trust (`harness.md`).
+- **What each agent may do.** Settings has Agents, under the phone key: a row for each agent the computer has,
+  its Commands as set ("Ask about risky ones"), and under them "What each may do on the computer without asking you."
+  A tap opens that agent's screen (Each agent's screen, below). Each change shows at once and goes to the computer
+  (`POST /agents/<id>`, `pc-side.md`), whose answer is then what shows; refused (out of reach, say), it goes back and
+  the foot says why for 6 s. With a PocketGod before 0.0.18 on the computer there is no Agents section.
+- **A question with no answer.** When the tool a question was about ends with no answer from the phone (its Allow
+  once waited as long as that agent's settings say), its buttons give way to "Not run: no answer came in time." (a
+  clock), or "Allowed somewhere else." when the tool ran (`lapse`). 0.0.17's kept its buttons, and a late tap said
+  the question was over.
+- **This phone's folders, by their paths.** Settings, "This phone's files": each
+  folder agents read, with where it is under its name; a field for a folder's path where one opens (an app installed
+  by TrollStore, built for it: `build.md`); "Choose a folder in Files" with its one step under it ("Go into the
+  folder, then tap Open."), on iOS 14's picker; and apart, Downloads, PocketGod's own folder in the Files app until
+  another is chosen, with Change (`phone-files.md`). What the app refuses stays under them 5 s.
+- **A field in a screen, over the keyboard.** The screens are as tall as what the keyboard leaves (`--app-h`); a field
+  being typed in that the shorter screen left below its foot ("Add one" on each agent's screen) is brought into view over the
+  keyboard (`fit`).
 
 ## In 0.0.17
 
@@ -309,9 +366,22 @@ one place, one way to each action:
 - **Settings**: Computer: how it is ("Connected" alone; or what is wrong, with Try again), its address
   (Change), the fence's row, and Models (the model sheet; the one running by name, else how many); the phone key
   (Save key once a new one is typed; it checks it and says so); Colors (the swatch picked is marked: its name isn't
-  over them again); this phone's files; under Advanced, Endpoints; the app's version and PocketGod's on the computer.
+  over them again); this phone's files (0.0.18: each folder with where it is, a field for a folder's path where one
+  opens, "Choose a folder in Files", and Downloads apart, with Change: `phone-files.md`); under Advanced, Endpoints;
+  the app's version and PocketGod's on the computer. Agents (0.0.18), under the phone key: a row for each, what its
+  commands do (`In 0.0.18`).
   0.0.15 took out what Settings said twice: the version and the models' count under Connected, the palette's name, a
   second explanation of endpoints.
+- **Each agent's screen** (0.0.18; Settings > Agents): a section for each of its settings, in the order it declares them, each
+  with a line under it from its declaration. A pick or a wait: radios (Commands: "Ask about risky ones" or "Ask about
+  each one", and "Allow all"; Allow once waits: 1 minute, 5 minutes, 15 minutes, 1 hour). Its tools: a switch each.
+  Commands it refuses: each in a row with a red button to take it away, then a field, "Add one, like *git push*",
+  with Add (Return adds too; the field empties, for another). Under them, when the changes count: "<agent> starts
+  again with these once it isn't working on anything: nothing it is doing is cut off." while a fenced agent waits for
+  that, then nothing; "<agent> uses these from its next start." for one not running; "In use from its next answer."
+  for PocketGod's own. "Use the usual settings", shown once anything differs from them, asks "Tap again to use the
+  usual settings", then takes the changes away. One with nothing declared says running PocketGod's setup on the
+  computer brings them from its recipe.
 - **Endpoints**: those PocketGod on the computer shares (its own agent among them) and those added here, each lit as
   it answers: a tap opens one; Add an endpoint, at the end of the list, adds one (0.0.15: the one way; the + in the
   bar is gone). Under them, what an endpoint is, said once. The models' own server is not among them: you choose

@@ -29,19 +29,25 @@ install) that is your phone's only way in. It works with any model server that s
 servers do, and with any agent that keeps chats and runs. Nothing in it is tied to one model or one agent.
 
 > [!NOTE]
-> PocketGod is young (version 0.0.17): built first for one person's computer and phones, then shared. Expect rough
+> PocketGod is young (version 0.0.18): built first for one person's computer and phones, then shared. Expect rough
 > edges, and say what you find in an issue.
 
-### 🆕 New in 0.0.17
+### 🆕 New in 0.0.18
 
-- **Send anything with a message**: videos, documents, archives, as many photos as you like, at any size. Each goes to
-  your computer as soon as you pick it, and picks up where it stopped if the connection drops, for your agents to open
-  there.
-- **A dropped moment stays a moment**: the app looks again before it says it can't reach your computer, and a message
-  whose answer was lost is sent again by itself, never run twice.
-- **No line through the ring seen edge-on**, and nothing missing from what it reflects of itself.
-- **Every screen checked again** for what it says twice, how it moves from state to state, how it is laid out and its
-  words: a command your agent asks about now asks in its own row, and every error says what to do the same way.
+- **Pair by scanning a code**: PocketGod's window shows a QR code; scan it with your phone's camera and the app opens,
+  connected. The code works once, within 10 minutes.
+- **Sheets ride over the keyboard** on the iPhone, so you can rename a chat without the field hiding under it; and no
+  sheet stops part way across the title behind it.
+- **A strip behind Android's three buttons**, frosted like the bar at the top, so nothing in a list runs under them.
+- **Which Tailscale is off**: when your computer is out of reach, the app says whether it's this phone's Tailscale.
+- **Models that aren't installed say so**, with how to install them, instead of offering Start.
+- **The app's own agent is held as tightly as the fence**: its commands can't write anywhere but its work folder.
+- **Your phone's folders by their paths**: on an iPhone with TrollStore (set `"trollstore": true` in
+  `devices.json`), type `/var/mobile/Downloads` and it's done; signed with an Apple ID, choose them in Files, with
+  iOS's newer picker. Agents write to PocketGod's own folder in Files until you pick another Downloads.
+- **Say what each agent may do, from your phone**: whether its commands wait for Allow once or are all allowed, which
+  tools it has, the commands it always refuses, and how long Allow once waits. Each agent in the fence picks them up
+  once it isn't working on anything.
 
 Seventeen worlds behind the app, each its own sky, floor, ring and particles. [See them](#-make-it-yours)
 
@@ -76,8 +82,8 @@ for your phone's model and its iOS or Android version.
 
 | For | What you make | How |
 | --- | --- | --- |
-| iPhone, iOS 16 or newer | `dist/PocketGod-0.0.17.ipa`, for your iPhone and its iOS | [Name it in `devices.json`](#-built-for-your-phone), then `npm run build` and `npm run ipa` (LLVM 15 or newer; no Mac, no Xcode). Then [sideload it](#iphone) |
-| Android 10 or newer | `dist/PocketGod-0.0.17.apk`, for your phone and its Android | Name it in `devices.json`, then `npm run build` and `npm run apk` (the Android SDK's build tools and a JDK; no Android Studio). Then [install it](#android) |
+| iPhone, iOS 16 or newer | `dist/PocketGod-0.0.18.ipa`, for your iPhone and its iOS | [Name it in `devices.json`](#-built-for-your-phone), then `npm run build` and `npm run ipa` (LLVM 15 or newer; no Mac, no Xcode). Then [sideload it](#iphone) |
+| Android 10 or newer | `dist/PocketGod-0.0.18.apk`, for your phone and its Android | Name it in `devices.json`, then `npm run build` and `npm run apk` (the Android SDK's build tools and a JDK; no Android Studio). Then [install it](#android) |
 | Your computer: Windows, macOS or Linux | This repository ([zip](https://github.com/christophervcerrachio/pocket-god/archive/refs/heads/main.zip), or `git clone`) | Python 3.10 or newer; nothing to install |
 
 How, step by step: [Building from source](#-building-from-source) and [docs/building.md](docs/building.md).
@@ -114,7 +120,9 @@ By hand:
    At every start it shows:
    - your **phone key**: you'll type it in the app once;
    - your computer's address on your tailnet (like `my-pc.tail1234.ts.net`), and whether Tailscale shares PocketGod
-     yet.
+     yet;
+   - a **QR code** to pair your phone instead: scan it with the phone's camera and PocketGod opens, connected (it works
+     once, within 10 minutes; type `pair` for another).
 
    The first time, it also finds the model servers already running and adds them to its settings.
 
@@ -152,11 +160,12 @@ The `.ipa` you built (`dist/`) is unsigned, for sideloading, and installs on the
 [`devices.json`](#-built-for-your-phone) names and newer. Either:
 
 - install it with a tool that signs it with your own Apple ID as it installs it (Sideloadly, AltStore and the like), or
-- open it on an iPhone that installs unsigned apps.
+- open it in TrollStore. Set `"trollstore": true` in `devices.json` before you build: the app is then signed with
+  TrollStore's unsandboxing entitlements, so the folder paths you type in Settings open.
 
 ### Android
 
-1. Copy the `.apk` you built (`dist/PocketGod-0.0.17.apk`) to the phone (a cable, a cloud drive, or the phone's
+1. Copy the `.apk` you built (`dist/PocketGod-0.0.18.apk`) to the phone (a cable, a cloud drive, or the phone's
    browser).
 2. Open it. Android asks once to let that app (Files, or the browser) install apps: allow it.
 3. Install, and open **PocketGod**.
@@ -166,12 +175,16 @@ installs over the old one and keeps your settings.
 
 ## 🔗 Connect the app
 
-- The first time, the app asks for your computer's address, looks for PocketGod there, then asks for the phone key
+- The first time, scan the QR code in PocketGod's window with your phone's camera: PocketGod opens, connected. The
+  code works once, within 10 minutes (`pair` in the window makes another), and the app trades it for the phone key
+  over Tailscale.
+- Or type them: the app asks for your computer's address, looks for PocketGod there, then asks for the phone key
   (checked as you type its last character).
-- **Settings** shows your computer's state, the fence, the phone key, Colors, your phone's files and the endpoints.
-  **Change address** is there too.
+- **Settings** shows your computer's state, the fence, the phone key, your agents (what each may do without asking
+  you), Colors, your phone's files and the endpoints. **Change address** is there too.
 - Need the key again? Type `key` in PocketGod's window. `new key` makes another; the old one stops working.
-- Away from home, keep Tailscale on, on the phone.
+- Away from home, keep Tailscale on, on the phone. When the app can't reach your computer, it says whether this phone's
+  Tailscale is the one that's off.
 
 ## 🧠 Your models and agents
 
@@ -185,6 +198,11 @@ its keys in `keys/` beside it. Everything in it is optional; [`docs/pc-side.md`]
 | A folder of skills | `skills`: type `/` in a message to pick one |
 | Agents with chats and runs | Run inside the fence (Windows), started by PocketGod itself: `fence.agents` ([docs/fence.md](docs/fence.md)) |
 | No agent at all | `harness`: PocketGod's own agent ([docs/harness.md](docs/harness.md)) |
+
+What each agent may do without asking you is set on the phone, in **Settings, Agents**: its commands (asked about, or
+all allowed), its tools, the commands it always refuses, and how long Allow once waits. PocketGod keeps your choices
+in `agents.json` beside its settings; each agent in the fence starts again with them once it isn't working on anything
+([docs/pc-side.md](docs/pc-side.md#what-each-agent-may-do-0018)).
 
 ## 🧱 The fence (Windows)
 

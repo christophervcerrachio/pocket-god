@@ -27,8 +27,10 @@
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m5.5 12.5 4.2 4.2 8.8-9.4"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M7 7l10 10M17 7 7 17"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5.5v13M5.5 12h13"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M6.5 12h11"/></symbol>
   <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/></symbol>
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2.2"/><path d="M15.5 8.5V6.2a1.7 1.7 0 0 0-1.7-1.7H6.2a1.7 1.7 0 0 0-1.7 1.7v7.6a1.7 1.7 0 0 0 1.7 1.7h2.3"/></symbol>
+  <symbol id="i-scan" viewBox="0 0 24 24"><path d="M4 8.5V6A2 2 0 0 1 6 4h2.5M15.5 4H18a2 2 0 0 1 2 2v2.5M20 15.5V18a2 2 0 0 1-2 2h-2.5M8.5 20H6a2 2 0 0 1-2-2v-2.5"/><rect x="8.2" y="8.2" width="3" height="3" rx=".5"/><rect x="12.8" y="12.8" width="3" height="3" rx=".5"/><path d="M12.8 8.2h3v3M8.2 12.8v3h3"/></symbol>
   <symbol id="i-retry" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.05-4.95"/><path d="M19.5 4.5v4h-4"/></symbol>
 </svg>
 
@@ -41,6 +43,13 @@
         <h1 class="large">PocketGod</h1>
         <p class="lede">Your computer's models and agents, on your phone.</p>
       </div>
+      <!-- In the app: a pairing code, scanned with the phone's own camera (0.0.18); typing them stays below. -->
+      <div class="scan-lead" id="scan-lead" hidden>
+        <svg aria-hidden="true"><use href="#i-scan"/></svg>
+        <div><p class="scan-title">Scan the code on the computer</p>
+          <p class="foot">Point your phone's camera at the code in PocketGod's window there: PocketGod opens, connected.</p></div>
+      </div>
+      <p class="sheet-section" id="scan-or" hidden>Or type them</p>
       <ol class="connect-steps" aria-label="Connect">
         <li id="step-address" class="cstep">
           <div class="cstep-head"><span class="num">1</span><span class="cstep-name">Computer</span><span class="cstep-state" id="address-state" role="status"></span></div>
@@ -137,6 +146,9 @@
         <button id="save-key" class="row link" type="button"><span class="spinner" aria-hidden="true"></span><span class="label">Save key</span></button>
       </div>
       <p id="key-note" class="foot" role="status"></p>
+      <h2 class="section" id="agents-head" hidden>Agents</h2>
+      <div class="group" id="agent-list" hidden></div>
+      <p class="foot" id="agents-foot" hidden>What each may do on the computer without asking you.</p>
       <h2 class="section">Colors</h2>
       <div class="group" id="palettes" role="radiogroup" aria-label="Colors"></div>
       <p class="foot" id="palettes-foot">Each palette is a world of its own: its sky and floor, its ring, what drifts through it, and the colors of everything over it.</p>
@@ -170,6 +182,21 @@
       <h1 class="large">Endpoints</h1>
       <div class="group" id="endpoint-list"></div>
       <p class="foot" id="endpoints-foot">What PocketGod on the computer shares is here already. Add one only if it isn't: a model's server (OpenAI-compatible) or one of your agents (with chats and runs), shared through Tailscale.</p>
+    </div>
+  </section>
+
+  <!-- One agent: what it may do on the computer without asking (kept there: launch/agents.py) -->
+  <section id="agent" class="screen grouped" hidden aria-label="Agent">
+    <header class="bar">
+      <button class="back" type="button" data-back><svg aria-hidden="true"><use href="#i-back"/></svg><span>Settings</span></button>
+      <h1 class="small-title" id="agent-title">Agent</h1>
+      <span class="icon"></span>
+    </header>
+    <div class="scroll">
+      <h1 class="large" id="agent-large">Agent</h1>
+      <div id="agent-sets"></div>
+      <p class="foot" id="agent-now" role="status"></p>
+      <div class="group" id="agent-reset-group" hidden><button id="agent-reset" class="row link" type="button">Use the usual settings</button></div>
     </div>
   </section>
 

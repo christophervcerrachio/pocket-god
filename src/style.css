@@ -90,6 +90,14 @@ svg .solid { fill: currentColor; stroke: none; }
 .screen.under { transform: translateX(-28%); opacity: 0; }
 .screen.off { transform: translateX(102%); }
 .screen.still { transition: none; }
+/* Android's navigation buttons (--keys: the bottom bar's height when it holds Back, Home and Recents; 0 with gestures
+   and on the iPhone): a frosted strip behind them, as the bar at the top is once a screen scrolls, so no line of a list
+   sits under them. In a chat its own box is that strip. */
+.screen::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: var(--keys, 0px); z-index: 3;
+                 pointer-events: none; background: var(--bar); border-top: min(.5px, var(--keys, 0px)) solid var(--sep);
+                 /* unslop-anything-ignore glass-everywhere: the strip is the top bar's glass, at the foot */
+                 -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); }
+#chat::after { display: none; }
 .scroll { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
           padding: 0 var(--safe-r) calc(24px + var(--safe-b)) var(--safe-l); }
 
@@ -348,10 +356,15 @@ button.row:active, .model:active { background: var(--fill2); }
 
 /* ---- sheets: short tasks beside the chat */
 #shade { position: fixed; inset: 0; background: var(--shade); z-index: 10; }
-.sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 11; max-height: calc(var(--app-h) - var(--safe-t) - 24px);
+/* A sheet stops below the title of the screen behind it (the bar's 44px and 8px more), or, .tall, rises to the status
+   bar and covers it: never across it (fitSheet, in app.js, says which as it opens and as what it holds grows). */
+.sheet { position: fixed; left: 0; right: 0; bottom: var(--kb, 0px); z-index: 11; max-height: calc(var(--app-h) - var(--safe-t) - 52px);
          display: flex; flex-direction: column; background: var(--sheet); border-radius: var(--r-l) var(--r-l) 0 0;
          padding-bottom: calc(20px + var(--safe-b)); transition: transform .32s var(--ease); }
 .sheet .group { background: var(--fill2); }
+.sheet.tall { max-height: none; height: calc(var(--app-h) - var(--safe-t)); }
+/* Over the iPhone's keyboard (--kb, fit in app.js): the sheet sits on it, the room for the home bar not needed. */
+.typing .sheet { padding-bottom: 14px; }
 .sheet.away { transform: translateY(105%); }
 .grabber { width: 36px; height: 5px; border-radius: var(--r-s); background: var(--label3); margin: 8px auto 2px; flex: none; }
 .sheet-bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; min-height: 52px; padding: 0 6px; flex: none; }
@@ -619,6 +632,14 @@ button.row:active, .model:active { background: var(--fill2); }
 .shake { animation: shake .42s var(--snap); }
 #setup.leaving { transition: opacity .4s, transform .4s var(--snap); opacity: 0; transform: translateY(-4%) scale(.98); pointer-events: none; }
 .connect .wide { margin-top: 4px; }
+/* The pairing code's lead (0.0.18): scan it with the phone's camera; typing the two below stays. */
+.scan-lead { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 14px; align-items: center;
+             margin: 0 16px 18px; padding: 14px 16px; border-radius: var(--r-l); background: var(--fill2);
+             box-shadow: inset 0 0 0 .5px var(--sep); }
+.scan-lead > svg { width: 30px; height: 30px; stroke: var(--tint); stroke-width: 1.7; fill: none; }
+.scan-lead .scan-title { margin: 0 0 2px; font-weight: 600; }
+.scan-lead .foot { margin: 0; }
+#scan-or { margin-bottom: 12px; }
 
 /* ---- settings: the computer's state, lit as the model's is */
 .status-row { justify-content: flex-start; gap: 12px; }
@@ -661,6 +682,10 @@ button.row:active, .model:active { background: var(--fill2); }
 /* ---- the fence: in Settings, New chat and its own sheet (0.0.6) */
 .model.off { opacity: .62; }
 .model.off .radio { opacity: .5; }
+/* A model its launcher says isn't on the computer (0.0.18): greyed; picked, what it says in place of Start. */
+.model.dim .nm { color: var(--label2); }
+.model .tag.missing { color: var(--label3); }
+.lines { white-space: pre-line; }
 .model .tag.fenced { color: var(--ok); }
 .model .tag.unfenced { color: var(--red); }
 #fence-row { justify-content: flex-start; gap: 12px; text-align: left; }
@@ -762,3 +787,29 @@ button.row:active, .model:active { background: var(--fill2); }
 .swatch.on .sw-name { color: var(--tint); font-weight: 600; }
 .swatch:active .sw-art { transform: scale(.95); }
 @media (prefers-reduced-motion: reduce) { .sw-art { transition: none; } }
+
+/* ---- each agent's settings (0.0.18): its picks (the radio rows), switches, and the commands it refuses, each with its
+   button to take it away and a field to add one. */
+.switch { position: relative; flex: none; width: 51px; height: 31px; border-radius: 16px; background: var(--fill);
+  transition: background .2s var(--ease); }
+.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%;
+  background: #fff; box-shadow: 0 3px 8px rgba(0, 0, 0, .15), 0 1px 1px rgba(0, 0, 0, .16); transition: transform .22s var(--ease); }
+.switch-row[aria-checked="true"] .switch { background: var(--tint); }
+.switch-row[aria-checked="true"] .switch::after { transform: translateX(20px); }
+.line-row { min-height: 44px; padding-top: 6px; padding-bottom: 6px; }
+.line-row code { flex: 1; min-width: 0; font: .882rem/1.4 ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
+.line-out { position: relative; flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%;
+  background: var(--red); color: #fff; }
+.line-out::after { content: ""; position: absolute; inset: -9px; }
+.line-out svg { width: .95rem; height: .95rem; stroke-width: 3; }
+.add-line input { font: .882rem/1.4 ui-monospace, Menlo, monospace; }
+#agent-sets > .foot:first-child { margin-top: 0; }
+#agent-now:not(:empty) { margin-top: 18px; }
+.note.answered.lapsed svg { color: var(--label3); }
+@media (prefers-reduced-motion: reduce) { .switch, .switch::after { transition: none; } }
+
+/* ---- this phone's files (0.0.18): each folder with where it is under its name; a field for a folder's path where
+   one opens (an app installed by TrollStore); the Files picker with its one step that isn't plain. */
+.folder-row .st-text, .folder-pick .st-text { gap: 2px; }
+.folder-row .nm, .folder-pick .nm { overflow-wrap: anywhere; }
+.where { font-size: .765rem; line-height: 1.3; color: var(--label2); overflow-wrap: anywhere; }

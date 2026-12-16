@@ -38,6 +38,25 @@ typedef struct {
   double x, y, width, height;
 } Rect;
 
+/* -- This phone's network interfaces (libSystem), as Darwin lays them out: whether it has a Tailscale address -------- */
+
+struct sockaddr {
+  uint8_t sa_len;
+  uint8_t sa_family;               /* (AF_INET 2: an IPv4 address at byte 4; AF_INET6 30: an IPv6 one at byte 8) */
+  char sa_data[14];
+};
+struct ifaddrs {
+  struct ifaddrs *ifa_next;
+  char *ifa_name;
+  unsigned int ifa_flags;          /* (IFF_UP 0x1) */
+  struct sockaddr *ifa_addr;
+  struct sockaddr *ifa_netmask;
+  struct sockaddr *ifa_dstaddr;
+  void *ifa_data;
+};
+extern int getifaddrs(struct ifaddrs **list);
+extern void freeifaddrs(struct ifaddrs *list);
+
 /* -- WebKit -------------------------------------------------------------------------------------------------------- */
 
 /* The web view's class, named outright, so that WebKit is loaded with the app. */

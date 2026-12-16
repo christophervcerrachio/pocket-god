@@ -39,6 +39,7 @@ BUILD = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import discover                                                                      # noqa: E402
 import limits                                                                        # noqa: E402
+import qr                                                                            # noqa: E402
 from keys import Keys                                                                # noqa: E402
 from settings import Settings, TEMPLATE, slug                                        # noqa: E402
 
@@ -897,7 +898,8 @@ class Setup:
     def bring_up(self, entry, r, values):
         """One agent already in the fence, brought up to its recipe: the files the recipe gives it that its entry
         lacks, added; those the recipe keeps current ("refresh": true), made the recipe's again, keeping what the setup
-        added to one (its folders line). Finding only (--check): what is behind, said. Returns it for the report."""
+        added to one (its folders line); what the phone may change of it (its "settings", agents.py), the recipe's.
+        Finding only (--check): what is behind, said. Returns it for the report."""
         files = entry.setdefault('files', {})
         new, changed = [], []
         for rel, how in ((r.get('fence') or {}).get('files') or {}).items():
@@ -915,6 +917,11 @@ class Setup:
                     changed.append(rel)
                     if self.mode != 'check':
                         files[rel] = merged
+        sets = (r.get('fence') or {}).get('settings')
+        if isinstance(sets, dict) and entry.get('settings') != sets:      # (what the phone may change: the recipe's)
+            (changed if 'settings' in entry else new).append('its settings for the phone')
+            if self.mode != 'check':
+                entry['settings'] = json.loads(json.dumps(sets))
         env = entry.get('env') if isinstance(entry.get('env'), dict) else {}
         for k, v in ((r.get('fence') or {}).get('env') or {}).items():
             v = self.fill(v, values)
@@ -1072,6 +1079,16 @@ class Setup:
                  f'    your phone key:          {key or "(made at PocketGod\'s first start)"}\n'
                  '  (The key is shown here only: never in the report. PocketGod\'s window shows it at each start.)')
         self.key_shown = bool(key)
+        if host and key and self.mode != 'check':        # (0.0.18: a pairing code, scanned with the phone's camera)
+            art = '\n'.join(qr.console(qr.encode(f'pocketgod://pair?a={host}&c={keys.new_pair_code()}')))
+            try:
+                art.encode(sys.stdout.encoding or 'utf-8')
+            except (UnicodeEncodeError, LookupError):
+                art = ''                                 # (a window that can't draw it: the key, typed, still works)
+            if art:
+                self.say('\n  Or scan this with the phone\'s camera, with PocketGod open here: the app opens there, '
+                         'connected. It works once, within 10 minutes (PocketGod\'s window shows a new one at each '
+                         'start, and "pair" there makes another).\n' + art)
         running = port_open(PHONE_PORT)
         self.item('Pairing the phone', 'ready' if host and key else 'you',
                   f'the address is {address}; the phone key was shown on screen' + (' (made now)' if key and

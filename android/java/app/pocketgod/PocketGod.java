@@ -38,7 +38,10 @@ import org.json.JSONObject;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.net.InetAddress;
+import java.net.NetworkInterface;
 import java.nio.charset.Charset;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -72,8 +75,10 @@ public class PocketGod extends Activity {
   String device = "";
   /* The host the page is opened as (asked for by the web view's own threads too). */
   volatile String host;
+  /* A pairing code to give the page (window.PG_PAIR) the next time it opens: from a pairing link (takeLink). */
+  volatile String pair;
   /* The bars' and the keyboard's room at the screen's edges, in the page's pixels (CSS px: the phone's dp). */
-  volatile float[] safe = {0, 0, 0, 0};
+  volatile float[] safe = {0, 0, 0, 0, 0};          // (top, bottom, left, right; and the navigation buttons' bar)
   ValueCallback<Uri[]> choosing;
 
   @Override
@@ -113,7 +118,32 @@ public class PocketGod extends Activity {
 
     files = new Files(this);
     motion = new Motion();
+    takeLink(getIntent());
     open();
+  }
+
+  /* A pairing link while the app runs (it is one task: singleTask): the page opened again, given its code. */
+  @Override
+  protected void onNewIntent(Intent intent) {
+    super.onNewIntent(intent);
+    setIntent(intent);
+    if (web != null && takeLink(intent)) open();
+  }
+
+  /*
+   * A pairing link, from the code PocketGod's window on the computer shows, scanned with the phone's own camera:
+   * pocketgod://pair?a=<computer>&c=<code>. The computer's address is kept (as if typed), and the page, opened there,
+   * is given the code (window.PG_PAIR) to trade for the phone key: once, within its 10 minutes.
+   */
+  boolean takeLink(Intent i) {
+    Uri u = i != null ? i.getData() : null;
+    if (u == null || !"pocketgod".equals(u.getScheme()) || !"pair".equals(u.getHost())) return false;
+    String a = u.getQueryParameter("a"), c = u.getQueryParameter("c");
+    String address = a != null && !a.isEmpty() ? https("https://" + a) : null;
+    if (address == null || c == null || !c.matches("[a-z0-9-]{6,32}")) return false;
+    settings.edit().putString("address", address).apply();
+    pair = c;
+    return true;
   }
 
   /* The page, as it came with the app. */
@@ -245,6 +275,8 @@ public class PocketGod extends Activity {
    * Where the bars are, and the keyboard: the page is told how much room to leave at each edge (--safe-t, --safe-b,
    * --safe-l, --safe-r on its root, which it reads where the iPhone gives env(safe-area-inset-*)). While the keyboard
    * is up, the page ends at its top instead (and leaves no room below: the keyboard covers the bar).
+   * --keys is the bottom bar's height when it holds buttons (Back, Home, Recents: Android 10's tappable insets say
+   * so; with gestures they are 0): the page puts a frosted strip behind them, so no line of a list sits under them.
    */
   class Insets implements View.OnApplyWindowInsetsListener {
     @SuppressWarnings("deprecation")
@@ -253,12 +285,25 @@ public class PocketGod extends Activity {
       int bottom = i.getSystemWindowInsetBottom(), stable = i.getStableInsetBottom();
       boolean typing = bottom > stable + 50 * d;
       v.setPadding(0, 0, 0, typing ? bottom : 0);
-      float[] now = {i.getSystemWindowInsetTop() / d, typing ? 0 : bottom / d, i.getSystemWindowInsetLeft() / d, i.getSystemWindowInsetRight() / d};
+      float[] now = {i.getSystemWindowInsetTop() / d, typing ? 0 : bottom / d, i.getSystemWindowInsetLeft() / d,
+          i.getSystemWindowInsetRight() / d, typing ? 0 : keys(i) / d};
       boolean changed = false;
-      for (int k = 0; k < 4; k++) if (Math.abs(now[k] - safe[k]) > 0.5f) changed = true;
+      for (int k = 0; k < 5; k++) if (Math.abs(now[k] - safe[k]) > 0.5f) changed = true;
       safe = now;
       if (changed) run("(function(s){" + safeJs(now) + "})(document.documentElement.style)");
       return i.consumeSystemWindowInsets();
+    }
+  }
+
+  /* The bottom bar's height when it holds buttons, from Android 10's WindowInsets.getTappableElementInsets() (asked
+     by name: the app is built against an older android.jar); 0 with gesture navigation, and before Android 10. */
+  static int keys(WindowInsets i) {
+    if (Build.VERSION.SDK_INT < 29) return 0;
+    try {
+      Object t = WindowInsets.class.getMethod("getTappableElementInsets").invoke(i);
+      return t.getClass().getField("bottom").getInt(t);
+    } catch (Exception e) {
+      return 0;
     }
   }
 
@@ -268,7 +313,8 @@ public class PocketGod extends Activity {
 
   static String safeJs(float[] s) {
     return "s.setProperty('--safe-t','" + px(s[0]) + "');s.setProperty('--safe-b','" + px(s[1]) + "');"
-        + "s.setProperty('--safe-l','" + px(s[2]) + "');s.setProperty('--safe-r','" + px(s[3]) + "');";
+        + "s.setProperty('--safe-l','" + px(s[2]) + "');s.setProperty('--safe-r','" + px(s[3]) + "');"
+        + "s.setProperty('--keys','" + px(s[4]) + "');";
   }
 
   /* The page with the room at the edges set on its root before it is first drawn. */
@@ -299,13 +345,20 @@ public class PocketGod extends Activity {
 
   byte[] pageNow() {
     float[] s = safe;
-    String style = "--safe-t:" + px(s[0]) + ";--safe-b:" + px(s[1]) + ";--safe-l:" + px(s[2]) + ";--safe-r:" + px(s[3]);
+    String style = "--safe-t:" + px(s[0]) + ";--safe-b:" + px(s[1]) + ";--safe-l:" + px(s[2]) + ";--safe-r:" + px(s[3])
+        + ";--keys:" + px(s[4]);
     String html = new String(page, Charset.forName("UTF-8"));
     int at = html.indexOf("<html");
     if (at >= 0) html = html.substring(0, at + 5) + " style=\"" + style + "\"" + html.substring(at + 5);
     String charset = "<meta charset=\"utf-8\">";
     int head = html.indexOf(charset);
-    if (head >= 0 && !device.isEmpty()) html = html.substring(0, head + charset.length()) + device + html.substring(head + charset.length());
+    String told = device;
+    String code = pair;
+    if (code != null) {                 // (given once: a page opened later has none)
+      told += "<script>window.PG_PAIR=" + quoted(code) + ";</script>";
+      pair = null;
+    }
+    if (head >= 0 && !told.isEmpty()) html = html.substring(0, head + charset.length()) + told + html.substring(head + charset.length());
     return html.getBytes(Charset.forName("UTF-8"));
   }
 
@@ -387,6 +440,7 @@ public class PocketGod extends Activity {
             try {
               JSONObject o = new JSONObject(m);
               if (o.has("haptic")) haptic(o.optString("haptic"));
+              if (o.optBoolean("net")) PocketGod.this.run("window.pgNet&&pgNet({tailscale:" + tailscaleOn() + "})");
               JSONObject f = o.optJSONObject("files");
               if (f != null) files.ask(f);
             } catch (Exception e) {
@@ -401,6 +455,29 @@ public class PocketGod extends Activity {
         }
       });
     }
+  }
+
+  /*
+   * Whether this phone's Tailscale is on ({net: true}, asked when the computer can't be reached): a tunnel (tun) with
+   * one of Tailscale's addresses (IPv4 100.64.0.0/10, IPv6 fd7a:115c:a1e0::/48), told to the page as
+   * pgNet({tailscale: true | false}), so its advice names the side that is off. A cellular network's shared 100.64
+   * addresses are on its own interface, never a tunnel.
+   */
+  static boolean tailscaleOn() {
+    try {
+      for (NetworkInterface n : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+        if (!n.isUp() || !n.getName().startsWith("tun")) continue;
+        for (InetAddress a : Collections.list(n.getInetAddresses())) {
+          byte[] b = a.getAddress();
+          if (b.length == 4 && (b[0] & 0xFF) == 100 && (b[1] & 0xC0) == 0x40) return true;
+          if (b.length == 16 && (b[0] & 0xFF) == 0xfd && (b[1] & 0xFF) == 0x7a && (b[2] & 0xFF) == 0x11
+              && (b[3] & 0xFF) == 0x5c && (b[4] & 0xFF) == 0xa1 && (b[5] & 0xFF) == 0xe0) return true;
+        }
+      }
+    } catch (Exception e) {
+      /* (not to be read: told as off) */
+    }
+    return false;
   }
 
   /* The answer to one of the page's requests for this phone's files: pgFiles(id, answer). */

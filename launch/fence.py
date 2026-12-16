@@ -1525,6 +1525,9 @@ class Fence:
 
 # ---- agents started in the fence, reached through a relay
 
+BUSY = ('started', 'queued', 'running', 'waiting_for_approval', 'stopping')     # (a run's states that are not its end)
+
+
 class Agent:
     """One agent of the settings' fence.agents: started in the fence by fenced.py relay, which then passes each request
     to its API and the answer back, one JSON line a frame (docs/fence.md, The relay). Many requests at once; a stream
@@ -1540,6 +1543,7 @@ class Agent:
         self.next_id = 0
         self.started_at = 0
         self.ready = threading.Event()
+        self.runs = set()                        # (runs the phone started or follows: over yet? asked before a restart)
 
     def start(self):
         import queue
@@ -1572,25 +1576,11 @@ class Agent:
 
     def read(self):
         f = self.proc.stdout
-        for line in iter(f.readline, b''):
-            try:
-                frame = json.loads(line)
-            except ValueError:
-                continue
-            t = frame.get('t')
-            if t == 'ready':
-                self.state, self.why = 'ready', ''
-                self.ready.set()
-                self.say(f'{self.name} (in the fence): answering.')
-            elif t in ('failed', 'gone'):
-                self.state, self.why, self.log = 'failed', frame.get('why') or '', frame.get('log') or ''
-                self.ready.set()
-                what = "didn't start" if t == 'failed' else 'stopped'
-                lines = '\n    '.join(self.log.splitlines()[-8:])
-                self.say(f'{self.name} (in the fence) {what}: {self.why}'
-                         + (f'\n  Its last lines:\n    {lines}' if self.log else ''))
-            elif frame.get('id') in self.waiting:
-                self.waiting[frame['id']].put(frame)
+        try:
+            for line in iter(f.readline, b''):
+                self.frame(line)
+        except (OSError, ValueError):            # (its relay closed from here: stopped, to start again)
+            pass
         if self.state in ('starting', 'ready'):
             errors = self.proc.errors.decode('utf-8', 'replace').strip()
             self.state, self.why = 'failed', 'its relay ended' + (f': {errors[-400:]}' if errors else '')
@@ -1599,6 +1589,26 @@ class Agent:
         for q in list(self.waiting.values()):
             q.put({'t': 'err', 'why': 'the relay ended'})
 
+    def frame(self, line):
+        try:
+            frame = json.loads(line)
+        except ValueError:
+            return
+        t = frame.get('t')
+        if t == 'ready':
+            self.state, self.why = 'ready', ''
+            self.ready.set()
+            self.say(f'{self.name} (in the fence): answering.')
+        elif t in ('failed', 'gone'):
+            self.state, self.why, self.log = 'failed', frame.get('why') or '', frame.get('log') or ''
+            self.ready.set()
+            what = "didn't start" if t == 'failed' else 'stopped'
+            lines = '\n    '.join(self.log.splitlines()[-8:])
+            self.say(f'{self.name} (in the fence) {what}: {self.why}'
+                     + (f'\n  Its last lines:\n    {lines}' if self.log else ''))
+        elif frame.get('id') in self.waiting:
+            self.waiting[frame['id']].put(frame)
+
     def stop(self):
         if self.proc:
             try:
@@ -1606,6 +1616,40 @@ class Agent:
             except OSError:
                 pass
         self.state = 'off'
+
+    def keep_run(self, pieces):
+        """A new run's answer, passed on as it comes, its run_id kept (self.runs)."""
+        got = []
+        try:
+            for piece in pieces:
+                if sum(map(len, got)) < 65536:
+                    got.append(piece)
+                yield piece
+        finally:
+            if hasattr(pieces, 'close'):
+                pieces.close()
+            try:
+                ident = json.loads(b''.join(got)).get('run_id')
+            except (ValueError, AttributeError):
+                ident = None
+            if isinstance(ident, str) and re.match(r'^[A-Za-z0-9_-]{1,80}$', ident):
+                self.runs.add(ident)
+
+    def busy(self):
+        """Whether it is working: a request on its way through, or a run of the phone's not over (as it says when
+        asked: GET /v1/runs/<id>). Any doubt: busy."""
+        if self.waiting:
+            return True
+        for ident in sorted(self.runs):
+            try:
+                status, _, pieces = self.request('GET', f'/v1/runs/{ident}', {'Accept': 'application/json'}, None, 10)
+                data = json.loads(b''.join(pieces) or b'null')
+            except (OSError, ValueError):
+                return True
+            if status != 404 and isinstance(data, dict) and data.get('status') in BUSY:
+                return True
+            self.runs.discard(ident)
+        return bool(self.waiting)
 
     def request(self, method, path, headers, body, timeout=600):
         """(status, headers, pieces) of one request to this agent; pieces: a generator of its body as it comes."""

@@ -9,18 +9,22 @@ reads as it comes, and can read again from where it was.
 Its settings (pocket-god.json, "harness"):
     {"name": "PocketGod", "model": "<a chat endpoint's id>", "read": ["<folder>", ...], "write": "<folder>",
      "tools": ["files", "write", "skills", "web", "commands"], "ask": ["commands", "web"], "steps": 40,
-     "rules": ["<a rules file>", ...]}
+     "rules": ["<a rules file>", ...], "refuses": ["*rm -r*", ...], "wait": 300}
 read: where its file tools may read (anywhere inside these). write: the one folder anything may write to. With a
 fence in the settings (fence.py, the usual way on Windows) its file tools and commands run inside it, so Windows
 itself refuses every write outside the fence's work folder, which is then its write folder, and its read folders the
 fence's; it is off until the fence is proven. Without one: write_file checks the folder, and on Windows every command
-runs as a low-integrity process (Windows' own lock, as browsers use for their sandboxes), which can write only to
-folders marked low; this folder is marked, and the lock is tried at each start (a write outside must fail, one inside
+runs as the fence runs its programs (0.0.18): with a write-restricted token whose one way to write is the write folder
+(its own SID, let in there alone), at low trust (Windows' own lock, as browsers use for their sandboxes). The lock is
+tried at each start (a write outside must fail; LocalLow and your temp folder must refuse a new file; a write inside
 must work), or commands stay off. Elsewhere commands are off. phone: the user's phone's files (the folders they let
 it read, and Downloads, the one place it may write there), asked of the phone while PocketGod is open on it. ask: the tools
 that wait for Allow once on the phone (commands and web pages by default: either can send out what was read). rules:
-files whose text goes into its instructions, read at each message. Chats are kept in its folder (harness/), one file
-each. Standard library only.
+files whose text goes into its instructions, read at each message. refuses: the commands it never runs, asked or not
+(patterns, * for any words, whatever the case: agents.py's list of those that delete whole folders when left out).
+wait: the seconds Allow once waits; with no answer by then the command is not run (300). The phone changes tools, ask
+(commands and web pages), refuses and wait in Settings > Agents (agents.py): its choices count from the next run.
+Chats are kept in its folder (harness/), one file each. Standard library only.
 """
 
 import html
@@ -29,11 +33,13 @@ import json
 import os
 import re
 import subprocess
+import sys
 import threading
 import time
 import urllib.parse
 import urllib.request
 
+import agents
 import limits
 import tools as filetools
 
@@ -91,23 +97,53 @@ def page_text(raw, kind):
 
 # ---- the lock for commands (Windows)
 
+# Run by a locked command at each start (Lock.try_places): may it make a file in each place? Asked of Windows without
+# making anything (fenced.may_add); its answer, one line of JSON.
+LOCK_PLACES = """import json, sys
+sys.path.insert(0, sys.argv[1])
+import fenced
+print(json.dumps({name: fenced.may_add(path) for name, path in json.load(open(sys.argv[2], encoding='utf-8'))}))
+"""
+
+
 class Lock:
-    """Runs a command as a low-integrity process (Windows' mandatory integrity control, the lock browsers' sandboxes
-    use): it may read what the user can, and write only where things are labelled low. The write folder is labelled
-    (icacls /setintegritylevel (OI)(CI)low), so it and everything made in it are. Each command runs in a job, so Stop
-    or the time limit ends it and whatever it started; its temp files go to the write folder's .temp."""
+    """Runs a command as the fence runs its programs (0.0.18; low trust alone before): with the fence's token
+    (fence.Win.token, write-restricted, so a write needs this lock's own SID, or the session's or Everyone's, let in
+    too, and the lock's SID is let into the write folder alone; at low trust, Windows' mandatory integrity control, the
+    lock browsers' sandboxes use). It may read what the user can. Low trust alone left it every place Windows labels
+    low (AppData\\LocalLow, the low temp folders); the token closes those. The write folder is labelled low
+    (icacls /setintegritylevel (OI)(CI)low) and lets the lock's SID in, so it and everything made in it may be
+    written. Each command runs in a job, so Stop or the time limit ends it and whatever it started; its temp files go
+    to the write folder's .temp, and Python programs load the fence's sitecustomize (their private folders usable)."""
 
     def __init__(self, write, folder):
         self.write, self.folder = write, folder
         self.ok, self.why = False, ''
+        self.sid = ''                             # (the lock's own SID: made once for this computer, kept in lock.json)
         self.starting = threading.Lock()          # (one start at a time: each pipe's end goes to its own process only)
+
+    def own_sid(self):
+        """The lock's own SID, made up once for this computer (as the fence's is) and kept in its folder's lock.json:
+        its own, not the fence's, so fenced agents are not let into this write folder by it."""
+        import fence
+        path = os.path.join(self.folder, 'lock.json')
+        try:
+            sid = json.load(open(path, encoding='utf-8')).get('sid', '')
+        except (OSError, ValueError):
+            sid = ''
+        if not re.fullmatch(r'S-1-5-21-\d+-\d+-\d+-1000', sid or ''):
+            sid = fence.made_up_sid()
+            os.makedirs(self.folder, exist_ok=True)
+            with open(path, 'w', encoding='utf-8') as f:
+                json.dump({'sid': sid, 'about': "PocketGod's own agent's lock: the SID let into its write folder"}, f)
+        return sid
 
     def prepare(self):
         if not WIN:
             if os.environ.get('POCKET_GOD_TEST_COMMANDS') == '1':
                 self.ok, self.why = True, 'test mode: commands run unlocked'
             else:
-                self.why = "commands need Windows (its low-integrity lock keeps them to the write folder)"
+                self.why = "commands need Windows (its lock keeps them to the write folder)"
             return
         try:
             os.makedirs(self.write, exist_ok=True)
@@ -117,6 +153,9 @@ class Lock:
                 self.why = 'Windows would not label the write folder for the lock: ' + (r.stdout + r.stderr).strip()[:200]
                 return
             os.makedirs(os.path.join(self.write, '.temp'), exist_ok=True)
+            import fence
+            self.sid = self.own_sid()
+            fence.Win().grant(self.write, self.sid)              # (its one way to write: in this folder, and all in it)
             mark = os.urandom(6).hex()
             outside = os.path.join(self.folder, 'lock-check-outside.txt')
             inner = os.path.join(self.write, '.temp', 'lock-check.txt')
@@ -124,14 +163,49 @@ class Lock:
                 f.write('PocketGod tries a locked write here at each start: it must fail.\n')
             self.run(f'echo {mark}> "{outside}"', 30)
             self.run(f'echo {mark}> "{inner}"', 30)
+            places = self.places()
+            open_ = self.try_places(places)
             if mark in open(outside, encoding='utf-8', errors='replace').read():
                 self.why = f'the lock did not hold: a locked command wrote {outside}'
+            elif open_ is None:
+                self.why = 'a locked command could not say whether LocalLow and your temp folder refuse it'
+            elif open_:
+                self.why = 'the lock did not hold: a locked command could make a file in ' + ', '.join(
+                    f'{n} ({p})' for n, p in places if n in open_)
             elif not os.path.exists(inner) or mark not in open(inner, encoding='utf-8', errors='replace').read():
                 self.why = 'a locked command could not write in the write folder either'
             else:
                 self.ok = True
         except Exception as e:  # noqa: BLE001
             self.ok, self.why = False, f'the lock could not be set up ({type(e).__name__}: {e})'
+
+    def places(self):
+        """Where low trust alone may make a file and the lock must not: LocalLow (labelled low for such programs),
+        and your temp folder."""
+        home = os.path.expanduser('~')
+        local = os.environ.get('LOCALAPPDATA') or os.path.join(home, 'AppData', 'Local')
+        return [('LocalLow', os.path.join(home, 'AppData', 'LocalLow')),
+                ('your temp folder', os.environ.get('TEMP') or os.path.join(local, 'Temp'))]
+
+    def try_places(self, places):
+        """The names of the places a locked command could make a file in, asked of Windows from inside without
+        making anything there (fenced.may_add, as the fence's proof asks it); None if it gave no answer."""
+        temp = os.path.join(self.write, '.temp')
+        script, spec = os.path.join(temp, 'lock-places.py'), os.path.join(temp, 'lock-places.json')
+        with open(script, 'w', encoding='utf-8') as f:
+            f.write(LOCK_PLACES)
+        with open(spec, 'w', encoding='utf-8') as f:
+            json.dump(places, f)
+        here = os.path.dirname(os.path.abspath(__file__))
+        code, out = self.run(f'"{sys.executable}" "{script}" "{here}" "{spec}"', 60)
+        for line in reversed(out.strip().splitlines()):
+            try:
+                said = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(said, dict) and all(n in said for n, _ in places):
+                return [n for n, _ in places if said[n] not in ('refused', 'missing')]
+        return None
 
     def run(self, command, timeout, stop=None):
         """(exit code, output) of the command: in the write folder, locked on Windows; ended by stop or the time."""
@@ -159,9 +233,6 @@ class Lock:
         class SA(ctypes.Structure):
             _fields_ = [('nLength', D), ('lpSecurityDescriptor', P), ('bInheritHandle', B)]
 
-        class TML(ctypes.Structure):                                    # TOKEN_MANDATORY_LABEL (a SID_AND_ATTRIBUTES)
-            _fields_ = [('Sid', P), ('Attributes', D)]
-
         class SI(ctypes.Structure):                                     # STARTUPINFOW
             _fields_ = [('cb', D), ('lpReserved', w.LPWSTR), ('lpDesktop', w.LPWSTR), ('lpTitle', w.LPWSTR),
                         ('dwX', D), ('dwY', D), ('dwXSize', D), ('dwYSize', D), ('dwXCountChars', D),
@@ -184,12 +255,6 @@ class Lock:
                         ('PeakJobMemoryUsed', ctypes.c_size_t)]
 
         for dll, name, args, res in (
-                (k32, 'GetCurrentProcess', [], H),
-                (a32, 'OpenProcessToken', [H, D, ctypes.POINTER(H)], B),
-                (a32, 'DuplicateTokenEx', [H, D, P, ctypes.c_int, ctypes.c_int, ctypes.POINTER(H)], B),
-                (a32, 'ConvertStringSidToSidW', [w.LPCWSTR, ctypes.POINTER(P)], B),
-                (a32, 'GetLengthSid', [P], D),
-                (a32, 'SetTokenInformation', [H, ctypes.c_int, P, D], B),
                 (k32, 'CreatePipe', [ctypes.POINTER(H), ctypes.POINTER(H), ctypes.POINTER(SA), D], B),
                 (k32, 'SetHandleInformation', [H, D, D], B),
                 (k32, 'CreateJobObjectW', [P, w.LPCWSTR], H),
@@ -202,8 +267,7 @@ class Lock:
                 (k32, 'ReadFile', [H, P, D, ctypes.POINTER(D), P], B),
                 (k32, 'WaitForSingleObject', [H, D], D),
                 (k32, 'GetExitCodeProcess', [H, ctypes.POINTER(D)], B),
-                (k32, 'CloseHandle', [H], B),
-                (k32, 'LocalFree', [P], P)):
+                (k32, 'CloseHandle', [H], B)):
             f = getattr(dll, name)
             f.argtypes, f.restype = args, res
 
@@ -211,22 +275,22 @@ class Lock:
             if not ok:
                 raise OSError(f'{what} failed (Windows error {ctypes.get_last_error()})')
 
-        token, low, job, rd, wr, sid = H(), H(), None, H(), H(), P()
+        low, job, rd, wr = H(), None, H(), H()
         pi, reader = PI(), None
         try:
-            need(a32.OpenProcessToken(k32.GetCurrentProcess(), 0x0001 | 0x0002 | 0x0008 | 0x0080, ctypes.byref(token)),
-                 'OpenProcessToken')                           # (assign primary, duplicate, query, adjust default)
-            need(a32.DuplicateTokenEx(token, 0, None, 2, 1, ctypes.byref(low)), 'DuplicateTokenEx')  # (a primary token)
-            need(a32.ConvertStringSidToSidW('S-1-16-4096', ctypes.byref(sid)), 'ConvertStringSidToSidW')  # (low)
-            label = TML(sid, 0x20)                                                     # (SE_GROUP_INTEGRITY)
-            need(a32.SetTokenInformation(low, 25, ctypes.byref(label), ctypes.sizeof(label) + a32.GetLengthSid(sid)),
-                 'SetTokenInformation')                                                # (25: TokenIntegrityLevel)
+            import fence
+            win = fence.Win()
+            win.sid = self.sid
+            low = win.token()                      # (the fence's: write-restricted, at low trust; closed below)
             job = k32.CreateJobObjectW(None, None)
             need(job, 'CreateJobObjectW')
             ext = EXT()
             ext.Basic.LimitFlags = 0x2000                                              # (kill on job close)
             need(k32.SetInformationJobObject(job, 9, ctypes.byref(ext), ctypes.sizeof(ext)), 'SetInformationJobObject')
-            env = dict(os.environ, TEMP=os.path.join(self.write, '.temp'), TMP=os.path.join(self.write, '.temp'))
+            site = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fenced_site')
+            env = dict(os.environ, TEMP=os.path.join(self.write, '.temp'), TMP=os.path.join(self.write, '.temp'),
+                       PYTHONDONTWRITEBYTECODE='1', POCKET_GOD_FENCED='1',   # (its Python programs: the fence's start-up)
+                       PYTHONPATH=os.pathsep.join(x for x in (site, os.environ.get('PYTHONPATH')) if x))
             block = ''.join(f'{k}={v}\0' for k, v in sorted(env.items(), key=lambda kv: kv[0].upper())) + '\0'
             data = block.encode('utf-16-le')
             envbuf = (ctypes.c_char * len(data)).from_buffer_copy(data)
@@ -278,13 +342,11 @@ class Lock:
                 text = out.decode('oem', 'replace')                      # (the console's own code page)
             return code.value, text + note
         finally:
-            for h in (pi.hProcess, pi.hThread, token, low, job, wr):
+            for h in (pi.hProcess, pi.hThread, low, job, wr):
                 if h:
                     k32.CloseHandle(h)
             if rd and not (reader and reader.is_alive()):
                 k32.CloseHandle(rd)
-            if sid:
-                k32.LocalFree(sid)
 
 
 # ---- a run
@@ -324,6 +386,9 @@ class Harness:
 
     def cfg(self):
         c = self.desk.settings.harness()
+        choices = getattr(self.desk, 'choices', None)
+        if c and choices:                              # (what the phone changed: Settings > Agents, agents.py)
+            c = agents.with_choices(c, choices.of('harness'))
         f = self.desk.settings.fence()
         if c and f:
             c = dict(c, read=f['read'], write=f['write'], fenced=True, top=f['top'], see=f['see'],
@@ -510,7 +575,8 @@ class Harness:
                     with run.cond:
                         run.cond.notify_all()
                     return h.send_json(200, {'ok': True})
-                return h.send_json(409, {'error': {'type': 'stale', 'message': 'That question was already answered.'}})
+                return h.send_json(409, {'error': {'type': 'stale', 'message': 'That question is over: answered '
+                                                   'already, or its time to answer ran out.'}})
             last = int((q.get('last_seq') or [h.headers.get('Last-Event-ID') or '-1'])[0] or -1)
             return h.send_events(lambda write: self.events(run, last, write))
         return h.send_json(404, {'error': {'type': 'not_found', 'message': f'No {method} {path} here.'}})
@@ -640,10 +706,22 @@ class Harness:
                 preview = self.preview(name, args)
                 run.emit('tool.started', tool=name, preview=preview, tool_call_id=call['id'])
                 began = time.time()
+                hit = agents.refused(c.get('refuses') or [], args.get('command')) if name == 'run_command' else ''
                 if name not in names:
                     ok, result = False, f'There is no tool {name} here.'
-                elif name in self.asking(c) and not self.allowed(run, call, name, args, preview):
-                    ok, result = False, 'The user denied this.' if not run.stop.is_set() else 'Stopped.'
+                elif hit:
+                    ok, result = False, (f'Refused: it matches "{hit}", one of the commands this agent never runs '
+                                         '(its settings, changed on the phone in Settings > Agents).')
+                elif name in self.asking(c):
+                    wait = c.get('wait') or 300
+                    answer = self.allowed(run, call, name, args, preview, wait)
+                    if answer:
+                        ok, result = self.use(c, name, args, run.stop)
+                    elif run.stop.is_set():
+                        ok, result = False, 'Stopped.'
+                    else:
+                        ok, result = False, ('The user denied this.' if answer is False else
+                                             f'Not run: no answer came within {agents.minutes(wait)}.')
                 else:
                     ok, result = self.use(c, name, args, run.stop)
                 run.emit('tool.completed', tool_call_id=call['id'], duration=round(time.time() - began, 2),
@@ -659,7 +737,9 @@ class Harness:
     def asking(self, c):
         return {n for n, (group, _, _) in TOOLS.items() if group in c['ask']}
 
-    def allowed(self, run, call, name, args, preview):
+    def allowed(self, run, call, name, args, preview, wait=300):
+        """True once the phone answered Allow once; False, Deny (or the run stopped); None, no answer within wait
+        seconds (its settings: Allow once waits)."""
         prompt = f'{run.id}-{call["id"]}'
         run.wait, run.answer = (prompt, 0), None
         run.status = 'waiting_for_approval'
@@ -669,10 +749,13 @@ class Harness:
                  command=args.get('command') or args.get('url') or args.get('path') or preview,
                  description={'run_command': 'It runs in the work folder, and can write nowhere else.',
                               'write_file': 'A file in the work folder.', 'fetch_url': 'A web page.'}.get(name, name))
+        end = time.time() + wait
         with run.cond:
-            while run.answer is None and not run.stop.is_set():
-                run.cond.wait(1)
+            while run.answer is None and not run.stop.is_set() and time.time() < end:
+                run.cond.wait(min(1, max(0.05, end - time.time())))
         run.status, run.wait = 'running', None
+        if run.answer is None and not run.stop.is_set():
+            return None
         return run.answer == 'once'
 
     def preview(self, name, args):
