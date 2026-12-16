@@ -99,7 +99,7 @@ svg .solid { fill: currentColor; stroke: none; }
        background: transparent; border-bottom: .5px solid transparent; position: relative; z-index: 2;
        transition: background-color .2s, border-color .2s; }
 .bar.scrolled { background: var(--bar); border-bottom-color: var(--sep);
-                /* unslop-anything-ignore glass-everywhere: the owner asked for glass panels over the live scene (docs/design.md) */
+                /* unslop-anything-ignore glass-everywhere: glass panels over the live scene are the design (docs/design.md) */
                 -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); }
 .bar > :first-child { justify-self: start; }
 .bar > :last-child { justify-self: end; }
@@ -537,6 +537,8 @@ button.row:active, .model:active { background: var(--fill2); }
                        animation: sweep 1.3s ease-in-out infinite; }
 .tool .secs { font: .765rem var(--mono); color: var(--cyan); font-variant-numeric: tabular-nums; }
 .tool.running .spin { border-top-color: var(--amber); }
+.tool .wait { font: 600 .765rem var(--mono); color: var(--amber); white-space: nowrap; }   /* (asked about: nothing runs yet) */
+.tool.denied .wait { color: var(--label2); font-weight: 400; }
 .tool.done .mark svg path { stroke-dasharray: 24; stroke-dashoffset: 24; animation: draw .45s var(--snap) forwards; }
 .tool.failed { animation: shake .42s var(--snap); }
 @keyframes shake { 20% { transform: translateX(-5px); } 45% { transform: translateX(4px); } 70% { transform: translateX(-2px); } }
@@ -593,7 +595,7 @@ button.row:active, .model:active { background: var(--fill2); }
 #setup.leaving { transition: opacity .4s, transform .4s var(--snap); opacity: 0; transform: translateY(-4%) scale(.98); pointer-events: none; }
 .connect .wide { margin-top: 4px; }
 
-/* ---- settings: your computer's state, lit as the model's is */
+/* ---- settings: the computer's state, lit as the model's is */
 .status-row { justify-content: flex-start; gap: 12px; }
 .status-row .st-name { font-weight: 600; }
 .status-row .st-line { font-family: inherit; color: var(--label2); font-size: .82rem; }

@@ -97,10 +97,16 @@ Closing the window ends both (on Windows the engine is in a job that ends with t
 
 - **Python**: the one running the setup. `setup.cmd` finds `py -3` or `python` (3.10 or newer), or installs Python
   3.13 with winget on your yes.
-- **Agents**: PocketGod's own (on when the settings have a `harness`), then each recipe's agent (below): found where
-  its recipe says, installed by its installer on your yes; one with no entry in the fence yet gets its recipe's. An
-  agent whose files don't tell it its folders yet gets `<<folders>>` appended to the file its recipe names
-  (`told_in`). Agents in the fence with no recipe are named, with whether their program is there.
+- **Tools, then agents**: first each recipe's tool (`kind: tool`: found, or installed on your yes; a one-file install
+  is kept only when its SHA-256 is the recipe's, and the report says whether the one found still is), so agents'
+  recipes can name one (`<<tool:ID>>`: BusyBox, the shell agents run commands with inside the fence, where Git's bash
+  can't start). Then PocketGod's own agent (on when the settings have a `harness`), then each recipe's agent (below):
+  found where its recipe says, installed by its installer on your yes; one with no entry in the fence yet gets its
+  recipe's. One already in the fence is brought up to its recipe (0.0.16): a file it lacks added, a file the recipe
+  keeps current (`"refresh": true`) made the recipe's again, an env name it lacks added, and the report says which;
+  `--check` says what is behind. Agents whose files don't tell them their folders yet get `<<folders>>` appended to
+  the file their recipe names (`told_in`). Agents in the fence with no recipe are named, with whether their program is
+  there.
 - **Tailscale and Serve**: found where its installers put it, signed in (its name on the tailnet), and whether Serve
   hands `https://<computer>/pocket-god` to PocketGod's door (port 8095). With your yes: Tailscale installed with
   winget, signed in (`tailscale up`: your browser opens), and Serve set
@@ -143,7 +149,8 @@ Anything a step would install that `yes` doesn't name is left, and the report sa
 
 ## Recipes
 
-Each agent's recipe says where it is usually installed, how to install it, and how PocketGod starts it in the fence:
+Each agent's recipe says where it is usually installed, how to install it, and how PocketGod starts it in the fence;
+a tool's, where it is and how to install it (a command, or one file fetched and checked by its SHA-256):
 `recipes/README.md`. Read from `recipes/` beside `setup.cmd`, from `recipes/` in PocketGod's folder, and from the
 folders the answers (or `setup.recipes`) name. A recipe's file name is its id.
 
@@ -158,5 +165,6 @@ folders the answers (or `setup.recipes`) name. A recipe's file name is its id.
 | `logs/gate/<name>.log` | beside it | each model's engine, as the gate ran it |
 | `FOLDERS.md` | the work folder | the names agents are told (also at each start of the fence and of each agent) |
 | engines, models | `<home>` | what was fetched |
+| a tool's one file, and `README.md` beside it | where its recipe says (`install.download.to`) | the file, once its SHA-256 is the recipe's; what it is, its address and its SHA-256 |
 
 The settings' `setup` part keeps `home`, `engine` (the engine found or installed) and `recipes`.

@@ -2,6 +2,46 @@
 
 Each version: what changed for you. Installing and updating: the [README](README.md).
 
+## 0.0.16
+
+- **Photos sent with a message reach agents in the fence.** Python 3.13 and newer make a folder with mode 0o700 private
+  (permissions of its own), and a program in the fence can make one but not use it: agents that keep a photo in one
+  answered "storage_unavailable". The fence's start-up file makes such folders as any other, and agents whose Python
+  runs isolated now load it through a plugin their recipe gives them, found beside PocketGod's `fenced.py` (their own
+  launcher may set a `PYTHONPATH` of its own). At each start, folders the work folder already has that Python made
+  private take its permissions again, and the window says which.
+- **Agents' tools start in the fence.** Python talks to a program it starts through named pipes with no permissions
+  of their own, which a program in the fence could make but not open to write: the phone's files, a tool agents use,
+  never started. The fence's start-up file gives such pipes the fence's own default permissions.
+- **Agents run commands in the fence, with BusyBox.** Git's bash can't start inside the fence (its runtime's pipe is for
+  your own account alone). The setup now fetches BusyBox for Windows, with your yes, checked against its SHA-256: one
+  program whose shell and Unix tools agents run commands with there. Agents whose command tool writes lines of its own
+  around each command in bash's words that BusyBox's shell lacks (`builtin`, arrays, `${!PREFIX*}`) have them written in
+  words both know, by their plugin, with the commands' answers bash's; and `mkdir -p` makes only the folders missing
+  (BusyBox's makes each from the drive's root, which the fence refuses for folders above the work folder). Recipes gain
+  one-file installs checked by SHA-256 (`"install": {"download": ...}`) and `<<tool:ID>>` for a tool another recipe
+  installs, and the setup brings agents already in the fence up to their recipe: their files and their environment.
+- **Allow once holds the command, and shows it.** When agents ask before running something, the tool's row says
+  "Waiting for you" (no spinner, no seconds counting) until you answer. Allow once starts it, Deny marks it Denied.
+- **Thinking, folded, for agents too, as it comes.** A fold for each step of a turn, before its tools: PocketGod's own
+  agent sends its model's thinking as it comes, and a step's thinking sent at once is folded too. A model whose chat
+  template opens `<think>` itself (it starts mid-thought and ends with a lone `</think>`) is folded, in chats with a
+  model or with agents and in their history, with no tag left in the answer.
+- **Contour, a seventeenth world**, drawn as its lines alone, white on black: the striped sun and its hills, the grid,
+  the ring's outline, the heart as a wire globe of what it reflects. As it is shown, each pixel is how much the
+  picture's brightness changes there.
+- **No seam in what a ring reflects.** A sky laid out round the horizon (Aurora's curtains, Synthwave's hills, the
+  sea's shafts, the ridges, Ember's smoke) broke straight behind you, which the ring and the heart reflect: a line
+  down the ring's front. Each reads its noise along a circle now, as fast as before. And no star is cut where the
+  cells of their pattern meet.
+- **"The computer".** Every line says "the computer" instead of "your computer"; the setup's first step and the
+  settings' group are headed "Computer".
+- **The model sheet says a start once.** While a start or stop asked from the phone shows its steps, the line over the
+  models stays hidden.
+- **Built for your phone, from the source.** The public repository carries no app ready-made: name your phones (their
+  models, their iOS and Android versions) in `devices.json` and build both (`npm run build`, `npm run ipa`,
+  `npm run apk`). The badges and the front page say the oldest each can be built for: iOS 16, Android 10.
+
 ## 0.0.15
 
 - **One setup for every computer: `setup.cmd`.** Double-click it. With no Python, it offers to install one first. It
@@ -218,7 +258,8 @@ Each version: what changed for you. Installing and updating: the [README](README
   the phone's own folder picker) and write in one place only: Downloads. They ask while PocketGod is open on the
   phone; the app does the reading and writing. Settings lists the folders, with Remove.
 - **Files with a message.** The paperclip adds photos, as before, or text files: their text goes with the message.
-- **Colors.** Sixteen palettes in Settings, from Gilded (the gold ring at dusk) to Glacier, Abyss, Synthwave and Noir.
+- **Colors.** Seventeen palettes in Settings, from Gilded (the gold ring at dusk) to Glacier, Abyss, Synthwave, Noir
+  and Contour (drawn as its lines alone).
   Each one colors all of it, in light and dark: the sky, the floor, the ring's metal and its glowing heart, the glass,
   the buttons, your messages. The scene eases into the new colors. Every palette is checked to keep its words as
   readable as Gilded's.

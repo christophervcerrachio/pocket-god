@@ -252,6 +252,7 @@ class Win:
                 (a32, 'GetNamedSecurityInfoW', [w.LPCWSTR, ctypes.c_int, D, P, P, ctypes.POINTER(P), P,
                                                 ctypes.POINTER(P)], D),
                 (a32, 'SetEntriesInAclW', [ctypes.c_ulong, ctypes.POINTER(EA), P, ctypes.POINTER(P)], D),
+                (a32, 'InitializeAcl', [P, D, D], B),
                 (a32, 'SetNamedSecurityInfoW', [w.LPWSTR, ctypes.c_int, D, P, P, P, P], D),
                 (a32, 'ConvertSecurityDescriptorToStringSecurityDescriptorW', [P, D, D, ctypes.POINTER(P),
                                                                                ctypes.POINTER(ctypes.c_ulong)], B),
@@ -427,6 +428,18 @@ class Win:
         finally:
             self.k32.LocalFree(sd)
 
+    def inherit(self, path):
+        """A folder given its parent's permissions again: an empty list of its own, no longer protected, so Windows
+        gives it, and what it holds, what its parent passes down. Python 3.13 and newer make a folder of mode 0o700
+        with a protected list of its own (SYSTEM, Administrators, OWNER RIGHTS), which a program in the fence, never
+        its owner, can't use; in the work folder its parent passes down yours and the fence's."""
+        ct = self.ct
+        acl = ct.create_string_buffer(8)                                   # (sizeof(ACL), with no entries)
+        self.need(self.a32.InitializeAcl(acl, 8, 2), 'InitializeAcl')    # (ACL_REVISION)
+        err = self.a32.SetNamedSecurityInfoW(path, 1, 0x4 | 0x20000000, None, None, acl, None)
+        if err:                                     # (DACL_ and UNPROTECTED_DACL_SECURITY_INFORMATION)
+            raise OSError(f'Windows would not give {path} its folder\'s permissions ({why(err)})')
+
     def label(self, path, sddl):
         """Sets a file's or folder's integrity label from SDDL (S:(ML;...)): Windows applies it to what is in a folder
         too, when the label says so (OICI)."""
@@ -561,6 +574,8 @@ class StandIn:
 
     def __init__(self):
         self.labels = {}
+        self.dacls = {}                          # (permissions a check gives a folder: shown by sddl, reset by inherit)
+        self.inherited = []
 
     def old_sid(self):
         return 'S-1-15-2-1111-2222'
@@ -580,7 +595,14 @@ class StandIn:
         self.labels[os.path.normcase(os.path.abspath(path))] = sddl
 
     def sddl(self, path, what=0x4):
-        return self.labels.get(os.path.normcase(os.path.abspath(path)), '') if what == 0x10 else ''
+        key = os.path.normcase(os.path.abspath(path))
+        return self.labels.get(key, '') if what == 0x10 else self.dacls.get(key, '')
+
+    def inherit(self, path):
+        if not os.path.isdir(path):
+            raise OSError(f'Windows would not give {path} its folder\'s permissions ({why(2)})')
+        self.dacls.pop(os.path.normcase(os.path.abspath(path)), None)
+        self.inherited.append(path)
 
     def start(self, argv, cwd, env, console=HIDDEN):
         p = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -682,7 +704,7 @@ class Fence:
             self.st = {'state': 'failed', 'at': time.time(), 'script': e.script, 'folders': e.folders,
                        'why': 'the old fence\'s permission entry is still on ' + ' and '.join(e.folders) + ', and Windows '
                               'lets only an administrator take it off there (an administrator owns its files). Once, '
-                              'on your computer, double-click ' + e.script + ' and say Yes when Windows asks.'}
+                              'on the computer, double-click ' + e.script + ' and say Yes when Windows asks.'}
         except Exception as e:  # noqa: BLE001
             self.st = {'state': 'failed', 'why': f'it could not be set up ({type(e).__name__}: {e})', 'at': time.time()}
         if key == self.seen:
@@ -1133,7 +1155,7 @@ class Fence:
         e.update(TEMP=temp, TMP=temp, TMPDIR=temp, HOME=home, USERPROFILE=home,
                  APPDATA=os.path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA=os.path.join(home, 'AppData', 'Local'),
                  PYTHONDONTWRITEBYTECODE='1', PYTHONUTF8='1', PYTHONIOENCODING='utf-8', POCKET_GOD_FENCED='1',
-                 # (every Python program inside loads fenced_site\sitecustomize.py: its private folders usable there)
+                 # (every Python program inside loads fenced_site\sitecustomize.py: its private folders and pipes usable)
                  PYTHONPATH=os.path.join(HERE, 'fenced_site'))
         if WIN:
             drive, rest = os.path.splitdrive(home)
@@ -1375,6 +1397,15 @@ class Fence:
                 raise OSError(f'its link {rel} would lead to {target}, which is not there')
             os.makedirs(os.path.dirname(link), exist_ok=True)
             self.os.junction(link, target)
+        done, refused, _ = self.private_opened(c)
+        if done:
+            names = [os.path.relpath(d, c['write']) for d in done]
+            self.say(f'  {spec["name"]}: {len(done)} folder{"s" if len(done) != 1 else ""} in the work folder that '
+                     'Python had made private (SYSTEM, Administrators and their owner alone: a program inside, never '
+                     'their owner, can\'t use them) take the work folder\'s permissions again: '
+                     + ', '.join(names[:4]) + (' ...' if len(names) > 4 else ''))
+        for r in refused:
+            self.say(f'  {spec["name"]}: not done: {r}')
         out = self.roomed.get(spec['id'])
         if out is not None:
             return out
@@ -1414,6 +1445,36 @@ class Fence:
         for r in out['refused']:
             self.say(f'  {spec["name"]}: not done: {r}')
         return out
+
+    def private_opened(self, c, most=20000):
+        """The work folder's folders that Python made private there, given the work folder's permissions again (each
+        agent's start): Python 3.13 and newer make a folder of mode 0o700 (as tempfile.mkdtemp makes every one) with a
+        protected list of its own (SYSTEM, Administrators, OWNER RIGHTS), and a program inside makes it, then can't
+        use it. fenced_site\\sitecustomize.py keeps Python programs inside from making them, but not one that runs its
+        Python isolated (-I), which never loads it. Links are not followed, nor are paths agents never read (they
+        aren't opened at all). (the folders given their permissions, what Windows refused, how many were looked at)"""
+        done, refused, seen = [], [], 0
+        lim = self.limits(c)
+        isjunction = getattr(os.path, 'isjunction', lambda q: False)
+        sid = self.os.sid
+        for d, dirs, _ in os.walk(c['write']):
+            dirs[:] = [x for x in dirs if not os.path.islink(os.path.join(d, x)) and not isjunction(os.path.join(d, x))
+                       and not lim.says(os.path.join(d, x))]
+            seen += 1
+            if seen > most:
+                refused.append(f'only the first {most} folders of the work folder were looked at')
+                break
+            try:
+                dacl = self.os.sddl(d, 0x4)
+            except OSError:
+                continue
+            if dacl.startswith('D:P') and not (sid and sid in dacl):
+                try:
+                    self.os.inherit(d)
+                    done.append(d)
+                except OSError as e:
+                    refused.append(str(e))
+        return done, refused, seen
 
     def stranded(self, folder, me, depth=3):
         """Folders in folder (it too, down to depth levels; links not followed) whose permissions are their own and

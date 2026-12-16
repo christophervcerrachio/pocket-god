@@ -351,7 +351,7 @@ class Desk:
                 say(f'A request with {"no" if not key else "a wrong"} phone key was turned away '
                     f'({self.turned_away} so far).')
             return h.send_json(401, {'error': {'type': 'key', 'message': "PocketGod's key is missing or wrong: type "
-                                               "the key from PocketGod's window on your computer in Settings."}})
+                                               "the key from PocketGod's window on the computer in Settings."}})
         body = h.read_body()
         if body is False:
             return h.send_json(413, {'error': {'type': 'too_big', 'message': 'That is too big to send (photos: '
@@ -454,7 +454,7 @@ class Desk:
         kind = (self.states.get(ident) or {}).get('kind') or e['kind']
         if kind == 'runs' and self.fence.required() and not (self.settings.launchers() and self.on_models_port(e)):
             return h.send_json(403, {'error': {'type': 'not_fenced', 'message': f"{e['name']} isn't inside "
-                                               "PocketGod's fence on your computer, so the phone doesn't use it. "
+                                               "PocketGod's fence on the computer, so the phone doesn't use it. "
                                                'PocketGod starts the agents that are, by itself.'}})
         if not self.allowed(e, path):
             return h.send_json(404, {'error': {'type': 'not_found', 'message': f'PocketGod passes no {path} on to '
@@ -479,17 +479,17 @@ class Desk:
             kind = (self.states.get(ident) or {}).get('kind') or e['kind']
             if self.on_models_port(e):
                 self.states[ident] = {'state': 'nomodel', 'kind': kind}
-                return h.send_json(503, {'error': {'type': 'no_model', 'message': 'No model is running on your '
+                return h.send_json(503, {'error': {'type': 'no_model', 'message': 'No model is running on the '
                                                    'computer: start one (the model row on Chats).'}})
             self.states[ident] = {'state': 'off', 'kind': kind}
             return h.send_json(502, {'error': {'type': 'endpoint_off', 'message': f"{e['name']} isn't answering on "
-                                               'your computer.'}})
+                                               'the computer.'}})
         if r.status in (401, 403):
             r.read()
             c.close()
             self.states[ident] = {'state': 'key', 'kind': (self.states.get(ident) or {}).get('kind') or e['kind']}
             return h.send_json(502, {'error': {'type': 'endpoint_key', 'message': f"{e['name']} turned PocketGod's "
-                                               "key away: PocketGod's window on your computer says what it needs."}})
+                                               "key away: PocketGod's window on the computer says what it needs."}})
         h.pass_back(r, c)
 
 

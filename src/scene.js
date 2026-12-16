@@ -21,7 +21,7 @@
  *     from how far the ray has come), so nothing shimmers far off;
  *   - Reinhard's tone curve and a gamma of 2 (the look the scene has always had), the flare when a model is ready
  *     (uWake), and between two worlds a soft-edged circle growing from the centre (uWipe: the new world drawn over the
- *     old, each discarding what is the other's). Never grey: a world always looks alive (the owner, 15 Dec 16:05);
+ *     old, each discarding what is the other's). Never grey: a world always looks alive;
  *   - what no pixel can show is never worked out: a sky's details below the horizon (the fog on the floor looks there)
  *     or above its highest hill, clouds' light where there is no cloud, the ring's halo far from it. Every world is
  *     drawn at one size and one frame rate (app.js, DRAW), so each must fit in it: check_scene_0_0_15.py measures
@@ -121,6 +121,11 @@ float fbm3(vec2 p) { return 0.5 * noise(p) + 0.25 * noise(p * 2.03 + 17.0) + 0.1
 // Two, for what varies only broadly: a nebula's colours. (Clouds keep four: their light is the slope between two
 // samples of the same layers, which fewer layers in one would turn to noise.)
 float fbm2(vec2 p) { return 0.5 * noise(p) + 0.25 * noise(p * 2.03 + 17.0) + 0.09375; }
+// A sky laid out round the horizon reads its noise along a circle (round(d): the azimuth's cosine and sine), so many
+// cells to a radian as the circle's radius: one read as before, and the pattern comes back round with no seam where
+// the azimuth would wrap, straight behind you. Never seen itself there, but the ring, the heart and a glossy floor
+// reflect it: it showed as a line down the ring's front.
+vec2 round2(vec3 d) { return vec2(-d.z, d.x) / max(length(d.xz), 1e-4); }
 // Distance to the nearest edge between cells of a Voronoi pattern (half the gap between the nearest two sites):
 // small on a crack. And which cell (its random value).
 vec2 cells(vec2 x) {
@@ -254,6 +259,7 @@ vec3 stars(vec3 d, float amount, float fw) {
   float px = fw * 70.0 / (d.y + 0.35);               // one pixel, in cells
   float s2 = 0.0016 + px * px;
   float b = on * exp(-r * r / (2.0 * s2)) * 0.0016 / s2 * (0.35 + 1.6 * h.x * h.x);
+  b *= 1.0 - smoothstep(0.36, 0.5, max(abs(f.x), abs(f.y)));     // (its glow ends inside its cell: no star cut at an edge)
   return vec3(b) * mix(vec3(1.0, 0.86, 0.72), vec3(0.72, 0.86, 1.0), h.y) * amount * smoothstep(0.0, 0.12, d.y);
 }
 
@@ -282,15 +288,16 @@ vec3 sky(vec3 d, float fw) {
   // Aurora: three curtains above the horizon, rays running up them, green at their foot and violet above.
   if (d.y > 0.0) {
     float az = atan(d.x, -d.z);
+    vec2 cs = round2(d);
     float a = 0.0, top = 0.0;
     for (int i = 0; i < 3; i++) {
       float fi = float(i);
-      float foot = 0.10 + 0.06 * fi + 0.07 * (noise(vec2(az * 1.7 + fi * 4.3, fi * 2.1)) - 0.5);
+      float foot = 0.10 + 0.06 * fi + 0.07 * (noise(cs * 1.7 + vec2(fi * 4.3, fi * 2.1)) - 0.5);
       float up = d.y - foot;
       if (up < -0.012) continue;                       // (below this curtain's foot: none of it)
       float body = smoothstep(-0.012, 0.004, up) * exp(-max(up, 0.0) / (0.10 + 0.05 * fi));
       if (body < 0.001) continue;                      // (far above it: as good as none)
-      float rays = 0.45 + 0.55 * noise(vec2(az * (38.0 + 9.0 * fi) + fi * 13.0, 0.5));
+      float rays = 0.45 + 0.55 * noise(cs * (38.0 + 9.0 * fi) + vec2(fi * 13.0, 0.5));
       float swing = 0.5 + 0.5 * sin(az * (2.0 + fi) + fi * 2.0);
       a += body * mix(0.35, 1.0, rays) * mix(0.4, 1.0, swing) * (1.0 - 0.25 * fi);
       top += body * smoothstep(0.0, 0.16, up);
@@ -311,8 +318,8 @@ vec3 sky(vec3 d, float fw) {
     vec3 sunc = mix(ACC_B, ACC_A, smoothstep(-R, R * 0.8, el));
     c = mix(c, sunc * 1.5, disc);
     c += ACC_B * 0.5 * exp(-max(ang - R, 0.0) * 7.0) * ACC_AMT * smoothstep(-0.05, 0.02, d.y);
-    float az = atan(d.x, -d.z);
-    float ridge = 0.012 + 0.065 * pow(noise(vec2(az * 5.0, 3.0)), 1.6) + 0.02 * noise(vec2(az * 23.0, 7.0));
+    vec2 cs = round2(d);
+    float ridge = 0.012 + 0.065 * pow(noise(cs * 5.0 + vec2(0.0, 3.0)), 1.6) + 0.02 * noise(cs * 23.0 + vec2(0.0, 7.0));
     float m = 1.0 - smoothstep(ridge - fw, ridge + fw, d.y);
     vec3 hill = mix(SKY_TOP * 0.6, ACC_B * 0.25, 0.5);
     c = mix(c, hill + ACC_B * 1.2 * exp(-abs(d.y - ridge) / max(fw * 1.5, 0.002)) * 0.6, m * step(-0.02, d.y));
@@ -324,8 +331,8 @@ vec3 sky(vec3 d, float fw) {
   {
     float win = smoothstep(0.55, 0.95, d.y);
     c += ACC_A * win * 0.9;
-    float az = atan(d.x, -d.z);
-    float shaft = pow(noise(vec2(az * 9.0, 1.0)), 3.0) * 1.6 + pow(noise(vec2(az * 23.0, 5.0)), 4.0);
+    vec2 cs = round2(d);
+    float shaft = pow(noise(cs * 9.0 + vec2(0.0, 1.0)), 3.0) * 1.6 + pow(noise(cs * 23.0 + vec2(0.0, 5.0)), 4.0);
     c += ACC_A * shaft * smoothstep(0.0, 0.7, d.y) * (1.0 - win) * 0.35 * ACC_AMT;
     float rip = noise(d.xz / max(d.y, 0.2) * 3.0);
     c += ACC_A * win * (rip - 0.5) * 0.5;
@@ -347,11 +354,11 @@ vec3 sky(vec3 d, float fw) {
 #if SKY == 6
   // Ridges: three ranges of hills in the haze, nearer ones darker, each edge filtered.
   {
-    float az = atan(d.x, -d.z);
+    vec2 cs = round2(d);
     for (int i = 0; i < 3; i++) {
       float fi = float(i);
       if (d.y > 0.020 + 0.018 * fi + (0.05 + 0.025 * fi) * 0.94 + fw || d.y < -0.05) continue;   // (above its highest)
-      float hgt = 0.020 + 0.018 * fi + (0.05 + 0.025 * fi) * fbm(vec2(az * (2.2 + 1.3 * fi) + fi * 11.0, fi * 5.0));
+      float hgt = 0.020 + 0.018 * fi + (0.05 + 0.025 * fi) * fbm(cs * (2.2 + 1.3 * fi) + vec2(fi * 11.0, fi * 5.0));
       float m = 1.0 - smoothstep(hgt - fw, hgt + fw, d.y);
       vec3 hill = mix(SKY_HOR, ACC_A, 0.35 + 0.3 * fi);
       hill = mix(hill, ACC_B, ACC_P * fi * 0.5);
@@ -372,9 +379,9 @@ vec3 sky(vec3 d, float fw) {
 #if SKY == 8
   // Smoke: dark drifts over the glow of the fires below the horizon (the sparks are particles, rising).
   if (d.y > -0.05) {
-    float az = atan(d.x, -d.z);
-    float warp = 0.5 * noise(vec2(az * 1.5, d.y * 3.0)) + 0.25 * noise(vec2(az * 3.03, d.y * 6.06) + 17.0) + 0.0625;
-    float sm = fbm3(vec2(az * 3.0, d.y * 7.0) + vec2(0.0, warp * 2.0));
+    vec2 cs = round2(d);
+    float warp = 0.5 * noise(cs * 1.5 + vec2(0.0, d.y * 3.0)) + 0.25 * noise(cs * 3.03 + vec2(17.0, d.y * 6.06 + 17.0)) + 0.0625;
+    float sm = fbm3(cs * 3.0 + vec2(0.0, d.y * 7.0 + warp * 2.0));
     c = mix(c, ACC_B, smoothstep(0.35, 0.75, sm) * 0.75 * smoothstep(0.0, 0.25, d.y + 0.03));
     c += ACC_A * 0.25 * smoothstep(0.55, 0.95, sm) * smoothstep(0.35, 0.0, d.y);
   }
@@ -1204,8 +1211,20 @@ varying vec2 vUv;
 uniform sampler2D uPic;
 uniform float uGrain;
 uniform float uSeed;
+uniform float uLines;          // a world drawn as its lines alone (Contour), 0 to 1 (between two worlds, part way)
+uniform vec2 uTexel;           // one of the picture's pixels, in its own coordinates
+float luma(vec2 at) { return dot(texture2D(uPic, at).rgb, vec3(0.299, 0.587, 0.114)); }
 void main() {
   vec3 c = texture2D(uPic, vUv).rgb;
+  if (uLines > 0.0) {
+    // Its lines: where the picture's brightness changes, Sobel's way, from four reads between its pixels (each the
+    // average of four), white on black.
+    vec2 h = 0.5 * uTexel;
+    float tl = luma(vUv + vec2(-h.x, h.y)), tr = luma(vUv + h), bl = luma(vUv - h), br = luma(vUv + vec2(h.x, -h.y));
+    float gx = (tr + br) - (tl + bl), gy = (tl + tr) - (bl + br);
+    float ink = smoothstep(0.03, 0.14, sqrt(gx * gx + gy * gy));
+    c = mix(c, vec3(0.92, 0.94, 1.0) * ink, uLines);
+  }
   if (uGrain > 0.0) {
     vec2 g = floor(gl_FragCoord.xy / 2.0) + uSeed;
     float n = fract(sin(dot(g, vec2(12.9898, 78.233))) * 43758.5453);
@@ -1348,7 +1367,7 @@ void main() {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
     gl.activeTexture(gl.TEXTURE0);
-    const comp = program(COMP_VERT, COMP_FRAG, ['uPic', 'uGrain', 'uSeed']);
+    const comp = program(COMP_VERT, COMP_FRAG, ['uPic', 'uGrain', 'uSeed', 'uLines', 'uTexel']);
     // The pictures: textures the ray tracer draws into.
     const pics = {};
     function pic(name, w, h) {
@@ -1379,7 +1398,8 @@ void main() {
       if (pk !== 'none') { const ps = particleSource(pk); part = program(ps.vert, ps.frag, PART_U); }
       const el = w.sunEl !== undefined ? w.sunEl : 0.2566, az = w.sunAz !== undefined ? w.sunAz : -2.295;
       built[id] = { trace, part, theme: theme(w), w, sun: new Float32Array([Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)]),
-        tor: (w.shape || [1.15, 0.2, 0.42]).slice(0, 3), grain: ((w.look || [])[3]) || 0, ms: Date.now() - t0 };
+        tor: (w.shape || [1.15, 0.2, 0.42]).slice(0, 3), grain: ((w.look || [])[3]) || 0, lines: w.lines ? 1 : 0,
+        ms: Date.now() - t0 };
       return built[id];
     }
     function drawTrace(b, f, wipe) {
@@ -1465,6 +1485,9 @@ void main() {
       const grain = (now ? now.grain : 0) * (f.from && f.k < 1 ? f.k : 1) + (f.from && f.k < 1 && built[f.from] ? built[f.from].grain * (1 - f.k) : 0);
       gl.uniform1f(comp.u.uGrain, grain);
       gl.uniform1f(comp.u.uSeed, Math.floor(time * 24) % 997);
+      const lines = (now ? now.lines : 0) * (f.from && f.k < 1 ? f.k : 1) + (f.from && f.k < 1 && built[f.from] ? built[f.from].lines * (1 - f.k) : 0);
+      gl.uniform1f(comp.u.uLines, lines);
+      gl.uniform2f(comp.u.uTexel, 1 / p.w, 1 / p.h);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       if (f.from && f.k < 1) particles(built[f.from], f, time, 1 - f.k, cw, ch);
       particles(now, f, time, f.from && f.k < 1 ? f.k : 1, cw, ch);

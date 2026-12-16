@@ -65,11 +65,47 @@ Programs inside reach this computer's own addresses (the model server, PocketGod
 token keeps nothing off the network, so the exemption 0.0.10 asked an administrator for is no longer needed (the
 administrator's script takes it off, below). The proof says which ports it reached.
 
-Python's private folders inside (0.0.12): Python 3.13 and newer, on Windows, give a folder made with mode `0o700` (as
-`tempfile.mkdtemp` makes every one) permissions of its own: SYSTEM, Administrators and its owner. The fence's SID is
-not among them, so a program inside could make one and then not write in it. Every Python program started inside
-loads `launch/fenced_site/sitecustomize.py` (`PYTHONPATH`), and `fenced.py` the same itself: such a folder is made as
-any other there, and takes the work folder's permissions.
+**The fence's start-up file** (`launch/fenced_site/sitecustomize.py`, 0.0.12 and 0.0.16). Every Python program started
+inside loads it (`PYTHONPATH`), `fenced.py` the same itself (by its path), so that two things of Python's work there:
+
+- **Private folders.** Python 3.13 and newer, on Windows, give a folder made with mode `0o700` (as `tempfile.mkdtemp`
+  makes every one) permissions of its own: SYSTEM, Administrators and `OWNER RIGHTS`, nothing inherited. A program in
+  the fence is never treated as its owner (a write must be allowed to one of the fence's own SIDs too), so it could
+  make one and then not write in it. Such a folder is made as any other there, and takes the work folder's
+  permissions.
+- **Pipes** (0.0.16). Python talks to a program it starts with `asyncio` (and `multiprocessing`) through named pipes it
+  makes with no permissions of their own; Windows then gives such a pipe full control for its owner, the
+  administrators and SYSTEM, and reading alone to everyone else. A program inside made the pipe and then couldn't open
+  its other end to write (`[WinError 5] Access is denied`), so no program it started that way (agents' tool
+  servers, the phone's files among them) ever started. Such a pipe is made with the program's default permissions instead:
+  the fence's (you, SYSTEM, the fence's SID and the session's), as everything else made there without permissions of
+  its own. A pipe made with permissions of its own keeps them.
+
+Agents that run their Python isolated (`-I`) never load it by themselves: their recipe gives each a plugin of its own
+that loads it, from beside PocketGod's `fenced.py` (whose path is filled into the plugin at each start: agents'
+launchers may set a `PYTHONPATH` of their own, as one on the owner's PC does), else from the folder `PYTHONPATH` names
+(`setup.md`, recipes). And at each agent's start (`Fence.room`), a folder in the work folder that Python had already
+made private there is given the work folder's permissions again, the window says which (links, junctions and paths
+agents never read are left alone, unopened), and what Windows refuses is said with its reason.
+
+**A shell inside** (0.0.16). Git's bash (and every program of Git's that uses its runtime, MSYS2) can't start inside:
+its runtime makes the pipe it signals through with permissions naming your account, the administrators and SYSTEM alone,
+and opens it to write, which the fence refuses ("couldn't create signal pipe, Win32 error 5"). No setting of Git's
+changes that, and the fence keeps its rule. Windows' own shells (`cmd`, PowerShell) start, and so does BusyBox for
+Windows (busybox-w32): one native program with a shell (run as `bash`, its `ash`) and the Unix tools built in, and no
+such pipe. A recipe of its own fetches it once, with your yes, checked against its SHA-256, and each agent's recipe can
+name it as its bash (`<<tool:busybox>>`: `setup.md`).
+
+Agents' command tools may write lines of their own around every command in words of bash's that BusyBox's shell lacks:
+on the owner's PC every command ended `builtin: not found` (126). Each such agent's plugin then has its tool write them
+in words both shells know, when its shell is BusyBox: `builtin` a function that runs what it is given, `${!PREFIX*}` the
+names `set` lists, no pipeline statuses (`PIPESTATUS`, an array), paths as `C:/...` (BusyBox reads `/c/...` as a folder
+on the current drive), no `declare -F`, `alias -p` or `shopt`, and a search pattern's backslashes as they are. And
+`mkdir -p`: BusyBox's makes every folder of the path in turn from the drive's root, and the fence can't open some
+folders above the work folder (the home folder, `Downloads`: the rule below), so Windows answers "Permission denied" for
+one that is there; a function makes only the folders missing, walking up to the nearest that is there. What a command
+itself says is left as it is (its own `mkdir -p` is the function's too), and its answers are bash's: a word, a pipeline,
+the folder kept from one command to the next, an export kept, quotes, an exit status.
 
 ## One rule of Windows' for low trust
 
@@ -294,9 +330,9 @@ found at the next.
 private (`tempfile.mkdtemp` makes every one so, and so do some installers): its permissions are its own, naming SYSTEM,
 Administrators and `OWNER RIGHTS`, nothing inherited, and a tool unpacked into one keeps them. You read there as the
 folder's owner. A program in the fence never counts as a folder's owner (its token is restricted and low trust), so
-Windows refuses it everything there, even starting its own Python. PocketGod's own Python inside carries a fix for the
-folders it makes (`fenced_site`); each agent's own Python, often started isolated (`-I`), doesn't load it, so its
-folders need `reads`.
+Windows refuses it everything there, even starting its own Python. The fence's start-up file keeps Python programs
+inside from making such folders (above); the folders agents run from, outside the work folder, were made before, by its
+installer, so they need `reads`.
 
 **Why `writes`.** Some agents' launchers take a lock, or keep a lease, in their install at each start, even when
 nothing is to be installed. Naming exactly those files (and the lease folders) lets the launcher through; that agent's

@@ -42,15 +42,15 @@
       </div>
       <ol class="connect-steps" aria-label="Connect">
         <li id="step-address" class="cstep">
-          <div class="cstep-head"><span class="num">1</span><span class="cstep-name">Your computer</span><span class="cstep-state" id="address-state" role="status"></span></div>
-          <div class="group" id="address-group"><label class="field full"><input id="setup-address" type="url" inputmode="url" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="computer.tailnet.ts.net" aria-label="Your computer's address"></label></div>
+          <div class="cstep-head"><span class="num">1</span><span class="cstep-name">Computer</span><span class="cstep-state" id="address-state" role="status"></span></div>
+          <div class="group" id="address-group"><label class="field full"><input id="setup-address" type="url" inputmode="url" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="computer.tailnet.ts.net" aria-label="The computer's address"></label></div>
           <p class="foot" id="address-foot">Its name in the Tailscale app, with Tailscale Serve sharing PocketGod there.</p>
           <div class="cstep-acts" id="address-acts" hidden></div>
         </li>
         <li id="step-key" class="cstep">
           <div class="cstep-head"><span class="num">2</span><span class="cstep-name">Phone key</span><span class="cstep-state" id="key-state" role="status"></span></div>
           <div class="group" id="key-group"><label class="field full"><input id="setup-key" type="text" inputmode="text" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="xxxx-xxxx-xxxx-xxxx" aria-label="Phone key" maxlength="19"><button id="paste-key" class="pill quiet" type="button">Paste</button></label></div>
-          <p class="foot" id="key-foot">PocketGod's window on your computer shows it.</p>
+          <p class="foot" id="key-foot">PocketGod's window on the computer shows it.</p>
         </li>
       </ol>
       <button id="setup-go" class="wide" type="button"><span class="spinner" aria-hidden="true"></span><span class="label">Connect</span></button>
@@ -119,7 +119,7 @@
     </header>
     <div class="scroll">
       <h1 class="large">Settings</h1>
-      <h2 class="section">Your computer</h2>
+      <h2 class="section">Computer</h2>
       <div class="group">
         <div class="row status-row" id="computer-row"><span class="light-slot"></span><span class="st-text"><span class="st-name" id="computer-state"></span><span class="st-line" id="computer-line"></span></span><button id="computer-retry" class="pill quiet" type="button" hidden>Try again</button></div>
         <div class="row"><span>Address</span><span id="address" class="value"></span></div>
@@ -128,7 +128,7 @@
         <button id="go-models" class="row" type="button" hidden><span>Models</span><span class="value" id="models-count"></span><svg aria-hidden="true" class="chev"><use href="#i-next"/></svg></button>
       </div>
       <div class="group" id="address-edit" hidden>
-        <label class="field full"><input id="new-address" type="url" inputmode="url" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="computer.tailnet.ts.net" aria-label="Your computer's new address"></label>
+        <label class="field full"><input id="new-address" type="url" inputmode="url" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="computer.tailnet.ts.net" aria-label="The computer's new address"></label>
         <button id="save-address" class="row link" type="button">Open PocketGod there</button>
       </div>
       <div class="group">
@@ -152,13 +152,13 @@
       <h2 class="section">About</h2>
       <div class="group">
         <div class="row"><span>PocketGod</span><span id="version" class="value">%VERSION%</span></div>
-        <div class="row"><span>On your computer</span><span id="desk-version" class="value">-</span></div>
+        <div class="row"><span>On the computer</span><span id="desk-version" class="value">-</span></div>
         <div class="row" id="built-row" hidden><span>Built for</span><span id="built-for" class="value"></span></div>
       </div>
     </div>
   </section>
 
-  <!-- Endpoints: what your computer shares, and any added here -->
+  <!-- Endpoints: what the computer shares, and any added here -->
   <section id="endpoints" class="screen grouped" hidden aria-label="Endpoints">
     <header class="bar">
       <button class="back" type="button" data-back><svg aria-hidden="true"><use href="#i-back"/></svg><span>Settings</span></button>
@@ -168,7 +168,7 @@
     <div class="scroll">
       <h1 class="large">Endpoints</h1>
       <div class="group" id="endpoint-list"></div>
-      <p class="foot" id="endpoints-foot">What PocketGod on your computer shares is here already. Add another only if it isn't: a model's server (OpenAI-compatible) or one of your agents (with chats and runs), shared through Tailscale.</p>
+      <p class="foot" id="endpoints-foot">What PocketGod on the computer shares is here already. Add another only if it isn't: a model's server (OpenAI-compatible) or one of your agents (with chats and runs), shared through Tailscale.</p>
     </div>
   </section>
 
@@ -186,7 +186,7 @@
         <label class="field"><span>Address</span><input id="ep-address" type="url" inputmode="url" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="/agent"></label>
         <label class="field"><span>Key</span><input id="ep-key" type="password" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="If it asks for one"></label>
       </div>
-      <p class="foot" id="ep-help">A path on your computer's address, as Tailscale Serve shares it (like /agent), or a whole https address. The key goes with each request.</p>
+      <p class="foot" id="ep-help">A path on the computer's address, as Tailscale Serve shares it (like /agent), or a whole https address. The key goes with each request.</p>
       <div class="group" id="ep-check-group"><button id="ep-check" class="row link" type="button"><span class="spinner" aria-hidden="true"></span><span class="label">Check it</span></button></div>
       <p id="ep-found" class="foot" role="status"></p>
       <div class="group" id="ep-start-group" hidden><button id="ep-start" class="row link" type="button">Start a model</button></div>
@@ -204,7 +204,7 @@
   <header class="sheet-bar"><span></span><h2 id="model-sheet-title">Model</h2><button class="text-button" type="button" data-close>Done</button></header>
   <div class="sheet-body">
     <p id="model-state" class="foot lead" role="status"></p>
-    <div class="group" id="model-list" role="radiogroup" aria-label="The models on your computer"></div>
+    <div class="group" id="model-list" role="radiogroup" aria-label="The models on the computer"></div>
     <ol id="model-steps" class="steps" hidden aria-label="Starting the model" aria-live="polite"></ol>
     <p id="model-note" class="foot" role="status"></p>
   </div>

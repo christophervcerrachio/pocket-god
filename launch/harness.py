@@ -679,7 +679,7 @@ class Harness:
     def model_name(self, e):
         status, data = self.desk.ask_endpoint(e, '/v1/models', timeout=8)
         if status == 0:
-            raise RuntimeError('no model is running on your computer: start one (the model row on Chats)')
+            raise RuntimeError('no model is running on the computer: start one (the model row on Chats)')
         ids = [m.get('id') for m in (data or {}).get('data') or [] if isinstance(m, dict)]
         return ids[0] if ids else 'local'
 
@@ -700,12 +700,12 @@ class Harness:
             r = conn.getresponse()
         except OSError:
             conn.close()
-            raise RuntimeError('no model is running on your computer: start one (the model row on Chats)')
+            raise RuntimeError('no model is running on the computer: start one (the model row on Chats)')
         if r.status != 200:
             text = r.read(2000).decode('utf-8', 'replace')
             conn.close()
             raise RuntimeError(f'the model answered {r.status}: {text[:200]}')
-        content, reasoning, calls, think = [], [], {}, None
+        content, reasoning, calls, think, native = [], [], {}, None, False
         try:
             for raw in r:
                 if run.stop.is_set():
@@ -724,8 +724,11 @@ class Harness:
                     raise RuntimeError(f"the model: {chunk['error'].get('message') or chunk['error']}")
                 for choice in chunk.get('choices') or []:
                     d = choice.get('delta') or {}
-                    if d.get('reasoning_content') or d.get('reasoning'):
-                        reasoning.append(d.get('reasoning_content') or d.get('reasoning'))
+                    thought = d.get('reasoning_content') or d.get('reasoning')
+                    if thought:
+                        reasoning.append(thought)
+                        native = True
+                        run.emit('reasoning.delta', text=thought)        # (the phone folds it as it comes)
                     piece = d.get('content') or ''
                     if piece:
                         if think is None and not content and piece.lstrip().startswith('<think>'):
@@ -733,12 +736,13 @@ class Harness:
                         if think is not None:
                             if '</think>' in piece:
                                 before, piece = piece.split('</think>', 1)
-                                reasoning.append(before)
                                 think = None
                                 piece = piece.lstrip()
                             else:
-                                reasoning.append(piece)
-                                piece = ''
+                                before, piece = piece, ''
+                            if before:
+                                reasoning.append(before)
+                                run.emit('reasoning.delta', text=before)
                         if piece:
                             content.append(piece)
                             run.emit('message.delta', delta=piece)
@@ -753,7 +757,12 @@ class Harness:
         out = [calls[i] for i in sorted(calls)]
         for i, t in enumerate(out):
             t['id'] = t['id'] or f'call_{run.id[-6:]}_{i}'
-        return {'content': ''.join(content), 'reasoning': ''.join(reasoning) or None, 'tool_calls': out}
+        text = ''.join(content)
+        if not native and '</think>' in text and '<think>' not in text:   # (its chat template opened the tag itself:
+            before, text = text.split('</think>', 1)                     # all before a lone </think> was thinking; the
+            reasoning.append(before)                                     # phone folded it as it came)
+            text = text.lstrip()
+        return {'content': text, 'reasoning': ''.join(reasoning) or None, 'tool_calls': out}
 
     # ---- the tools
 

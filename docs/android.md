@@ -60,9 +60,7 @@ page `window.PG_DEVICE` in a script put just after `<meta charset>`, before the 
 
 **The key**: `../deps/android/pocket-god.keystore`, beside the repository's folder, its password in `key.json` next
 to it (outside the repository, so never committed; `POCKETGOD_ANDROID_KEY` names another place). Made by the first
-build that finds none (RSA 3072, 100 years). Keep it: builds signed with another key won't install over the app. The
-.apk in `dist/` here is signed with the project's own key, so an .apk you build yourself installs only after that
-one is uninstalled.
+build that finds none (RSA 3072, 100 years). Keep it: builds signed with another key won't install over the app.
 
 **Where the tools are found**: where `ANDROID_JAR`, `AAPT2`, `AAPT`, `D8`, `DX`, `ZIPALIGN`, `APKSIGNER`, `JAVAC`
 or `KEYTOOL` say; else in the Android SDK (`ANDROID_HOME`, `ANDROID_SDK_ROOT`, or where Android Studio puts it:

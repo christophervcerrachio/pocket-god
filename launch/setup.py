@@ -19,6 +19,7 @@ Python's standard library only.
 
 import argparse
 import glob
+import hashlib
 import json
 import os
 import platform
@@ -114,6 +115,14 @@ def size_words(n):
         if n < 1000 or unit == 'TB':
             return f'{n:.0f} {unit}' if unit in ('bytes', 'KB') else f'{n:.1f} {unit}'
         n /= 1000
+
+
+def file_sha256(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for piece in iter(lambda: f.read(1 << 20), b''):
+            h.update(piece)
+    return h.hexdigest()
 
 
 def run(argv, timeout=120, show=False):
@@ -819,11 +828,12 @@ class Setup:
         self.item('PocketGod\'s own agent', 'ready' if isinstance(h, dict) else 'skipped',
                   'on: it reads the folder agents read, and writes only in the work folder' if isinstance(h, dict)
                   else 'off (its settings have no "harness")')
+        tools = {r['id']: self.tool_recipe(r, self.found_by(r.get('find')))
+                 for r in self.recipes() if r.get('kind') == 'tool'}
         for r in self.recipes():
-            got = self.found_by(r.get('find'))
             if r.get('kind') == 'tool':
-                self.tool_recipe(r, got)
                 continue
+            got = self.found_by(r.get('find'))
             entry = next((a for a in agents if a.get('name') == r['name'] or (got and a.get('start') and same(
                 a['start'][0], got))), None)
             if not got and self.mode != 'check' and self.install_recipe(r):
@@ -834,16 +844,20 @@ class Setup:
                 continue
             values = {'found': stored(got), 'found_dir': stored(os.path.dirname(got)),
                       'found_home': stored(os.path.dirname(os.path.dirname(got))), 'model_url': self.model_url()}
+            values.update({f'tool:{k}': stored(v) for k, v in tools.items() if v})       # (<<tool:busybox>>: its path)
+            brought = ''
             if entry is None and r.get('fence'):
                 if self.mode == 'check':
                     self.item(r['name'], 'you', f'found ({got}), not in the fence yet', 'run setup.cmd')
                     continue
-                entry = self.fill(r['fence'], values)
+                entry = self.entry_from(r, values)
                 agents.append(entry)
                 f['agents'] = agents
                 added = ', added to the fence'
             else:
                 added = ''
+                if entry is not None and r.get('fence'):
+                    brought = self.bring_up(entry, r, values)
             told = ''
             if entry is not None and not self.tells_folders(entry) and r.get('told_in'):
                 files = entry.setdefault('files', {})
@@ -855,9 +869,11 @@ class Setup:
                     told = '; not yet told its folders at each start (run setup.cmd)'
             elif entry is not None and self.tells_folders(entry):
                 told = '; told its folders at each start'
-            self.item(r['name'], 'done' if (added or told.startswith('; now')) else 'ready',
-                      f'found: {got}' + (', in the fence' if entry is not None and not added else added) + told
-                      + ('' if entry is not None else ' (its recipe doesn\'t start it in the fence)'))
+            behind = brought.startswith('; behind')
+            self.item(r['name'], 'you' if behind else 'done' if (added or told.startswith('; now') or brought) else 'ready',
+                      f'found: {got}' + (', in the fence' if entry is not None and not added else added) + told + brought
+                      + ('' if entry is not None else ' (its recipe doesn\'t start it in the fence)'),
+                      'run setup.cmd' if behind else '')
         for a in agents:
             if not any(r['name'] == a.get('name') for r in self.recipes()):
                 ok = a.get('start') and os.path.isfile(full(a['start'][0]))
@@ -866,8 +882,58 @@ class Setup:
                           + ('; told its folders at each start' if self.tells_folders(a) else
                              '; not told its folders (add <<folders>> to one of its files: docs/setup.md)'))
 
+    def entry_from(self, r, values):
+        """A new agent's entry in the fence's settings, from its recipe: the recipe's values filled in, its files
+        without the recipe's own marks (refresh)."""
+        entry = self.fill(r['fence'], values)
+        for how in (entry.get('files') or {}).values():
+            if isinstance(how, dict):
+                how.pop('refresh', None)
+        env = entry.get('env') or {}
+        for k in [k for k, v in env.items() if '<<tool:' in str(v)]:         # (a tool its recipe names, not here)
+            env.pop(k)
+        return entry
+
+    def bring_up(self, entry, r, values):
+        """One agent already in the fence, brought up to its recipe: the files the recipe gives it that its entry
+        lacks, added; those the recipe keeps current ("refresh": true), made the recipe's again, keeping what the setup
+        added to one (its folders line). Finding only (--check): what is behind, said. Returns it for the report."""
+        files = entry.setdefault('files', {})
+        new, changed = [], []
+        for rel, how in ((r.get('fence') or {}).get('files') or {}).items():
+            if not isinstance(how, dict):
+                continue
+            want = {k: v for k, v in self.fill(how, values).items() if k != 'refresh'}
+            have = files.get(rel)
+            if have is None:
+                new.append(rel)
+                if self.mode != 'check':
+                    files[rel] = want
+            elif how.get('refresh') and isinstance(have, dict):
+                merged = dict(want, **{k: v for k, v in have.items() if k == 'append' and k not in want})
+                if merged != have:
+                    changed.append(rel)
+                    if self.mode != 'check':
+                        files[rel] = merged
+        env = entry.get('env') if isinstance(entry.get('env'), dict) else {}
+        for k, v in ((r.get('fence') or {}).get('env') or {}).items():
+            v = self.fill(v, values)
+            if k not in env and '<<tool:' not in str(v):                     # (a tool it names, once it is here)
+                new.append(f'its {k}')
+                if self.mode != 'check':
+                    env[k] = v
+                    entry['env'] = env
+        if not (new or changed):
+            return ''
+        what = ', '.join(new + changed)
+        if self.mode == 'check':
+            return f'; behind its recipe: {what}'
+        return f'; brought up to its recipe: {what}'
+
     def install_recipe(self, r):
         how = r.get('install') or {}
+        if isinstance(how.get('download'), dict):
+            return self.install_download(r, how['download'])
         argv = how.get('windows' if WIN else 'other')
         if not argv:
             return False
@@ -888,6 +954,32 @@ class Setup:
             self.say(f'  {r["name"]}\'s install ended with {code}.')
         return code == 0
 
+    def install_download(self, r, d):
+        """A recipe's one-file install ({"url": https, "sha256", "to", "readme"}): the file fetched with your yes, kept
+        under the name the recipe gives only if its SHA-256 is the recipe's; else left beside it (.download), unused.
+        A README.md beside it says what it is (its "readme", the address and the SHA-256)."""
+        url, want, dest = str(d.get('url') or ''), str(d.get('sha256') or '').lower(), full(str(d.get('to') or ''))
+        if not (url.startswith('https://') and re.fullmatch(r'[0-9a-f]{64}', want) and d.get('to')):
+            self.say(f'  {r["name"]}: its recipe\'s download needs an https address, a SHA-256 and where it goes.')
+            return False
+        self.say(f'  {r["name"]}: {r.get("about") or ""}\n  It would fetch {url}\n  to {dest}, kept only if its '
+                 f'SHA-256 is {want}.')
+        if not self.yes(r['id'], f'Install {r["name"]}?'):
+            return False
+        got = self.download(url, dest + '.download')
+        if not got:
+            return False
+        have = file_sha256(got)
+        if have != want:
+            self.say(f'  {r["name"]}: what came has SHA-256 {have}, not {want}: not used (left as {got}).')
+            return False
+        os.replace(got, dest)
+        with open(os.path.join(os.path.dirname(dest), 'README.md'), 'w', encoding='utf-8', newline='\n') as f:
+            f.write(f'# {r["name"]}\n\n{d.get("readme") or r.get("about") or ""}\n\n- From: {url}\n- SHA-256: {want} '
+                    '(checked when PocketGod\'s setup fetched it)\n')
+        self.say(f'  {r["name"]}: {dest} (its SHA-256 checked).')
+        return True
+
     def checked(self, r):
         """A recipe's "check": a program it needs, asked (its "argv", <<needs>> in it), and the words its answer has
         when the thing is there (an extension a program lists, say)."""
@@ -901,14 +993,21 @@ class Setup:
         return None
 
     def tool_recipe(self, r, got):
+        """A tool a recipe names: found (or installed, with your yes) and said. Returns its path, or None."""
         got = got or self.checked(r)
         if not got and self.mode != 'check' and self.install_recipe(r):
             got = self.found_by(r.get('find')) or self.checked(r)
         if got:
-            self.item(r['name'], 'ready', f'found: {got}' + (f'. {r["note"]}' if r.get('note') else ''))
+            want = str(((r.get('install') or {}).get('download') or {}).get('sha256') or '').lower()
+            mark = ''
+            if want and os.path.isfile(got):
+                mark = ', the build its recipe names' if file_sha256(got) == want else \
+                    ', not the build its recipe names (another SHA-256): it is used as it is'
+            self.item(r['name'], 'ready', f'found: {got}{mark}' + (f'. {r["note"]}' if r.get('note') else ''))
         else:
             self.item(r['name'], 'you' if self.mode != 'ask' else 'skipped', 'not on this computer',
                       self.need_yes(r['id']) if r.get('install') else 'its recipe has no way to install it')
+        return got
 
     def step_tailscale(self):
         t = discover.tailnet(PHONE_PORT)

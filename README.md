@@ -29,21 +29,21 @@ install) that is your phone's only way in. It works with any model server that s
 servers do, and with any agent that keeps chats and runs. Nothing in it is tied to one model or one agent.
 
 > [!NOTE]
-> PocketGod is young (version 0.0.15): built first for one person's computer and phones, then shared. Expect rough
+> PocketGod is young (version 0.0.16): built first for one person's computer and phones, then shared. Expect rough
 > edges, and say what you find in an issue.
 
-### 🆕 New in 0.0.15
+### 🆕 New in 0.0.16
 
-- **One setup for any computer.** `setup.cmd` (or `setup.sh`) asks only what you alone can answer, finds the rest,
-  installs what's missing only with your yes (Python, a model and its engine, Tailscale and its Serve), and writes a
-  report. [How](docs/setup.md)
-- **Paths agents never read.** Name your keys and secrets once: they are labelled so nothing in the fence can read
-  them, and PocketGod never opens them or mentions them to agents.
-- **Every world at one size and one frame rate**, all the time: no world draws smaller or slower than another. The
-  heaviest were made lighter to fit, with no visible change. They always look alive, model or not.
-- **Less said twice**, on every screen: cleaner Settings, a simpler chat sheet, one way to each thing.
+- **Photos reach your agents in the fence, and their tools start there**: two things Python does on Windows (private
+  folders, and the pipes it starts programs with) now work inside it.
+- **Agents run commands in the fence**, with BusyBox for Windows as their shell (Git's bash can't start inside). The
+  setup fetches it with your yes, checked against its SHA-256.
+- **Allow once holds the command**, and the chat shows it waiting until you answer.
+- **Thinking, folded**: each step's thinking in a fold of its own, as it comes, for agents too, however the model
+  writes it.
+- **Contour**, a new world drawn as its lines alone, white on black; and no seam in what any world's ring reflects.
 
-Sixteen worlds behind the app since 0.0.14, each its own sky, floor, ring and particles. [See them](#-make-it-yours)
+Seventeen worlds behind the app, each its own sky, floor, ring and particles. [See them](#-make-it-yours)
 
 All changes: [CHANGELOG.md](CHANGELOG.md).
 
@@ -62,7 +62,7 @@ All changes: [CHANGELOG.md](CHANGELOG.md).
 - 📎 **Photos and text files** go with a message.
 - 🤖 **Its own agent**, for whoever has none: your model, your files, your skills, the web and commands (those two ask
   you first). [More](docs/harness.md)
-- 🌌 **Make it yours**: sixteen worlds, each its own scene behind the app (sky, floor, the ring and what drifts
+- 🌌 **Make it yours**: seventeen worlds, each its own scene behind the app (sky, floor, the ring and what drifts
   through it), with the app's colors to match. [See them](#-make-it-yours)
 - 📱 **iPhone and Android**, the same app on both, each built for the phones you name.
 
@@ -75,8 +75,8 @@ for your phone's model and its iOS or Android version.
 
 | For | What you make | How |
 | --- | --- | --- |
-| iPhone, iOS 16 or newer | `dist/PocketGod-0.0.15.ipa`, for your iPhone and its iOS | [Name it in `devices.json`](#-built-for-your-phone), then `npm run build` and `npm run ipa` (LLVM 15 or newer; no Mac, no Xcode). Then [sideload it](#iphone) |
-| Android 10 or newer | `dist/PocketGod-0.0.15.apk`, for your phone and its Android | Name it in `devices.json`, then `npm run build` and `npm run apk` (the Android SDK's build tools and a JDK; no Android Studio). Then [install it](#android) |
+| iPhone, iOS 16 or newer | `dist/PocketGod-0.0.16.ipa`, for your iPhone and its iOS | [Name it in `devices.json`](#-built-for-your-phone), then `npm run build` and `npm run ipa` (LLVM 15 or newer; no Mac, no Xcode). Then [sideload it](#iphone) |
+| Android 10 or newer | `dist/PocketGod-0.0.16.apk`, for your phone and its Android | Name it in `devices.json`, then `npm run build` and `npm run apk` (the Android SDK's build tools and a JDK; no Android Studio). Then [install it](#android) |
 | Your computer: Windows, macOS or Linux | This repository ([zip](https://github.com/christophervcerrachio/pocket-god/archive/refs/heads/main.zip), or `git clone`) | Python 3.10 or newer; nothing to install |
 
 How, step by step: [Building from source](#-building-from-source) and [docs/building.md](docs/building.md).
@@ -155,7 +155,7 @@ The `.ipa` you built (`dist/`) is unsigned, for sideloading, and installs on the
 
 ### Android
 
-1. Copy the `.apk` you built (`dist/PocketGod-0.0.15.apk`) to the phone (a cable, a cloud drive, or the phone's
+1. Copy the `.apk` you built (`dist/PocketGod-0.0.16.apk`) to the phone (a cable, a cloud drive, or the phone's
    browser).
 2. Open it. Android asks once to let that app (Files, or the browser) install apps: allow it.
 3. Install, and open **PocketGod**.
@@ -242,13 +242,13 @@ phone. [More](docs/phone-files.md)
 
 ## 🎨 Make it yours
 
-<p align="center"><img src="docs/assets/palettes.jpg" width="820" alt="The sixteen worlds, as Settings, Colors names them: Gilded, a gold ring over a checkered floor at dusk; Ember, a ring of cooling lava over a lava field; Glacier, an ice ring over a frozen lake; Jade; Amethyst, a cut gem under a nebula; Sakura, a pearl ring over a pond; Abyss, on the seabed; Saffron, a rope of gold; Noir; Synthwave, a neon ring on the grid; Dune; Aurora, obsidian under the northern lights; Crimson, red lacquer and gold leaf under a blood moon; Rose Gold; Midnight; Matcha"></p>
+<p align="center"><img src="docs/assets/palettes.jpg" width="820" alt="The seventeen worlds, as Settings, Colors names them: Gilded, a gold ring over a checkered floor at dusk; Ember, a ring of cooling lava over a lava field; Glacier, an ice ring over a frozen lake; Jade; Amethyst, a cut gem under a nebula; Sakura, a pearl ring over a pond; Abyss, on the seabed; Saffron, a rope of gold; Noir; Synthwave, a neon ring on the grid; Dune; Aurora, obsidian under the northern lights; Crimson, red lacquer and gold leaf under a blood moon; Rose Gold; Midnight; Matcha; Contour, the grid, its sun and its ring drawn as their lines alone, white on black"></p>
 
-Sixteen worlds in **Settings, Colors**. Each palette changes the scene behind every screen: its sky (dusk, clouds,
+Seventeen worlds in **Settings, Colors**. Each palette changes the scene behind every screen: its sky (dusk, clouds,
 hills, a nebula, the northern lights, the sea from below), its floor (a checkerboard, a lava field, a frozen lake, a
 pond, the seabed, dunes, tatami), the ring's material (gold, lava, ice, jade, a cut gem, glass, neon, obsidian, pearl,
 red lacquer with gold leaf) and what moves through it (embers flung off the spinning ring, snow, petals, bubbles,
-fireflies, shooting stars). The scene is ray-traced live on your phone's graphics chip, and the app's colors follow
+fireflies, shooting stars); one, Contour, is drawn as its lines alone. The scene is ray-traced live on your phone's graphics chip, and the app's colors follow
 the world, every word kept readable. Always night, always dark.
 
 ## 🔄 Updating

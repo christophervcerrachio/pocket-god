@@ -23,7 +23,9 @@
  *   t: [hue light, hue dark, chroma ×]   the tint (Gilded's: 48.5 and 71.6, a deep amber and a gold)
  *   u: [hue, chroma ×]      your messages' bubbles (Gilded's: 265, blue)
  *   world: {sky, floor, ring, heart: the kinds; skyTop, skyMid, skyHor, floorA, floorB, ringA, heartC ...: colours;
- *           shape: [the ring's radius, its tube's, the heart's, facets]; parts: {kind, count, a, b, size, speed}}
+ *           shape: [the ring's radius, its tube's, the heart's, facets]; parts: {kind, count, a, b, size, speed};
+ *           lines: drawn as its lines alone (Contour); shows: {skyTop, skyMid, skyHor, floorA, floorB} how it looks on
+ *           screen when that isn't its colours, for its glass and the sky drawn where the scene can't be}
  *           (scene.js: THEME and theme() say each value)
  *
  * window.PG_PALETTES: list, get(id), current(), apply(id), css(id), scene(id) (the world), swatch(id) (its picture).
@@ -171,6 +173,22 @@
         ringA: [0.40, 0.55, 0.22], ringB: [0.10, 0.14, 0.06], ringP: 1, heartC: [0.96, 1.0, 0.82],
         shape: [1.13, 0.22, 0.42, 0], look: [0.3, 0.2, 1, 0],
         parts: { kind: 'fireflies', count: 60, a: [0.95, 1.0, 0.55], size: 0.018, speed: 1 } } },
+    // Contour: a world drawn as its lines alone, white on black (lines: where the traced picture's brightness changes,
+    // scene.js's COMP_FRAG). Made from the check's picture of where two rays a pixel differ from one. Under the lines,
+    // Synthwave's kinds, whose sun, hills, grid, neon ring and chrome heart give the most lines; its floor a matte one
+    // (a mirror's sun and ring, drawn as lines, cut a hole in the grid); shows: how it looks on screen (black), for its
+    // glass and its fallback.
+    { id: 'contour', name: 'Contour', n: [250, 0], t: [250, 250, 0], u: [250, 0],
+      world: { sky: 'synth', floor: 'grid', ring: 'neon', heart: 'chrome', lines: true,
+        shows: { skyTop: [0.0, 0.0, 0.0], skyMid: [0.004, 0.004, 0.005], skyHor: [0.03, 0.03, 0.034],
+          floorA: [0.0, 0.0, 0.0], floorB: [0.01, 0.01, 0.012] },
+        skyTop: [0.02, 0.0, 0.05], skyMid: [0.22, 0.02, 0.32],
+        skyHor: [1.1, 0.18, 0.60], sunCol: [1.0, 0.56, 0.76], stars: 0.35,
+        accA: [1.5, 1.05, 0.25], accB: [1.3, 0.12, 0.55], accAmt: 0.6,
+        floorA: [0.02, 0.0, 0.05], floorC: [1.0, 0.18, 0.85], floorScale: 1.0, floorGloss: 0,
+        ringA: [1.0, 0.22, 0.85], ringB: [0.35, 0.9, 1.0], heartC: [0.3, 1.0, 1.0],
+        shape: [1.15, 0.13, 0.42, 0], look: [0.5, 0.16, 1, 0],
+        parts: { kind: 'motes', count: 90, a: [0.85, 0.9, 1.0], size: 0.008, speed: 0.6 } } },
   ];
   const BASE = { n: 266, tl: 48.5, td: 71.6, u: 265 };
   const GROUPS = {
@@ -267,7 +285,7 @@
     // The tint: its hue, then as dark (or light) as reading it on the glass, over this palette's scene, needs.
     const first = (v) => { let rgb = null; recolor(v, (c) => { rgb = rgb || c; return c; }); return rgb; };
     const glassOver = (scene) => (day ? mixRgb(scene, [255, 255, 255], 0.8) : mixRgb(scene, neutral(first(b['--glass']) || [42, 58, 104]), 0.84));
-    const wo = p.world;
+    const wo = Object.assign({}, p.world, p.world.shows || {});       // (how it looks on screen, when not its colours)
     const behind = day ? shown(wo.floorA) : shown(wo.skyHor);          // (the worst place behind a pane, by night)
     const glass = glassOver(behind);
     const hue = day ? tl : td;

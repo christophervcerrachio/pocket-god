@@ -33,10 +33,11 @@ sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 WIN = os.name == 'nt'
-if WIN and os.environ.get('POCKET_GOD_FENCED') == '1':    # (started with -I, so without the site folder's own copy)
-    sys.path.insert(0, os.path.join(HERE, 'fenced_site'))
-    import sitecustomize as _fenced_site  # noqa: E402
-    _fenced_site.keep_private_folders_usable()
+if WIN and os.environ.get('POCKET_GOD_FENCED') == '1':    # (started with -I: the fence's start-up file loaded here,
+    import importlib.util                                  # by its path, as no install's own sitecustomize can shadow)
+    _spec = importlib.util.spec_from_file_location('pocket_god_fenced_site',
+                                                   os.path.join(HERE, 'fenced_site', 'sitecustomize.py'))
+    _spec.loader.exec_module(importlib.util.module_from_spec(_spec))
 
 
 def out(obj, stream=None):

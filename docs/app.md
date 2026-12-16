@@ -156,11 +156,11 @@ own notice, and with no crash or memory report on the phone. Nothing the page us
 
 ## In 0.0.6
 
-- **Colors** (Settings): sixteen palettes, each a little scene of its own (its sky, its floor, its ring and heart);
+- **Colors** (Settings): seventeen palettes (Contour since 0.0.16), each a little scene of its own (its sky, its floor, its ring and heart);
   the one picked colours everything at once (the interface in one step; the scene eases to it over 0.9 s) and is kept
   on the phone (`pg.palette`, read in the page's head before anything is drawn). Light or dark follows the phone.
   `design.md`, "The palettes".
-- **The fence**: Settings, Your computer has the fence's row ("Fenced", "The fence didn't hold", "Checking the
+- **The fence**: Settings, Computer has the fence's row ("Fenced", "The fence didn't hold", "Checking the
   fence", "The fence needs you once"); its sheet says what the fence tried from inside, each place and its result,
   what runs inside, what it can't do, and the administrator's script (Copy) while it is needed (`fence.md`). New chat
   marks each agent "Fenced" or "Not fenced"; one outside the fence can't be picked (a note says why) and its chats
@@ -171,11 +171,39 @@ own notice, and with no crash or memory report on the phone. Nothing the page us
 - **The paperclip**: a photo (4 at most, as before) or a text file (6 at most, 300 kB each, UTF-8) with a message; a
   file goes in the message as `[File: <name>]` and its text in a fenced block. Other files are named as not added.
 
+## In 0.0.16
+
+- **The computer.** Every line says "the computer" where it said "your computer" ("My agent wants to run a command
+  on your computer" read oddly); the setup's first step and the
+  settings' group are headed "Computer". The one-line pitch on the first screen keeps "Your computer's models and
+  agents, on your phone.". PocketGod's own messages to the phone say the same.
+- **Allow once, seen to hold.** When agents ask before running a tool (`approval.request`), the tool's row (the one
+  the question names by `tool_call_id`, else the last) stops spinning and counting: "Waiting for you", in amber, until
+  you answer. Allow once: it runs from then, its time counted from the answer. Deny: "Denied", and it never ran (its
+  agent then says it ended). A run that ends while one waits leaves it plain.
+- **Thinking, folded, for agents too, as it comes**, each step's in a fold of its own in the chat:
+  - A fold for each step of a turn, where that step's thinking came: thinking goes on in the step's fold until a tool
+    or the answer comes after it, then the next step's opens a fold of its own.
+  - Thinking agents send as it comes (`reasoning.delta`: PocketGod's own agent, from its model's
+    `reasoning_content` or `<think>`) shimmers ("Thinking") as it comes, then says how long it took; a step's thinking
+    sent at once (`reasoning.available`) is folded the same way.
+  - A model whose chat template opens `<think>` itself starts its answer mid-thought and ends the thought with a lone
+    `</think>`: the text shown so far leaves the answer for a fold when the tag comes, and no tag is shown. So is
+    `<think>...</think>` at the start of agents' answers (0.0.15 folded it only in a chat with a model).
+  - A chat from its history: each step's thinking in its fold before its tools, from `reasoning`, or
+    `reasoning_content`, or the tags in its text; no tag left in an answer. A chat kept on the phone, the same.
+  - `thinkSplitter()` in `app.js` reads the tags as the text comes (a piece that could be the start of a tag waits
+    for the next one); `splitThought()` does a whole text.
+
+- **Contour**, a seventeenth palette: a world drawn as its lines alone, white on black (`design.md`, the palettes);
+  its interface grey, as Noir's.
+- **No seam in what a ring reflects**, in any world (`design.md`, the scene).
+
 ## In 0.0.15: what was said twice
 
 An awkwardness check of every screen and every state they show (the chats, a chat, New chat, the sheets, Settings,
 the endpoints, the setup, the start notice; the model loading, none running, the fence failed, the computer out of
-reach, no chats yet), focused on what is said twice (the owner, 15 Dec 16:05). Each screen was pictured and its
+reach, no chats yet), focused on what is said twice. Each screen was pictured and its
 words listed (the screen on top only), and each decision is kept by a check that fails on 0.0.14's page. One fact in
 one place, one way to each action:
 
@@ -203,12 +231,15 @@ one place, one way to each action:
 - **A chat**: back (or swipe from the left edge), the chat's name and who it is with ("<agent> · <model>", the
   model's light beside it; a tap opens the chat's sheet), New chat. Under the bar, the strip (below) when something
   is in the way or the chat's model is coming up. Your messages on the right in blue, each saying what became of it
-  (Sending, Sent, Sends when ... is ready, Not sent with Try again); the other side's turns: thinking folded into one
-  line ("Thinking" while it comes, then how long it took), each tool as one line (what it ran, its time and a
-  spinner, then a tick or a cross) that opens to what came back, the answer in a bubble, in Markdown (code with Copy,
-  links to Safari, pictures shown), waiting with three dots, growing as it is written, Copy under it when done; a
-  card when your agent asks before a risky command ("<name> wants to run this command", what it is, Allow once,
-  Deny; it glows until answered); a note when a run stops or fails. New, at the foot, when more came below where you
+  (Sending, Sent, Sends when ... is ready, Not sent with Try again); the other side's turns: each step's thinking
+  folded into one line ("Thinking" while it comes, then how long it took; 0.0.16: a fold for each step, before its
+  tools, below), each tool as one line (what it ran, its time and a spinner, then a tick or a cross) that opens to
+  what came back, the answer in a bubble, in Markdown (code with Copy, links to Safari, pictures shown), waiting with
+  three dots, growing as it is written, Copy under it when done; a card when your agent asks before a risky command
+  ("<name> wants to run this command", what it is, Allow once, Deny; it glows until answered), while the tool it asks
+  about waits: "Waiting for you" where its spinner and time would be, until you answer (0.0.16: it spun and counted
+  before, as if it already ran); Allow once starts it, its time from then; Deny marks it Denied; a note when a run
+  stops or fails. New, at the foot, when more came below where you
   scrolled to. The box: the camera (up to 4 photos), the message, Send, which is Stop while an answer comes. `/` at
   the start lists the skills; typing narrows them; a tap writes one in. What you were writing (or waiting) is kept
   when you leave the chat, and back in the box when you return. The box says "Message" (0.0.15: the bar names who
@@ -232,7 +263,7 @@ one place, one way to each action:
   failed, resting, a note): not "is ready" when the running one's row says Running (0.0.15). A start or stop asked
   from here shows its steps, each ticked off as the computer says it is done (`A start, step by step`, below). It is looked at every 2 s while open, every second
   while a start goes on.
-- **Settings**: your computer: how it is ("Connected" alone; or what is wrong, with Try again), its address
+- **Settings**: Computer: how it is ("Connected" alone; or what is wrong, with Try again), its address
   (Change), the fence's row, and Models (the model sheet; the one running by name, else how many); the phone key
   (Save key once a new one is typed; it checks it and says so); Colors (the swatch picked is marked: its name isn't
   over them again); this phone's files; under Advanced, Endpoints; the app's version and PocketGod's on the computer.
@@ -258,11 +289,11 @@ light ripples, and the phone taps.
 
 | When | It says | Its button |
 | --- | --- | --- |
-| nothing at the address answers | Can't reach your computer (Tailscale, here and there) | Try again |
-| the door answers 502 (Serve, with PocketGod not running) | PocketGod isn't running on your computer | |
-| no phone key / a wrong one | PocketGod on your computer needs your phone key / That phone key is wrong | Settings |
+| nothing at the address answers | Can't reach the computer (Tailscale, here and there) | Try again |
+| the door answers 502 (Serve, with PocketGod not running) | PocketGod isn't running on the computer | |
+| no phone key / a wrong one | PocketGod on the computer needs your phone key / That phone key is wrong | Settings |
 | in a chat: its endpoint not answering, turning its key away, or not a model or agent | in those words | Try again / Settings |
-| in a chat with the model on the computer, none running (with no launchers to start one) | No model is running on your computer | |
+| in a chat with the model on the computer, none running (with no launchers to start one) | No model is running on the computer | |
 | a start or stop asked from this phone, going on (the card: and Ready for 4.5 s when it went well) | the step it is at, with its time | Details (the model sheet) |
 | the model on the computer: none running, starting, stopping, failed, a job holding the GPU | in plain words, from its launcher and status | Start / Model |
 
@@ -274,7 +305,7 @@ app comes back to the screen or the chats are pulled down.
 Asked from the model sheet or New chat (`POST /pocket-god/models/start`, `pc-side.md`), then followed through
 `GET /pocket-god/models` every second until it ends:
 
-1. Sending to your computer, until it answers; 202 is "Your computer got it" (a tick, the time it took).
+1. Sending to the computer, until it answers; 202 is "The computer got it" (a tick, the time it took).
 2. Stopping the running one, while `doing.step` is `stopping` (only when one ran).
 3. Starting the new one, while `doing.step` is `starting` (its launcher's window opening, until its port answers).
 4. Loading it, while it runs and its status says `starting` ("It loads in ...", from the settings).

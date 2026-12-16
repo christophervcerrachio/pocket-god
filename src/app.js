@@ -1,6 +1,6 @@
 'use strict';
 /*
- * PocketGod: the models and agents on your computer, from your phone, over your Tailscale network.
+ * PocketGod: the models and agents on the computer, from your phone, over your Tailscale network.
  *
  * The page opens as if from the computer's address (in the phone's app, iPhone or Android: the one typed the first
  * time it opens), so everything the computer shares through Tailscale Serve there is the page's own: no other site is
@@ -150,12 +150,12 @@ function baseOf(address) {
 
 /* The ring and its heart over a floor under a night sky: each palette a world of its own, its particles moving over it
    (scene.js draws them; palettes.js says each world). How it is drawn:
-   - Every world is drawn the same way at all times (DRAW, as the owner asked on 15 Dec at 16:05: all themes the same
-     resolution and frame rate, at all times): its picture one pixel for each of the screen's points, two rays a pixel
-     where the ring or the heart is (or is reflected), at most 60 frames a second, while the ring moves, at rest,
-     between two worlds, whatever the model is doing. No world draws smaller or larger, or sharper at rest. A world
-     too heavy for that is made lighter instead: check_scene_0_0_15.py measures every world, present and future,
-     against a plain one (docs/design.md, "One size and one frame rate").
+   - Every world is drawn the same way at all times (DRAW: every world at the same resolution and frame rate, at all
+     times): its picture one pixel for each of the screen's points, two rays a pixel where the ring or the heart is (or
+     is reflected), at most 60 frames a second, while the ring moves, at rest, between two worlds, whatever the model is
+     doing. No world draws smaller or larger, or sharper at rest. A world too heavy for that is made lighter instead:
+     check_scene_0_0_15.py measures every world, present and future, against a plain one (docs/design.md, "One size and
+     one frame rate").
    - The ray tracer draws into that picture (a texture), and only when something in it changes: while the ring turns,
      a world gives way to another, or the heart glows. Every frame (60 a second at most), the picture is put on the
      screen, stretched smoothly to the phone's own pixels, and the world's particles are drawn over it there.
@@ -167,12 +167,12 @@ function baseOf(address) {
    (about a turn and a quarter a second). It takes a new hold quickly (about a fifth of a second), and keeps its
    momentum: back to level, it slows over a second or two and stops; tilted the other way, it brakes and turns back;
    tilted another way, the old spin dies away as the new one grows. The tilt is gravity's, in the phone's own axes, so
-   walking or turning round with the phone held still moves nothing (the owner, 0.0.10: "i want ONLY the phone's
-   orientation to affect the ring's rotation/speed"). Gravity comes from the iPhone app at each frame (pgMotion:
+   walking or turning round with the phone held still moves nothing (since 0.0.10: only the phone's orientation
+   turns the ring). Gravity comes from the iPhone app at each frame (pgMotion:
    CoreMotion's); in Safari, from the page's own reading of the motion (after a first tap, as iOS asks). The glass over
    the scene catches its light as the phone tilts (--sheen-x, --sheen-y, moved at most eight times a second). With
    Reduce Motion the ring holds still and no particles move. The world always looks alive: nothing greys when no model
-   runs or the computer is out of reach (the owner, 15 Dec 16:05); its heart glows while a model is starting or
+   runs or the computer is out of reach; its heart glows while a model is starting or
    working, and it flares once when one is ready. Where WebGL is missing, a still gradient stands in. */
 const MOTION = { latest: null, take: null };       // (readings that came before the scene was made: the newest one)
 window.pgMotion = (...r) => { MOTION.latest = r; if (MOTION.take) MOTION.take(); };
@@ -508,11 +508,11 @@ function noteAnswer(ep, r) {
 function errorText(r, ep, doing) {
   const e = (r.data && r.data.error) || {};
   const name = ep ? ep.name : 'PocketGod';
-  if (r.offline) return `Couldn't reach your computer, so ${doing} didn't happen. Check that Tailscale is on.`;
+  if (r.offline) return `Couldn't reach the computer, so ${doing} didn't happen. Check that Tailscale is on.`;
   if (e.type === 'key') return 'Your phone key is missing or wrong: type it in Settings.';
-  if (e.type === 'endpoint_off') return `${name} isn't answering on your computer, so ${doing} didn't happen.`;
-  if (e.type === 'no_model') return `No model is running on your computer, so ${doing} didn't happen: start one.`;
-  if (e.type === 'not_fenced') return `${name} isn't inside PocketGod's fence on your computer, so ${doing} didn't happen.`;
+  if (e.type === 'endpoint_off') return `${name} isn't answering on the computer, so ${doing} didn't happen.`;
+  if (e.type === 'no_model') return `No model is running on the computer, so ${doing} didn't happen: start one.`;
+  if (e.type === 'not_fenced') return `${name} isn't inside PocketGod's fence on the computer, so ${doing} didn't happen.`;
   if (e.type === 'endpoint_key' || r.status === 401 || r.status === 403) return `${name} turned the key away: check it in Settings.`;
   if (r.status === 429) return `${name} is busy with other work: try again in a moment.`;
   if (e.code === 'permission_denied' || String(e.message || '').includes('permission_denied')) {
@@ -520,7 +520,7 @@ function errorText(r, ep, doing) {
   }
   if (r.status === 404) {
     return `${name} has nothing there (404), so ${doing} didn't happen: ` + (ep && ep.via === 'helper'
-      ? 'check it in PocketGod\'s settings on your computer.' : 'check its address in Settings.');
+      ? 'check it in PocketGod\'s settings on the computer.' : 'check its address in Settings.');
   }
   return (typeof e === 'string' ? e : e.message) || `${name} answered ${r.status || 'nothing'}, so ${doing} didn't happen.`;
 }
@@ -607,9 +607,9 @@ const media = new Map();
 function mediaHtml(path) {
   const clean = path.replace(/[.,;:)\]]+$/, '');
   if (/\.(png|jpe?g|gif|webp)$/i.test(clean) && helper.state === 'ok' && helper.pictures) {
-    return `<img class="pic" data-path="${esc(clean)}" alt="A picture on your computer"${media.get(clean) ? ` src="${media.get(clean)}"` : ''}>`;
+    return `<img class="pic" data-path="${esc(clean)}" alt="A picture on the computer"${media.get(clean) ? ` src="${media.get(clean)}"` : ''}>`;
   }
-  return `<span class="file">A file on your computer: <code>${esc(clean)}</code></span>`;
+  return `<span class="file">A file on the computer: <code>${esc(clean)}</code></span>`;
 }
 async function showPictures(root) {
   for (const img of root.querySelectorAll('img.pic[data-path]:not([src])')) {
@@ -626,7 +626,7 @@ async function showPictures(root) {
     } catch {
       media.delete(path);
       for (const same of document.querySelectorAll('img.pic[data-path]:not([src])')) {
-        if (same.dataset.path === path) same.replaceWith(el('span', 'file', `A picture on your computer that couldn't be shown: <code>${esc(path)}</code>`));
+        if (same.dataset.path === path) same.replaceWith(el('span', 'file', `A picture on the computer that couldn't be shown: <code>${esc(path)}</code>`));
       }
     }
   }
@@ -888,14 +888,14 @@ function modelLook() {
   }
   if (!m.running) {
     return m.state === 'starting' ? { state: 'starting', name: 'A model', line: 'Starting', sentence: 'A model is starting.' }
-      : { state: 'stopped', name: 'No model running', line: 'Start one to chat', sentence: 'No model is running on your computer.' };
+      : { state: 'stopped', name: 'No model running', line: 'Start one to chat', sentence: 'No model is running on the computer.' };
   }
   const look = {
     ready: ['Ready', `${name} is ready.`],
     starting: [`Loading${loads}`, `${name} is loading${loads}.`],
     sleeping: ['Resting: a message starts it', `${name} is resting: your next message starts it again.`],
     stopping: ['Stopping', 'The model is stopping.'],
-    failed: ['Didn\'t start', 'The model didn\'t start: look at its window on your computer.'],
+    failed: ['Didn\'t start', 'The model didn\'t start: look at its window on the computer.'],
   }[m.state] || ['Ready', `${name} is ready.`];
   return { state: m.state, name, line: m.note || look[0], sentence: m.note || look[1], busy: m.busy, note: m.note };
 }
@@ -926,9 +926,9 @@ function swFollow() {
   if (last && !last.ok) { swEnd(false, last.message); return; }
   if (phase === 'done') { swEnd(true); return; }
   if (sw.action === 'start' && !m.doing && last && m.running === sw.model && m.state === 'failed') {
-    swEnd(false, `${sw.name} didn't start: look at its window on your computer.`);
+    swEnd(false, `${sw.name} didn't start: look at its window on the computer.`);
   } else if (sw.action === 'start' && !m.doing && last && !m.running && Date.now() - sw.phaseAt > 10000) {
-    swEnd(false, `${sw.name} stopped as it started: look at its window on your computer.`);
+    swEnd(false, `${sw.name} stopped as it started: look at its window on the computer.`);
   }
 }
 function swEnd(ok, message) {
@@ -979,7 +979,7 @@ async function askSwitch(action, model, force) {
   if (r.data && r.data.doing) helper.models = Object.assign({}, m, { doing: r.data.doing });
   swFollow();
   swWatch();
-  setTimeout(paint, 1700);                       // (then "Your computer got it" gives way to the step it is at)
+  setTimeout(paint, 1700);                       // (then "The computer got it" gives way to the step it is at)
   paint();
   return null;
 }
@@ -991,7 +991,7 @@ function swSteps() {
   let at = sw.end && sw.ok ? order.length : order.indexOf(sw.end ? sw.failedAt : sw.phase);
   if (at < 0) at = sw.phase === 'done' ? order.length : 0;
   const words = {
-    sent: ['Sending to your computer', 'Your computer got it'],
+    sent: ['Sending to the computer', 'The computer got it'],
     stop: [`Stopping ${sw.from || !starting ? sw.fromName : 'the running model'}`, `Stopped ${sw.from || !starting ? sw.fromName : 'the running model'}`],
     open: [`Starting ${sw.name}`, `Started ${sw.name}`],
     load: [`Loading ${sw.name}`, `${sw.name} is ready`],
@@ -1037,23 +1037,23 @@ function swLine() {
   if (sw.end && sw.ok) return { state: 'ready', name: sw.action === 'start' ? sw.name : 'The model stopped', line: sw.action === 'start' ? 'Ready' : 'Nothing running now' };
   const cur = swSteps().find((s) => s.state === 'busy' || s.state === 'bad');
   if (cur && cur.state === 'bad') return { state: 'failed', name: sw.name, line: plain(cur.sub || 'It didn\'t work.', 120), bad: true };
-  if (sw.got && Date.now() - sw.got < 1600) return { state: 'starting', name: sw.name, line: 'Your computer got it', got: true, going: true };
-  const word = !cur ? 'Working' : { sent: 'Sending to your computer', stop: 'Stopping the running model', open: 'Starting', load: 'Loading' }[cur.key];
+  if (sw.got && Date.now() - sw.got < 1600) return { state: 'starting', name: sw.name, line: 'The computer got it', got: true, going: true };
+  const word = !cur ? 'Working' : { sent: 'Sending to the computer', stop: 'Stopping the running model', open: 'Starting', load: 'Loading' }[cur.key];
   return { state: 'starting', name: sw.name, line: word, since: cur && cur.since, going: true };
 }
 
-/* The status card, on top of the chats: the one thing to know now (your computer out of reach, PocketGod there off,
+/* The status card, on top of the chats: the one thing to know now (the computer out of reach, PocketGod there off,
    its key) or else the model: how it is, a start going on step by step, or none running with Start beside it. */
 function statusLook() {
-  if (reach === 'none') return { state: 'off', name: 'Can\'t reach your computer', line: 'Is Tailscale on, here and there?', act: 'Try again', go: retry, bad: true };
-  if (helper.state === 'off') return { state: 'off', name: 'PocketGod isn\'t running', line: 'Open it on your computer.', act: 'Try again', go: retry, bad: true };
+  if (reach === 'none') return { state: 'off', name: 'Can\'t reach the computer', line: 'Is Tailscale on, here and there?', act: 'Try again', go: retry, bad: true };
+  if (helper.state === 'off') return { state: 'off', name: 'PocketGod isn\'t running', line: 'Open it on the computer.', act: 'Try again', go: retry, bad: true };
   if (helper.state === 'key') return { state: 'off', name: 'That phone key is wrong', line: 'Type the one its window shows.', act: 'Fix it', go: () => goSettings(true), bad: true };
-  if (helper.state === 'nokey' && endpoints().length) return { state: '', name: 'PocketGod needs your phone key', line: 'Its window on your computer shows it.', act: 'Type it', go: () => goSettings(true) };
-  if (!looked) return { state: 'checking', name: 'Your computer', line: 'Checking', going: true };
+  if (helper.state === 'nokey' && endpoints().length) return { state: '', name: 'PocketGod needs your phone key', line: 'Its window on the computer shows it.', act: 'Type it', go: () => goSettings(true) };
+  if (!looked) return { state: 'checking', name: 'The computer', line: 'Checking', going: true };
   const f = fenceOn();
-  if (f && f.state === 'failed' && f.script) return { state: 'off', name: 'The fence needs you once', line: 'On your computer: double-click fence-admin.cmd and say Yes.', act: 'How', go: openFence, bad: true };
-  if (f && f.state === 'failed') return { state: 'off', name: 'The fence didn\'t hold', line: 'Agents are off on your computer.', act: 'Details', go: openFence, bad: true };
-  if (f && f.state === 'checking') return { state: 'checking', name: 'The fence', line: 'Being set up and proven on your computer', going: true, go: openFence };
+  if (f && f.state === 'failed' && f.script) return { state: 'off', name: 'The fence needs you once', line: 'On the computer: double-click fence-admin.cmd and say Yes.', act: 'How', go: openFence, bad: true };
+  if (f && f.state === 'failed') return { state: 'off', name: 'The fence didn\'t hold', line: 'Agents are off on the computer.', act: 'Details', go: openFence, bad: true };
+  if (f && f.state === 'checking') return { state: 'checking', name: 'The fence', line: 'Being set up and proven on the computer', going: true, go: openFence };
   const s = swLine();
   if (s) return Object.assign(s, { go: openModels });
   const look = modelLook();
@@ -1108,24 +1108,24 @@ function drawStatus() {
 
 /* The strip under a chat's bar: the one thing in the way of this chat, or its model on the way up. */
 function noticeFor(ep) {
-  if (reach === 'none') return { bad: true, ring: 'off', b: 'Can\'t reach your computer.', say: 'Check that Tailscale is on, here and there.', act: 'Try again', go: retry };
+  if (reach === 'none') return { bad: true, ring: 'off', b: 'Can\'t reach the computer.', say: 'Check that Tailscale is on, here and there.', act: 'Try again', go: retry };
   if (ep && ep.via === 'helper') {
-    if (helper.state === 'off') return { bad: true, ring: 'off', b: 'PocketGod isn\'t running on your computer.', say: 'Open it there.', act: 'Try again', go: retry };
-    if (helper.state === 'nokey') return { b: 'PocketGod on your computer needs your phone key.', act: 'Settings', go: () => goSettings(true) };
+    if (helper.state === 'off') return { bad: true, ring: 'off', b: 'PocketGod isn\'t running on the computer.', say: 'Open it there.', act: 'Try again', go: retry };
+    if (helper.state === 'nokey') return { b: 'PocketGod on the computer needs your phone key.', act: 'Settings', go: () => goSettings(true) };
     if (helper.state === 'key') return { bad: true, ring: 'off', b: 'That phone key is wrong.', act: 'Settings', go: () => goSettings(true) };
   }
   if (!ep) return null;
-  if (unfenced(ep)) return { bad: true, ring: 'off', b: `${ep.name} isn't fenced.`, say: 'The phone sends nothing to agents outside PocketGod\'s fence on your computer.', act: 'The fence', go: openFence };
-  if (ep.fenced && ep.state === 'starting') return { ring: 'starting', b: `${ep.name} is starting`, say: 'in the fence on your computer.', going: true };
+  if (unfenced(ep)) return { bad: true, ring: 'off', b: `${ep.name} isn't fenced.`, say: 'The phone sends nothing to agents outside PocketGod\'s fence on the computer.', act: 'The fence', go: openFence };
+  if (ep.fenced && ep.state === 'starting') return { ring: 'starting', b: `${ep.name} is starting`, say: 'in the fence on the computer.', going: true };
   if (ep.fenced && ep.state === 'off') return { bad: true, ring: 'off', b: `${ep.name} didn't start in the fence.`, say: ep.why || '', act: 'The fence', go: openFence };
-  if (ep.state === 'off') return { bad: true, ring: 'off', b: `${ep.name} isn't answering.`, say: 'It may not be running on your computer.', act: 'Try again', go: retry };
+  if (ep.state === 'off') return { bad: true, ring: 'off', b: `${ep.name} isn't answering.`, say: 'It may not be running on the computer.', act: 'Try again', go: retry };
   if (ep.state === 'key') return { bad: true, ring: 'off', b: `${ep.name} turned the key away.`, act: 'Settings', go: () => editEndpoint(ep.id) };
   if (ep.state === 'odd') return { bad: true, ring: 'off', b: `${ep.name} doesn't answer as a model or agent would.`, say: 'Check its address.', act: 'Settings', go: () => editEndpoint(ep.id) };
   if (!cur || !usesLauncher(cur)) return null;
   const s = sw && !(sw.end && sw.ok) ? swLine() : null;     // (a start gone well needs no strip: the header's light shows it)
   if (s) return { ring: s.state, b: s.name, say: s.line, since: s.since, got: s.got, going: s.going, bad: s.bad, act: 'Details', go: openModels };
   const look = modelLook();
-  if (ep.state === 'nomodel' && !look) return { b: 'No model is running on your computer.', say: 'Start one there.' };
+  if (ep.state === 'nomodel' && !look) return { b: 'No model is running on the computer.', say: 'Start one there.' };
   if (!look || (look.state === 'ready' && !look.note)) return null;
   if (look.state === 'stopped') return { ring: 'stopped', b: 'No model running.', act: 'Start one', go: openModels };
   return { bad: look.state === 'failed', ring: look.state, say: look.sentence, going: ['starting', 'stopping'].includes(look.state), act: 'Model', go: openModels };
@@ -1259,8 +1259,8 @@ async function drawChats() {
     empty.append(say);
     if (!eps.length) {
       say.append(el('p', 'big', 'Nothing to talk to yet'),
-        el('p', '', helper.state === 'nokey' ? 'PocketGod is on your computer: type its phone key in Settings, and what it shares shows here.'
-          : 'Add an endpoint: a model or agent your computer shares through Tailscale.'));
+        el('p', '', helper.state === 'nokey' ? 'PocketGod is on the computer: type its phone key in Settings, and what it shares shows here.'
+          : 'Add an endpoint: a model or agent the computer shares through Tailscale.'));
       const b = el('button', 'wide', helper.state === 'nokey' ? 'Type the phone key' : 'Add an endpoint');
       b.type = 'button';
       b.onclick = () => (helper.state === 'nokey' ? goSettings(true) : editEndpoint(null));
@@ -1412,7 +1412,7 @@ $('open-settings').onclick = () => goSettings(false);
 $('new-chat').onclick = () => startNew();
 $('chat-new').onclick = () => startNew();
 
-/* New chat: one agent and one model (the owner's rule). Agents: those your computer shares (PocketGod's own
+/* New chat: one agent and one model (the owner's rule). Agents: those the computer shares (PocketGod's own
    among them when it is on); None (the model alone) only when there is no agent at all. Models: the ones PocketGod
    starts (by their launchers' names), and other models' servers where that agent can use them. Start chat asks the
    computer to start or switch the model when it isn't the one running, and opens the chat as soon as the computer
@@ -1447,11 +1447,11 @@ function modelChoices(agentId) {
 function agentChoices() {
   const out = endpoints().filter((e) => e.kind === 'runs').map((e) => {
     if (unfenced(e)) return { key: e.id, name: e.name, tag: 'Not fenced', cls: 'unfenced', off: true, fenced: false,
-      why: `${e.name} isn't inside PocketGod's fence on your computer, so the phone doesn't use it.` };
+      why: `${e.name} isn't inside PocketGod's fence on the computer, so the phone doesn't use it.` };
     if (e.fenced && e.state === 'starting') return { key: e.id, name: e.name, tag: 'Starting', cls: 'starting', off: true,
-      why: `${e.name} is starting in the fence on your computer.` };
+      why: `${e.name} is starting in the fence on the computer.` };
     if (e.fenced && e.state === 'off') return { key: e.id, name: e.name, tag: 'Didn\'t start', cls: 'failed', off: true,
-      why: `${e.name} didn't start in the fence: ${e.why || 'its window on your computer says why'}.` };
+      why: `${e.name} didn't start in the fence: ${e.why || 'its window on the computer says why'}.` };
     return { key: e.id, name: e.name, fenced: !!e.fenced, plain: true };
   });
   // (every agent the phone uses is fenced, as a rule: "Fenced" on each would say nothing; only beside one that isn't)
@@ -1525,7 +1525,7 @@ $('pick-go').onclick = async () => {
   if (!x || go.classList.contains('busy')) return;
   if (x.kind === 'launcher' && x.launcher !== (helper.models || {}).running) {
     busy(go, true);
-    label(go, 'Sending to your computer');
+    label(go, 'Sending to the computer');
     const why = await askSwitch('start', x.launcher, pickForce);
     busy(go, false);
     if (why === 'busy') {
@@ -1672,9 +1672,12 @@ function typing(t, on) {
     setTimeout(() => b.remove(), reduced.matches ? 0 : 180);
   }
 }
-/* Thinking, folded away: it shimmers while it comes, then says how long it took. */
+/* Thinking, folded away: it shimmers while it comes, then says how long it took. A fold for each step of a turn: a
+   step's thinking goes on in its fold until something else (a tool, the answer) comes after it. */
 function addFold(t, body, live) {
-  if (t.fold) { t.fold.textContent += body; return; }   // (one fold a turn: all its thinking)
+  if (!body) return;
+  const after = t.foldBox && t.foldBox.nextElementSibling;
+  if (t.fold && (!after || after === t.typing)) { t.fold.textContent += body; return; }
   const f = el('div', 'fold' + (live ? ' live' : ''));
   const b = el('button', '', `<span class="label">${live ? 'Thinking' : 'Thought'}</span>` + icon('next'));
   b.type = 'button';
@@ -1689,6 +1692,70 @@ function addFold(t, body, live) {
   t.fold = inner;
   t.foldBox = f;
   t.thinkAt = live ? Date.now() : 0;
+}
+/* Thinking a model writes into its answer's text: between <think> and </think> at its start, or, when its chat template
+   opened the tag itself, all of it before a lone </think>. Fed the text as it comes (end: nothing more comes), it says
+   what each part is: ['think', text], ['text', text], or ['was', text] when the text so far turns out to have been
+   thinking (a lone </think>; text is all of it). A part that could be the start of a tag waits for the next piece. */
+function thinkSplitter() {
+  const OPEN = '<think>', CLOSE = '</think>';
+  let mode = 'start';          // start: nothing yet; think: inside the tag; text: the answer, a lone </think> may come; done
+  let held = '';
+  let seen = '';               // (the answer so far, while a lone </think> could make it thinking)
+  const keep = (str, tag) => { for (let k = Math.min(tag.length - 1, str.length); k > 0; k--) if (tag.startsWith(str.slice(-k))) return k; return 0; };
+  const feed = (piece, end) => {
+    const out = [];
+    let str = held + (piece || '');
+    held = '';
+    while (str) {
+      if (mode === 'start') {
+        const tr = str.replace(/^\s+/, '');
+        if (tr.startsWith(OPEN)) { mode = 'think'; str = tr.slice(OPEN.length); continue; }
+        if (!end && (tr === '' || OPEN.startsWith(tr))) { held = str; break; }
+        mode = 'text';
+        continue;
+      }
+      if (mode === 'done') { out.push(['text', str]); break; }
+      const i = str.indexOf(CLOSE);
+      if (i >= 0) {
+        if (mode === 'think') { if (i) out.push(['think', str.slice(0, i)]); } else out.push(['was', seen + str.slice(0, i)]);
+        seen = '';
+        mode = 'done';
+        str = str.slice(i + CLOSE.length).replace(/^\s+/, '');
+        continue;
+      }
+      const k = end ? 0 : keep(str, CLOSE);
+      const part = str.slice(0, str.length - k);
+      if (part) { out.push([mode === 'think' ? 'think' : 'text', part]); if (mode === 'text') seen += part; }
+      held = str.slice(str.length - k);
+      break;
+    }
+    if (end && held) { out.push([mode === 'think' ? 'think' : 'text', held]); held = ''; }
+    return out;
+  };
+  return { feed, native() { if (mode === 'start') mode = 'done'; } };   // (thinking came apart: no tag in the text)
+}
+/* A whole answer's text, its thinking taken out: { think, text }. */
+function splitThought(text) {
+  let think = '', said = '';
+  for (const [kind, part] of thinkSplitter().feed(text || '', true)) {
+    if (kind === 'text') said += part; else if (kind === 'think') think += part; else { think += part; said = ''; }
+  }
+  return { think, text: said };
+}
+/* What agents say as it comes, its thinking folded: the text shown so far in this step may turn out to have been
+   thinking (a lone </think>), and leaves the answer for a fold. */
+function addSaid(t, piece, end) {
+  t.split = t.split || thinkSplitter();
+  for (const [kind, part] of t.split.feed(piece, end)) {
+    if (kind === 'text') addText(t, part);
+    else if (kind === 'think') addFold(t, part, true);
+    else {
+      if (t.block) { t.block.remove(); t.block = null; t.text = ''; t.shown = t.said.length > 0; }
+      addFold(t, part, true);
+      typing(t, true);
+    }
+  }
 }
 function stopThinking(t) {
   const f = t.foldBox;
@@ -1811,9 +1878,30 @@ function addTool(t, name, what, id, live) {
   toBottom();
   return entry;
 }
+/* A tool its agent asks about before it runs: no spinner, no seconds, "Waiting for you" until you answer. */
+function holdTool(entry) {
+  if (!entry || !entry.box.classList.contains('running')) return null;
+  entry.box.classList.remove('running');
+  entry.box.classList.add('waiting');
+  entry.box.querySelector('.mark').innerHTML = '<span class="wait">Waiting for you</span>';
+  return entry;
+}
+/* Your answer: allowed, it runs now (its seconds from now); denied, it never ran. */
+function freeTool(entry, allowed) {
+  if (!entry || !entry.box.classList.contains('waiting')) return;
+  entry.box.classList.remove('waiting');
+  if (allowed) {
+    entry.at = Date.now();
+    entry.box.classList.add('running');
+    entry.box.querySelector('.mark').innerHTML = `<span class="secs" data-since="${entry.at}" data-after="2"></span><span class="spin" aria-label="Running"></span>`;
+  } else {
+    entry.box.classList.add('denied');
+    entry.box.querySelector('.mark').innerHTML = '<span class="wait">Denied</span>';
+  }
+}
 function finishTool(entry, failed, result, seconds) {
   if (!entry) return;
-  entry.box.classList.remove('running');
+  entry.box.classList.remove('running', 'waiting');
   entry.box.classList.add(failed ? 'failed' : 'done');
   const took = seconds != null ? seconds : entry.live ? (Date.now() - entry.at) / 1000 : 0;
   entry.box.querySelector('.mark').innerHTML = (took >= 1 ? `<span class="secs">${Math.round(took)}s</span>` : '') + icon(failed ? 'x' : 'check')
@@ -1833,12 +1921,15 @@ function addNote(t, text, bad) {
 }
 function noteNow(text) { addNote(newTurn(), text, true); }
 
-/* A question before a run does something: the card glows until you answer, with a nudge from the phone. */
+/* A question before a run does something: the card glows until you answer, with a nudge from the phone. The tool it
+   asks about waits meanwhile, and says so: nothing runs until Allow once (before 0.0.16 its row spun and counted
+   as if it ran). */
 function addApproval(t, e, ep) {
   closeText(t);
   typing(t, false);
+  const held = holdTool((e.tool_call_id && t.tools[e.tool_call_id]) || t.lastTool);
   const card = el('div', 'approval asking');
-  card.append(el('div', 'ask', `${esc(ep.name)} wants to ${esc(e.ask || 'run this on your computer')}`));
+  card.append(el('div', 'ask', `${esc(ep.name)} wants to ${esc(e.ask || 'run this on the computer')}`));
   if (e.description) card.append(el('div', 'why', esc(e.description)));
   const code = el('code');
   code.textContent = e.command || '';
@@ -1854,6 +1945,7 @@ function addApproval(t, e, ep) {
     card.classList.remove('asking');
     const said = el('div', 'note ' + (r.ok ? 'answered' : 'bad'), r.ok ? icon(choice === 'once' ? 'check' : 'x') + (choice === 'once' ? 'Allowed once.' : 'Denied.') : esc(errorText(r, ep, 'that')));
     row.replaceWith(said);
+    if (r.ok) freeTool(held, choice === 'once');
     buzz(r.ok ? 'light' : 'error');
   };
   yes.onclick = () => answer('once', yes);
@@ -1960,9 +2052,11 @@ function drawHistory(rows, ep) {
     if (m.role !== 'assistant' && m.role !== 'tool') continue;
     if (!t) t = newTurn();
     if (m.role === 'assistant') {
-      if (m.reasoning) addFold(t, m.reasoning);
+      const said = typeof m.content === 'string' ? splitThought(m.content) : { think: '', text: m.content ? JSON.stringify(m.content) : '' };
+      const kept = [m.reasoning, m.reasoning_content].find((x) => typeof x === 'string' && x.trim()) || '';
+      addFold(t, [kept, said.think].filter((x) => x.trim()).join('\n\n'));
       for (const c of m.tool_calls || []) { const f = c.function || {}; addTool(t, f.name, toolWhat(f.name, f.arguments), c.id || c.call_id); }
-      if (m.content) { closeText(t); addText(t, typeof m.content === 'string' ? m.content : JSON.stringify(m.content)); closeText(t); }
+      if (said.text.trim()) { closeText(t); addText(t, said.text); closeText(t); }
     } else {
       const entry = t.tools[m.tool_call_id];
       const out = typeof m.content === 'string' ? m.content : JSON.stringify(m.content);
@@ -2102,16 +2196,19 @@ function onEvent(e) {
   const t = turn;
   const ep = cur ? cur.ep : endpoint(live && live.ep);
   switch (e.event) {
-    case 'message.delta': if (e.delta) addText(t, e.delta); break;
+    case 'message.delta': if (e.delta) addSaid(t, e.delta); break;
+    case 'reasoning.delta': case 'reasoning.available':                  // (as it comes; or a step's at once)
+      if (e.text) { (t.split = t.split || thinkSplitter()).native(); addFold(t, e.text, true); typing(t, true); }
+      break;
     case 'message.interim': if (!e.already_streamed && e.text) addNote(t, e.text); break;
-    case 'tool.started': addTool(t, e.tool, e.preview, e.tool_call_id, true); typing(t, true); break;
+    case 'tool.started': if (t.split) addSaid(t, '', true); t.split = null; addTool(t, e.tool, e.preview, e.tool_call_id, true); typing(t, true); break;
     case 'tool.completed': finishTool((e.tool_call_id && t.tools[e.tool_call_id]) || t.lastTool, !!e.error, e.preview, e.duration); break;
     case 'subagent.start': addNote(t, `A helper started: ${e.goal || ''}`.trim()); break;
     case 'subagent.complete': addNote(t, `The helper ${e.status || 'finished'}${e.summary ? ': ' + e.summary : '.'}`); break;
     case 'approval.request': if (ep) addApproval(t, e, ep); break;
-    case 'run.completed': if (!t.shown && e.output) addText(t, e.output); return finish(null);
+    case 'run.completed': if (t.split) addSaid(t, '', true); if (!t.shown && e.output) addText(t, splitThought(e.output).text || e.output); return finish(null);
     case 'run.cancelled': return finish('Stopped.');
-    case 'run.failed': return finish(e.error ? `It failed: ${e.error}` : 'It failed on your computer.', true);
+    case 'run.failed': return finish(e.error ? `It failed: ${e.error}` : 'It failed on the computer.', true);
     case 'run.interrupted': return finish(`${ep ? ep.name : 'Your agent'} restarted while it worked: the answer was cut off.`, true);
     default: break;
   }
@@ -2122,7 +2219,7 @@ function finish(note, bad) {
     typing(turn, false);
     closeText(turn);
     stopThinking(turn);
-    for (const s of turn.el.querySelectorAll('.tool.running')) { s.classList.remove('running'); s.querySelector('.mark').textContent = ''; }
+    for (const s of turn.el.querySelectorAll('.tool.running, .tool.waiting')) { s.classList.remove('running', 'waiting'); s.querySelector('.mark').textContent = ''; }
     if (note) addNote(turn, note, bad);
     else { addFoot(turn, true); buzz('soft'); }
   }
@@ -2199,7 +2296,7 @@ async function checkRun() {
   if (['queued', 'running', 'waiting_for_approval', 'stopping'].includes(s)) return attach();
   if (s === 'unknown') return finish(`${ep.name} lost track of this answer when it restarted.`, true);
   if (s === 'cancelled') return finish('Stopped.');
-  if (s === 'failed') return finish(r.data.error ? `It failed: ${r.data.error}` : 'It failed on your computer.', true);
+  if (s === 'failed') return finish(r.data.error ? `It failed: ${r.data.error}` : 'It failed on the computer.', true);
   if (s === 'interrupted') return finish(`${ep.name} restarted while it worked: the answer was cut off.`, true);
   return finish(null);
 }
@@ -2235,8 +2332,9 @@ function drawHere() {
     if (m.role === 'user') { addUser(m.content, m.pics || 0); return; }
     if (going && i === all.length - 1 && m.cut) return;
     const t = newTurn();
-    if (m.reasoning) addFold(t, m.reasoning);
-    if (m.content) { addText(t, m.content); closeText(t); addFoot(t, false); }
+    const said = splitThought(m.content);
+    addFold(t, [m.reasoning || '', said.think].filter((x) => x.trim()).join('\n\n'));
+    if (said.text) { addText(t, said.text); closeText(t); addFoot(t, false); }
     if (m.note) addNote(t, m.note, false);
     else if (m.cut) addNote(t, 'The answer was cut off when the app was closed.', false);
     if (m.bad && t.el.lastChild && t.el.lastChild.classList.contains('note')) t.el.lastChild.classList.add('bad');
@@ -2287,25 +2385,25 @@ async function sendHere(text, urls, bubble) {
   hereLive = me;
   setRunning(true);
   const here = () => (cur && cur.chat === id ? me.t : null);
-  let think = null;                    // (inside <think>...</think>, where some models write their thinking)
+  const split = thinkSplitter();       // (<think>...</think>, or a lone </think>: where some models write their thinking)
   let saved = Date.now();
-  const take = (piece, thought) => {
-    if (!piece) return;
-    let s = piece;
-    while (s) {
-      if (!thought && think === null && !reply.content && /^\s*<think>/.test(s)) { think = ''; s = s.replace(/^\s*<think>/, ''); continue; }
-      if (thought || think !== null) {
-        const end = thought ? -1 : s.indexOf('</think>');
-        const part = end >= 0 ? s.slice(0, end) : s;
-        if (part) { reply.reasoning += part; if (here()) addFold(here(), part, true); }
-        if (end < 0) return;
-        think = null;
-        s = s.slice(end + 8).replace(/^\s+/, '');
-        continue;
+  const take = (piece, thought, end) => {
+    if (thought) {
+      if (!piece) return;
+      split.native();
+      reply.reasoning += piece;
+      if (here()) addFold(here(), piece, true);
+      return;
+    }
+    for (const [kind, part] of split.feed(piece, end)) {
+      const t = here();
+      if (kind === 'text') { reply.content += part; if (t) addText(t, part); continue; }
+      reply.reasoning += part;
+      if (kind === 'was') {
+        reply.content = '';
+        if (t && t.block) { t.block.remove(); t.block = null; t.text = ''; t.shown = false; }
       }
-      reply.content += s;
-      if (here()) addText(here(), s);
-      s = '';
+      if (t) { addFold(t, part, true); if (kind === 'was') typing(t, true); }
     }
   };
   let note = null;
@@ -2338,8 +2436,9 @@ async function sendHere(text, urls, bubble) {
     }
   } catch {
     if (own.signal.aborted) note = 'Stopped.';
-    else { note = 'The answer was cut off: the connection to your computer dropped.'; bad = true; }
+    else { note = 'The answer was cut off: the connection to the computer dropped.'; bad = true; }
   }
+  take('', false, true);                                  // (what waited to see if it began a tag)
   if (!reply.content && !reply.reasoning && !note) { note = `${ep.name} sent back nothing.`; bad = true; }
   delete reply.cut;
   if (note) { reply.note = note; reply.bad = bad; }
@@ -2459,7 +2558,7 @@ async function skillsPop() {
   const found = all.filter((s) => s.name.toLowerCase().includes(want) || (s.description || '').toLowerCase().includes(want));
   const was = !pop.hidden;
   pop.innerHTML = '';
-  if (!found.length) pop.append(el('div', 'none', all.length ? 'No skill by that name.' : 'Your skills couldn\'t be read from your computer.'));
+  if (!found.length) pop.append(el('div', 'none', all.length ? 'No skill by that name.' : 'Your skills couldn\'t be read from the computer.'));
   for (const s of found.slice(0, 40)) {
     const b = el('button', '', `<div class="n">${esc(s.name)}</div><div class="d">${esc(s.description || '')}</div>`);
     b.type = 'button';
@@ -2562,7 +2661,7 @@ $('delete-chat').onclick = async () => {
     b.textContent = 'Tap again to delete it';
     $('delete-note').hidden = false;
     $('delete-note').className = 'foot';
-    $('delete-note').textContent = row.here || (ep && ep.kind === 'chat') ? 'It is kept only on this phone: it goes for good.' : `${ep ? ep.name : 'Your agent'} deletes it on your computer too.`;
+    $('delete-note').textContent = row.here || (ep && ep.kind === 'chat') ? 'It is kept only on this phone: it goes for good.' : `${ep ? ep.name : 'Your agent'} deletes it on the computer too.`;
     buzz('warning');
     return;
   }
@@ -2602,7 +2701,7 @@ function drawModels() {
   const start = $('model-start');
   const stop = $('model-stop');
   if (!m || helper.state !== 'ok') {
-    state.textContent = helper.state === 'ok' ? 'Asking your computer.' : 'PocketGod on your computer starts and stops models: it isn\'t reachable now.';
+    state.textContent = helper.state === 'ok' ? 'Asking the computer.' : 'PocketGod on the computer starts and stops models: it isn\'t reachable now.';
     list.innerHTML = '';
     list.dataset.keys = '';
     start.hidden = stop.hidden = true;
@@ -2611,8 +2710,9 @@ function drawModels() {
   }
   const look = modelLook();
   const launchers = m.launchers || [];
-  // (the line over the models only for what their rows can't say: ready, it is the running one's "Running")
-  const said = look && look.state === 'ready' && !look.note && !(sw && !sw.end) && launchers.some((x) => x.id === m.running);
+  // (the line over the models only for what their rows and the steps can't say: ready, it is the running one's
+  // "Running"; a start or stop from here, its steps say, its estimate in the loading one: 0.0.16)
+  const said = !!sw || (look && look.state === 'ready' && !look.note && launchers.some((x) => x.id === m.running));
   state.innerHTML = look && !said ? `<span class="light-slot mini"></span><span>${esc(look.sentence)}</span>` : '';
   state.hidden = !state.innerHTML;
   if (look && !said) drawLight(state.querySelector('.light-slot'), sw && !sw.end ? 'starting' : look.state);
@@ -2622,7 +2722,7 @@ function drawModels() {
     const coming = sw && !sw.end && sw.action === 'start' && sw.model === x.id && !isRun;
     return { key: x.id, name: x.name, tag: isRun ? runWord(m.state) : coming ? 'Starting' : '', cls: isRun ? m.state || 'ready' : coming ? 'starting' : '' };
   }), picked, (k) => { picked = k; forceNext = false; drawModels(); });
-  if (!launchers.length && !list.querySelector('.row')) list.append(el('div', 'row', '<span class="value">No launchers in PocketGod\'s settings on your computer.</span>'));
+  if (!launchers.length && !list.querySelector('.row')) list.append(el('div', 'row', '<span class="value">No launchers in PocketGod\'s settings on the computer.</span>'));
   const steps = $('model-steps');
   steps.hidden = !sw;
   if (sw) drawSteps(steps, swSteps());
@@ -2644,7 +2744,7 @@ $('model-start').onclick = async () => {
   const b = $('model-start');
   if (b.classList.contains('busy')) return;
   busy(b, true);
-  label(b, 'Sending to your computer');
+  label(b, 'Sending to the computer');
   const why = await askSwitch('start', picked, forceNext);
   busy(b, false);
   forceNext = false;
@@ -2671,7 +2771,7 @@ $('model-stop').onclick = async () => {
   drawModels();
 };
 
-// ---- settings: your computer (how it is, its address, the phone key), the models, and, further down, endpoints
+// ---- settings: the computer (how it is, its address, the phone key), the models, and, further down, endpoints
 
 function goSettings(toKey) {
   closeSheet(true);
@@ -2749,9 +2849,9 @@ function computerLook() {
   return {
     ok: { state: 'ready', name: 'Connected', line: '' },    // (its version is under About, its models a row of their own)
     key: { state: 'off', name: 'The phone key is wrong', line: 'Type the one PocketGod\'s window shows.' },
-    nokey: { state: '', name: 'Needs the phone key', line: 'PocketGod\'s window on your computer shows it.' },
-    off: { state: 'off', name: 'PocketGod isn\'t running', line: 'Open it on your computer.', retry: true },
-    none: { state: '', name: 'No PocketGod there', line: 'It is optional: it starts and stops models, shows your skills and pictures, and passes on what your computer shares.' },
+    nokey: { state: '', name: 'Needs the phone key', line: 'PocketGod\'s window on the computer shows it.' },
+    off: { state: 'off', name: 'PocketGod isn\'t running', line: 'Open it on the computer.', retry: true },
+    none: { state: '', name: 'No PocketGod there', line: 'It is optional: it starts and stops models, shows your skills and pictures, and passes on what the computer shares.' },
   }[helper.state] || { state: 'checking', name: 'Checking', line: '' };
 }
 function drawSettingsStates() {
@@ -2766,7 +2866,7 @@ function drawSettingsStates() {
   if (!note.dataset.hold) note.textContent = '';
   const n = launchersNow().length;
   $('go-models').hidden = !n;
-  $('models-count').textContent = n ? (runningName() || `${n} on your computer`) : '';
+  $('models-count').textContent = n ? (runningName() || `${n} on the computer`) : '';
   const listed = endpoints().filter((e) => !e.models).length;
   $('endpoints-count').textContent = String(listed);
   const f = fenceLook();
@@ -2801,7 +2901,7 @@ $('save-key').onclick = async () => {
   const note = $('key-note');
   note.dataset.hold = '1';
   note.className = 'foot' + (helper.state === 'ok' ? ' ok' : ' bad');
-  note.innerHTML = helper.state === 'ok' ? icon('check') + 'Saved: PocketGod on your computer took it.' : esc(computerLook().line || 'It didn\'t take.');
+  note.innerHTML = helper.state === 'ok' ? icon('check') + 'Saved: PocketGod on the computer took it.' : esc(computerLook().line || 'It didn\'t take.');
   enter(note, 0);
   buzz(helper.state === 'ok' ? 'success' : 'error');
   setTimeout(() => { delete note.dataset.hold; }, 4000);
@@ -2826,7 +2926,7 @@ function keyTyped(v) {
   return c.match(/.{1,4}/g) ? c.match(/.{1,4}/g).join('-') : '';
 }
 
-// ---- endpoints: what your computer shares through PocketGod, and any added on this phone
+// ---- endpoints: what the computer shares through PocketGod, and any added on this phone
 
 function drawEndpoints() {
   const list = $('endpoint-list');
@@ -2838,7 +2938,7 @@ function drawEndpoints() {
     const light = { ready: 'ready', off: 'off', key: 'off', odd: 'off' }[ep.state] || '';
     b.innerHTML = `<span class="light-slot mini"></span><span class="ep-name">${esc(ep.name)}</span><span class="value">${esc(state)}</span><svg aria-hidden="true" class="chev"><use href="#i-next"/></svg>`;
     drawLight(b.querySelector('.light-slot'), light);
-    b.setAttribute('aria-label', `${ep.name}, ${state}${ep.via === 'helper' ? ', from PocketGod on your computer' : ''}`);
+    b.setAttribute('aria-label', `${ep.name}, ${state}${ep.via === 'helper' ? ', from PocketGod on the computer' : ''}`);
     b.onclick = () => editEndpoint(ep.id);
     list.append(b);
   }
@@ -2863,9 +2963,9 @@ function editEndpoint(id) {
   $('ep-key').value = ep && !fromHelper ? ep.key : '';
   for (const f of ['ep-name', 'ep-address', 'ep-key']) $(f).disabled = !!fromHelper;
   $('ep-key').closest('.field').hidden = !!fromHelper;
-  $('ep-help').textContent = own ? 'PocketGod\'s own agent, on your computer: it reads your files, writes only to its work folder, and asks you before it runs a command. Change it in PocketGod\'s settings there.'
-    : fromHelper ? 'PocketGod on your computer passes this one on, with its key kept there: change it in PocketGod\'s settings there.'
-    : 'A path on your computer\'s address, as Tailscale Serve shares it (like /agent), or a whole https address. The key goes with each request.';
+  $('ep-help').textContent = own ? 'PocketGod\'s own agent, on the computer: it reads your files, writes only to its work folder, and asks you before it runs a command. Change it in PocketGod\'s settings there.'
+    : fromHelper ? 'PocketGod on the computer passes this one on, with its key kept there: change it in PocketGod\'s settings there.'
+    : 'A path on the computer\'s address, as Tailscale Serve shares it (like /agent), or a whole https address. The key goes with each request.';
   $('ep-save').hidden = !!fromHelper;
   $('ep-delete-group').hidden = !ep || fromHelper;
   $('ep-found').textContent = ep ? foundText(ep.state, ep.kind) : '';
@@ -2881,7 +2981,7 @@ function foundText(state, kind, models) {
   if (state === 'ready') return kind === 'runs' ? 'Agent (chats and runs): answering.' : `A model's server: answering${models ? `, with ${models.length} model${models.length === 1 ? '' : 's'}` : ''}.`;
   if (state === 'nomodel') return `It is where your models answer, and no model is running now${helper.launchers ? ': start one' : ''}.`;
   return { key: 'It turned the key away.', off: 'Nothing answered there.', odd: 'It answered, but not as a model\'s server or agent would.',
-    helper: 'PocketGod on your computer needs the phone key first.', unknown: '' }[state] || '';
+    helper: 'PocketGod on the computer needs the phone key first.', unknown: '' }[state] || '';
 }
 function draftEndpoint() {
   const ep = editing ? endpoint(editing) : null;
@@ -2942,7 +3042,7 @@ $('ep-delete').onclick = () => {
   pop();
 };
 
-// ---- connecting, the first time: 1. your computer's address (the app opens again as if from there), 2. the phone
+// ---- connecting, the first time: 1. the computer's address (the app opens again as if from there), 2. the phone
 // key from PocketGod's window there, each checked as it is given, then the chats
 
 let onboarding = !SETUP && !key && !store.get('connected', false) && !mine.length;
@@ -2971,7 +3071,7 @@ function setup() {
   cstep('step-address', 'active', '');
   cstep('step-key', 'later', '');
   $('key-group').hidden = true;
-  $('key-foot').textContent = 'Once your computer is found: PocketGod\'s window there shows it.';
+  $('key-foot').textContent = 'Once the computer is found: PocketGod\'s window there shows it.';
   enter($('setup').querySelector('.hero'), 0);
   enter($('step-address'), 1);
   enter($('step-key'), 2);
@@ -3007,17 +3107,17 @@ function found() {
   setupActs([]);
   if (reach === 'none') {
     cstep('step-address', 'bad', 'Can\'t reach it', 'x');
-    connectNote('Is Tailscale on, here and on your computer?', true);
+    connectNote('Is Tailscale on, here and on the computer?', true);
     setupActs(again.concat(change));
     buzz('error');
   } else if (helper.state === 'off') {
     cstep('step-address', 'bad', 'Not running', 'x');
-    connectNote('Your computer answers, but PocketGod isn\'t open on it: open it there.', true);
+    connectNote('The computer answers, but PocketGod isn\'t open on it: open it there.', true);
     setupActs(again);
     buzz('error');
   } else if (helper.state === 'none' || helper.state === 'unknown') {
     cstep('step-address', 'bad', 'Not found', 'x');
-    connectNote('Your computer answers, but not as PocketGod: share it with Tailscale Serve at /pocket-god (its window on your computer says how). Or go on without it, and add what your computer shares by its address.', true);
+    connectNote('The computer answers, but not as PocketGod: share it with Tailscale Serve at /pocket-god (its window on the computer says how). Or go on without it, and add what the computer shares by its address.', true);
     setupActs(again.concat([['Go on without it', () => done()]], change));
   } else {
     cstep('step-address', 'done', 'Found', 'check');
@@ -3025,7 +3125,7 @@ function found() {
     buzz('select');
     cstep('step-key', 'active', '');
     $('key-group').hidden = false;
-    $('key-foot').textContent = 'PocketGod\'s window on your computer shows it.';
+    $('key-foot').textContent = 'PocketGod\'s window on the computer shows it.';
     enter($('key-group'), 0);
     $('setup-go').hidden = false;
     label($('setup-go'), 'Connect');
@@ -3057,7 +3157,7 @@ async function connect() {
   label(go, 'Connect');
   if (helper.state === 'ok') { cstep('step-key', 'done', 'Connected', 'check'); buzz('success'); scene.wake(); setTimeout(done, reduced.matches ? 0 : 700); return; }
   cstep('step-key', 'active bad', helper.state === 'key' ? 'That key isn\'t it' : 'It didn\'t take', 'x');
-  connectNote(helper.state === 'key' ? 'Type the one PocketGod\'s window on your computer shows.' : computerLook().line, true);
+  connectNote(helper.state === 'key' ? 'Type the one PocketGod\'s window on the computer shows.' : computerLook().line, true);
   $('key-group').classList.remove('shake');
   void $('key-group').offsetWidth;
   $('key-group').classList.add('shake');
@@ -3126,7 +3226,7 @@ function fenceLook() {
   if (!f) return null;
   const at = f.at ? new Date(f.at * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
   const folder = String(f.write || '').split(/[\\/]/).filter(Boolean).pop() || 'its work folder';
-  if (f.state === 'failed' && f.script) return { bad: true, name: 'The fence needs you once', line: 'On your computer: double-click fence-admin.cmd.' };
+  if (f.state === 'failed' && f.script) return { bad: true, name: 'The fence needs you once', line: 'On the computer: double-click fence-admin.cmd.' };
   return {
     proven: { ok: true, name: 'Fenced', line: `Agents write only to ${folder}` + (at ? ` · proven ${at}` : '') },
     'stand-in': { ok: true, name: 'Fenced (a stand-in)', line: 'For tests only: nothing is really fenced' },
@@ -3192,7 +3292,7 @@ function drawFence(opening) {
   const lead = $('fence-lead');
   lead.className = 'foot fence-lead' + (look.bad ? ' bad' : '');
   lead.textContent = f.state === 'proven'
-    ? 'Everything your agents run on your computer is held at low trust: it reads as you do, and Windows refuses it every change outside one folder (making, writing, deleting, renaming). At each start PocketGod tries, from inside, and keeps agents off unless every try is refused.'
+    ? 'Everything your agents run on the computer is held at low trust: it reads as you do, and Windows refuses it every change outside one folder (making, writing, deleting, renaming). At each start PocketGod tries, from inside, and keeps agents off unless every try is refused.'
     : f.state === 'failed' && f.script ? `Windows needs an administrator to finish setting it up: ${f.why}`
       : f.state === 'failed' ? `It didn't hold: ${f.why}` : '';
   lead.hidden = !lead.textContent;
@@ -3219,7 +3319,7 @@ function drawFence(opening) {
   admin.innerHTML = '';
   if (what) {
     const line = 'Double-click this file, and say Yes when Windows asks. PocketGod sees when it is done and sets the fence up again.';
-    const row = el('div', 'row wrap', `<span class="st-text"><span class="st-name">Once, on your computer</span><span class="st-line">${esc(line)}</span><code class="cmd">${pathHtml(what)}</code></span>`);
+    const row = el('div', 'row wrap', `<span class="st-text"><span class="st-name">Once, on the computer</span><span class="st-line">${esc(line)}</span><code class="cmd">${pathHtml(what)}</code></span>`);
     const b = el('button', 'pill quiet', 'Copy');
     b.type = 'button';
     b.onclick = async () => { if (await copyText(what)) { label(b, 'Copied'); buzz('success'); setTimeout(() => label(b, 'Copy'), 1600); } };
@@ -3267,7 +3367,7 @@ function drawFence(opening) {
   lbox.innerHTML = '';
   limits.forEach((t) => lbox.append(el('li', '', esc(/[.!?)]$/.test(t) ? t : t + '.'))));
   if ((f.unlisted || []).some((u) => u.entry)) {       // (what to do about it, as the computer's window says it)
-    lbox.append(el('li', 'hint', 'To let it list those folders, type <code>fence list</code> in PocketGod\'s window on your computer. Sandboxed apps may then list their names too.'));
+    lbox.append(el('li', 'hint', 'To let it list those folders, type <code>fence list</code> in PocketGod\'s window on the computer. Sandboxed apps may then list their names too.'));
   }
 }
 
@@ -3324,7 +3424,7 @@ function drawPhoneFiles() {
     w.onclick = async () => { const a = await phoneFiles('grant', { kind: 'write' }, 600000); if (a.ok) buzz('success'); else if (a.text) noteSettings(a.text); lookGrants(); };
     box.append(w);
   }
-  foot.textContent = 'Agents on your computer can list and read these folders, and write only in Downloads. They ask while PocketGod is open on this phone.';
+  foot.textContent = 'Agents on the computer can list and read these folders, and write only in Downloads. They ask while PocketGod is open on this phone.';
 }
 function noteSettings(text) {
   const n = $('phone-files-foot');
