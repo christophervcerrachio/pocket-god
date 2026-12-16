@@ -17,7 +17,7 @@ Self-hosted and private: everything stays between your phone and your computer, 
 ![No cloud, no account](https://img.shields.io/badge/no_cloud-no_account-8a3d04)
 [![Support cerrach on Ko-fi](https://img.shields.io/badge/Ko--fi-Support_cerrach-ff5e5b?logo=ko-fi&logoColor=white)](https://ko-fi.com/cerrach)
 
-<img src="docs/assets/hero.webp" width="820" alt="PocketGod on an iPhone 12 and on an Android phone, each drawn with its own notch or camera hole. On the iPhone, your agent asks before running a command, you tap Allow once, and its answer is written as you watch. On the Android phone, a model is started from the phone, every step shown as the computer takes it">
+<img src="docs/assets/hero.webp" width="820" alt="PocketGod on an iPhone 18 Pro and on a Galaxy S26 Ultra, each drawn as its maker shows it. On the iPhone, your agent asks before running a command, you tap Allow once, and its answer is written as you watch. On the Galaxy, a model is started from the phone, every step shown as the computer takes it">
 
 </div>
 
@@ -67,7 +67,7 @@ All changes: [CHANGELOG.md](CHANGELOG.md).
   through it), with the app's colors to match. [See them](#-make-it-yours)
 - 📱 **iPhone and Android**, the same app on both, each built for the phones you name.
 
-<p align="center"><img src="docs/assets/screens.jpg" width="820" alt="Four screens, each on its own phone: Chats and New chat on an iPhone 12; the fence's proof and this phone's files in Settings on an Android phone"></p>
+<p align="center"><img src="docs/assets/screens.jpg" width="820" alt="Four screens, each on its own phone: Chats and New chat on an iPhone 18 Pro; the fence's proof and this phone's files in Settings on a Galaxy S26 Ultra"></p>
 
 ## 📦 Download
 

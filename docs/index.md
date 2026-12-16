@@ -5,7 +5,7 @@ description: >-
   from anywhere, start and stop models, and keep agents in a sandbox. Self-hosted and private, over Tailscale.
 ---
 
-<p align="center"><img src="assets/hero.webp" width="820" alt="PocketGod on an iPhone 12 and on an Android phone: your agent asks before running a command and writes its answer as you watch; a model is started from the phone, every step shown"></p>
+<p align="center"><img src="assets/hero.webp" width="820" alt="PocketGod on an iPhone 18 Pro and on a Galaxy S26 Ultra: your agent asks before running a command and writes its answer as you watch; a model is started from the phone, every step shown"></p>
 
 **PocketGod** is a free, open-source phone app for the **local LLMs and AI agents you run on your own computer**. Chat
 with them from anywhere, start and stop your models, and let your agents work on your computer inside a sandbox, all
