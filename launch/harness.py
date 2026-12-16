@@ -297,6 +297,7 @@ class Run:
         self.stop = threading.Event()
         self.answer, self.wait = None, None          # an approval being asked: (prompt_id, generation)
         self.error = None
+        self.key = ''                                # (the phone's Idempotency-Key: the same message sent again)
 
     def emit(self, event, **data):
         with self.cond:
@@ -467,6 +468,11 @@ class Harness:
             chat = self.load(str(ask.get('session_id') or ''))
             if not chat or chat.get('gone'):
                 return h.send_json(404, {'error': {'type': 'not_found', 'message': 'No such chat.'}})
+            same = str(h.headers.get('Idempotency-Key') or '')[:200]
+            if same:                                         # (sent again after a drop: the run it already started)
+                was = next((r for r in self.runs.values() if r.key == same and r.chat == chat['id']), None)
+                if was:
+                    return h.send_json(202, {'run_id': was.id, 'status': 'started'})
             if any(r.chat == chat['id'] and r.status in ('running', 'waiting_for_approval') for r in self.runs.values()):
                 return h.send_json(409, {'error': {'type': 'busy', 'message': 'This chat is still answering.'}})
             want = ask.get('model') if isinstance(ask.get('model'), dict) else {}
@@ -479,6 +485,7 @@ class Harness:
             mine = chat.get('model')
             run_c = dict(c, model=mine) if mine and self.desk.endpoint(mine) else c
             run = Run(f'run_{os.urandom(8).hex()}', chat['id'])
+            run.key = same
             with self.lock_:
                 self.runs = {k: r for k, r in self.runs.items() if not r.ended_at or time.time() - r.ended_at < KEEP_RUN}
                 self.runs[run.id] = run

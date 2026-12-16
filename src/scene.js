@@ -9,8 +9,8 @@
  * What it draws, the same in every world:
  *   - the camera as it always stood (EYE, looking a little down at the ring), a ray (or four: below) for each pixel;
  *   - the ring: an exact torus (its radii the world's), found by solving its quartic (Inigo Quilez's method, from where
- *     the ray enters the ring's bounding sphere, then two steps along its distance to the surface for precision), its
- *     normal exact; patterns from where on it a point is (around the ring, u; around the tube, v);
+ *     the ray meets a sphere a little wider than the ring, then two steps along its distance to the surface for
+ *     precision), its normal exact; patterns from where on it a point is (around the ring, u; around the tube, v);
  *   - the heart: a sphere at the centre; the floor: a plane below; the sky: everything else, with the sun (the moon by
  *     night) where the world puts it;
  *   - three bounces: what the ring, the heart and a glossy floor reflect is traced again;
@@ -180,8 +180,8 @@ float iSphere(vec3 ro, vec3 rd, float r) {
   return -b - sqrt(h);
 }
 float sdTorus(vec3 p) { return length(vec2(length(p.xy) - TOR.x, p.z)) - TOR.y; }
-// The torus about z with radii TOR: the nearest t > 0, or -1 (Inigo Quilez: its quartic, solved in closed form).
-float iTorusQ(vec3 ro, vec3 rd) {
+// The torus about z with radii TOR: the nearest t past tmin, or -1 (Inigo Quilez: its quartic, solved in closed form).
+float iTorusQ(vec3 ro, vec3 rd, float tmin) {
   float po = 1.0;
   float Ra2 = TOR.x * TOR.x, ra2 = TOR.y * TOR.y;
   float m = dot(ro, ro), n = dot(ro, rd);
@@ -208,6 +208,7 @@ float iTorusQ(vec3 ro, vec3 rd) {
   z = c2 - z;
   float d1 = z - 3.0 * c2;
   float d2 = z * z - 3.0 * c0;
+  if (d1 < -1.0e-4 && d1 > -1.0e-4 * (1.0 + abs(z) + 3.0 * abs(c2))) d1 = 0.0;   // (that far under nought: rounding's)
   if (abs(d1) < 1.0e-4) { if (d2 < 0.0) return -1.0; d2 = sqrt(d2); }
   else { if (d1 < 0.0) return -1.0; d1 = sqrt(d1 / 2.0); d2 = c1 / d1; }
   float res = 1e20;
@@ -216,16 +217,16 @@ float iTorusQ(vec3 ro, vec3 rd) {
     h = sqrt(h);
     float t1 = -d1 - h - k3; t1 = po < 0.0 ? 2.0 / t1 : t1;
     float t2 = -d1 + h - k3; t2 = po < 0.0 ? 2.0 / t2 : t2;
-    if (t1 > 0.0) res = t1;
-    if (t2 > 0.0) res = min(res, t2);
+    if (t1 > tmin) res = t1;
+    if (t2 > tmin) res = min(res, t2);
   }
   h = d1 * d1 - z - d2;
   if (h > 0.0) {
     h = sqrt(h);
     float t1 = d1 - h - k3; t1 = po < 0.0 ? 2.0 / t1 : t1;
     float t2 = d1 + h - k3; t2 = po < 0.0 ? 2.0 / t2 : t2;
-    if (t1 > 0.0) res = min(res, t1);
-    if (t2 > 0.0) res = min(res, t2);
+    if (t1 > tmin) res = min(res, t1);
+    if (t2 > tmin) res = min(res, t2);
   }
   return res > 1e19 ? -1.0 : res;
 }
@@ -237,13 +238,18 @@ float iRing(vec3 ro, vec3 rd, inout float near) {
   h = sqrt(h);
   if (-b + h < 0.0) return -1.0;
   near = 1.0;
-  float t0 = max(-b - h, 0.0);
-  vec3 o = ro + rd * t0;                             // (from where it enters: the quartic is far better behaved there)
-  float t = iTorusQ(o, rd);
-  if (t < 0.0 || t0 + t < 0.003) return -1.0;
+  // The quartic from where the ray meets a sphere 0.1 wider (behind ro when ro is inside it, as a reflection's is): it
+  // is far better behaved near the ring, and never on it there. (0.0.17: from the bounding sphere itself, which touches
+  // the ring all round its outside, a ray seen edge-on started on the surface and its quartic divided by about nought,
+  // a line through the ring; a reflection started on the ring missed it, nearly a fifth of the ring's in itself.)
+  float S = B + 0.1;
+  float s = -b - sqrt(b * b - dot(ro, ro) + S * S);
+  vec3 o = ro + rd * s;
+  float t = iTorusQ(o, rd, max(-s, 0.0) + 0.003);    // (the nearest crossing past ro)
+  if (t < 0.0) return -1.0;
   t += sdTorus(o + rd * t);                          // (two steps along the distance: the last digits)
   t += sdTorus(o + rd * t);
-  return t0 + t;
+  return s + t;
 }
 vec3 nTorus(vec3 p) { return normalize(p * (dot(p, p) - TOR.y * TOR.y - TOR.x * TOR.x * vec3(1.0, 1.0, -1.0))); }
 

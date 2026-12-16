@@ -411,6 +411,7 @@ its sheet (reworked in 0.0.14):
 | `<work>/<home>/agent.log` | Each agent's output |
 | `<work>/<link>` | Each agent's links: junctions to the folders its settings name (`links`) |
 | `<work>/FOLDERS.md` | What agents are told about their folders, written at each start of the fence and of each agent |
+| `<work>/attachments/<yyyy-mm-dd>/` | (0.0.17) The files the phone sends with a message, for agents to open (`app.md`, "What goes with a message"); a file not yet whole is `<name>.<id>.part` |
 
 ## Away from Windows
 

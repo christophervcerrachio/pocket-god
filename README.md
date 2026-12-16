@@ -29,19 +29,19 @@ install) that is your phone's only way in. It works with any model server that s
 servers do, and with any agent that keeps chats and runs. Nothing in it is tied to one model or one agent.
 
 > [!NOTE]
-> PocketGod is young (version 0.0.16): built first for one person's computer and phones, then shared. Expect rough
+> PocketGod is young (version 0.0.17): built first for one person's computer and phones, then shared. Expect rough
 > edges, and say what you find in an issue.
 
-### 🆕 New in 0.0.16
+### 🆕 New in 0.0.17
 
-- **Photos reach your agents in the fence, and their tools start there**: two things Python does on Windows (private
-  folders, and the pipes it starts programs with) now work inside it.
-- **Agents run commands in the fence**, with BusyBox for Windows as their shell (Git's bash can't start inside). The
-  setup fetches it with your yes, checked against its SHA-256.
-- **Allow once holds the command**, and the chat shows it waiting until you answer.
-- **Thinking, folded**: each step's thinking in a fold of its own, as it comes, for agents too, however the model
-  writes it.
-- **Contour**, a new world drawn as its lines alone, white on black; and no seam in what any world's ring reflects.
+- **Send anything with a message**: videos, documents, archives, as many photos as you like, at any size. Each goes to
+  your computer as soon as you pick it, and picks up where it stopped if the connection drops, for your agents to open
+  there.
+- **A dropped moment stays a moment**: the app looks again before it says it can't reach your computer, and a message
+  whose answer was lost is sent again by itself, never run twice.
+- **No line through the ring seen edge-on**, and nothing missing from what it reflects of itself.
+- **Every screen checked again** for what it says twice, how it moves from state to state, how it is laid out and its
+  words: a command your agent asks about now asks in its own row, and every error says what to do the same way.
 
 Seventeen worlds behind the app, each its own sky, floor, ring and particles. [See them](#-make-it-yours)
 
@@ -59,7 +59,8 @@ All changes: [CHANGELOG.md](CHANGELOG.md).
   proves it at each start, from inside. [More](docs/fence.md)
 - 📂 **Your phone's files**: agents list and read the folders you pick, and write only in your Downloads.
   [More](docs/phone-files.md)
-- 📎 **Photos and text files** go with a message.
+- 📎 **Send anything with a message**: photos, videos, documents, any size, any number. Each goes to your computer as
+  you pick it, picking up where it stopped if the connection drops, for your agents to open there.
 - 🤖 **Its own agent**, for whoever has none: your model, your files, your skills, the web and commands (those two ask
   you first). [More](docs/harness.md)
 - 🌌 **Make it yours**: seventeen worlds, each its own scene behind the app (sky, floor, the ring and what drifts
@@ -75,8 +76,8 @@ for your phone's model and its iOS or Android version.
 
 | For | What you make | How |
 | --- | --- | --- |
-| iPhone, iOS 16 or newer | `dist/PocketGod-0.0.16.ipa`, for your iPhone and its iOS | [Name it in `devices.json`](#-built-for-your-phone), then `npm run build` and `npm run ipa` (LLVM 15 or newer; no Mac, no Xcode). Then [sideload it](#iphone) |
-| Android 10 or newer | `dist/PocketGod-0.0.16.apk`, for your phone and its Android | Name it in `devices.json`, then `npm run build` and `npm run apk` (the Android SDK's build tools and a JDK; no Android Studio). Then [install it](#android) |
+| iPhone, iOS 16 or newer | `dist/PocketGod-0.0.17.ipa`, for your iPhone and its iOS | [Name it in `devices.json`](#-built-for-your-phone), then `npm run build` and `npm run ipa` (LLVM 15 or newer; no Mac, no Xcode). Then [sideload it](#iphone) |
+| Android 10 or newer | `dist/PocketGod-0.0.17.apk`, for your phone and its Android | Name it in `devices.json`, then `npm run build` and `npm run apk` (the Android SDK's build tools and a JDK; no Android Studio). Then [install it](#android) |
 | Your computer: Windows, macOS or Linux | This repository ([zip](https://github.com/christophervcerrachio/pocket-god/archive/refs/heads/main.zip), or `git clone`) | Python 3.10 or newer; nothing to install |
 
 How, step by step: [Building from source](#-building-from-source) and [docs/building.md](docs/building.md).
@@ -155,7 +156,7 @@ The `.ipa` you built (`dist/`) is unsigned, for sideloading, and installs on the
 
 ### Android
 
-1. Copy the `.apk` you built (`dist/PocketGod-0.0.16.apk`) to the phone (a cable, a cloud drive, or the phone's
+1. Copy the `.apk` you built (`dist/PocketGod-0.0.17.apk`) to the phone (a cable, a cloud drive, or the phone's
    browser).
 2. Open it. Android asks once to let that app (Files, or the browser) install apps: allow it.
 3. Install, and open **PocketGod**.

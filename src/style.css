@@ -194,6 +194,15 @@ button.row:active, .model:active { background: var(--fill2); }
                min-height: 60px; border-radius: var(--r-l); text-align: left; overflow: hidden; position: relative; }
 .status-card .ring { width: 1.45rem; height: 1.45rem; }
 .st-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.status-card { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "light name act" "light line line"; column-gap: 12px; row-gap: 1px; }
+.status-card .light-slot { grid-area: light; }
+.status-card .st-text { display: contents; }
+.status-card .st-name { grid-area: name; align-self: center; }
+.status-card .st-line { grid-area: line; }
+.status-card .st-act { grid-area: act; }
+.status-card.bad { grid-template-areas: "light name name" "light line line" "light act act"; align-items: start; }
+.status-card.bad .light-slot { align-self: start; margin-top: 1px; }
+.status-card.bad .st-act { justify-self: start; margin-top: 8px; }   /* (what went wrong in full, then what to do) */
 .st-name { font-weight: 600; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
            overflow-wrap: anywhere; }                /* (a long name on two lines: its end tells models apart) */
 .st-line { font: .765rem var(--mono); color: var(--cyan); display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
@@ -243,6 +252,13 @@ button.row:active, .model:active { background: var(--fill2); }
 .user .pics { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; margin-bottom: 6px; }
 .user .pics img { width: 76px; height: 76px; object-fit: cover; border-radius: var(--r-l); }
 .user .chip { font-size: .765rem; color: var(--label2); margin-top: 4px; }
+/* What went with a message: a chip for each file (its kind, its name, its size), above its words. */
+.user .files { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; margin-bottom: 6px; }
+.user .files .chip { margin: 0; align-self: center; }
+.user .file-chip { position: relative; display: flex; flex-direction: column; justify-content: center; min-height: 44px; max-width: 220px; padding: 5px 12px 5px 36px; border-radius: var(--r-l); background: var(--panel); box-shadow: var(--bevel); font-size: .82rem; text-align: left; }
+.user .file-chip svg { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); width: 1.1rem; height: 1.1rem; stroke-width: 1.8; fill: none; stroke: currentColor; color: var(--label2); }
+.user .file-chip .nm, #photos .file-chip .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.user .file-chip .sz, #photos .file-chip .sz { font-size: .72rem; color: var(--label3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .turn { margin-bottom: 18px; overflow-wrap: anywhere; }
 .fold { margin: 0 0 8px; }
 .fold > button { display: inline-flex; align-items: center; gap: 2px; min-height: 44px; margin: -6px 0; color: var(--label2); font: .765rem var(--mono); }
@@ -266,6 +282,13 @@ button.row:active, .model:active { background: var(--fill2); }
 .spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--fill); border-top-color: var(--label2);
         animation: turn .8s linear infinite; }
 .approval { margin: 8px 0; padding: 12px; border-radius: var(--r-l); background: var(--panel); box-shadow: var(--bevel); }
+/* (0.0.17: inside the row of the tool it asks about, which shows its command once, here; answered, it folds away and
+   the row goes on: running from then, or Denied) */
+.tool .approval { margin: 0; padding: 2px 12px 12px; border-radius: 0; background: none; box-shadow: none; overflow: hidden;
+                  transition: max-height .3s var(--ease), opacity .2s, padding .3s var(--ease); }
+.tool .approval.folding { max-height: 0 !important; opacity: 0; padding-top: 0; padding-bottom: 0; }
+.tool.asking .what { visibility: hidden; }
+.tool.asking { box-shadow: var(--bevel), 0 0 0 1.5px var(--amber-glow); }
 .approval .ask { font-weight: 600; }
 .approval .why { color: var(--label2); font-size: .882rem; margin-top: 2px; }
 .approval code { display: block; margin: 8px 0 12px; font: .765rem/1.45 ui-monospace, Menlo, monospace; white-space: pre-wrap; }
@@ -481,7 +504,7 @@ button.row:active, .model:active { background: var(--fill2); }
 @keyframes lift { from { opacity: 0; transform: translateY(26px) scale(.9); } }
 .user .bubble { border-radius: 19px 19px 6px 19px; }
 .user { flex-direction: column; align-items: flex-end; }
-.cap { display: flex; align-items: center; gap: 5px; margin-top: 5px; font: .765rem var(--mono); color: var(--label2);
+.user > .cap, .cap { display: flex; flex-direction: row; align-items: center; gap: 5px; margin-top: 5px; font-size: .765rem; color: var(--label2);
        transition: opacity .35s, max-height .35s, margin .35s; max-height: 6em; justify-content: flex-end; text-align: right; }
 .cap > span { min-width: 0; }
 .cap > svg { flex: none; }
@@ -492,7 +515,9 @@ button.row:active, .model:active { background: var(--fill2); }
 .cap.gone { opacity: 0; max-height: 0; margin-top: 0; }
 .cap.waiting { color: var(--amber); }
 .cap.waiting svg { animation: beat 1.6s ease-in-out infinite; }
-.cap.failed { color: var(--red); font-family: inherit; max-width: 82%; flex-wrap: wrap; }
+.cap.failed { color: var(--red); max-width: 82%; flex-wrap: wrap; row-gap: 4px; }
+.cap.failed > span { flex: 1 1 100%; }                     /* (its sign starts its words; Try again under them) */
+.cap.failed > span svg { display: inline-block; vertical-align: -.17em; margin-right: 4px; }
 .cap .again { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 10px; margin-left: 4px; border-radius: var(--r-pill);
               background: var(--fill); color: var(--tint); font-weight: 600; font-family: inherit; }
 .user[data-state="waiting"] .bubble { opacity: .72; border-style: dashed; }
@@ -597,6 +622,13 @@ button.row:active, .model:active { background: var(--fill2); }
 
 /* ---- settings: the computer's state, lit as the model's is */
 .status-row { justify-content: flex-start; gap: 12px; }
+/* (its name and its button on one line, what to do under both: 0.0.17) */
+#computer-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "light name act" "light line line"; column-gap: 12px; row-gap: 1px; align-items: center; }
+#computer-row .light-slot { grid-area: light; }
+#computer-row .st-text { display: contents; }
+#computer-row .st-name { grid-area: name; }
+#computer-row .st-line { grid-area: line; }
+#computer-row .pill { grid-area: act; }
 .status-row .st-name { font-weight: 600; }
 .status-row .st-line { font-family: inherit; color: var(--label2); font-size: .82rem; }
 .status-row .pill { flex: none; }
@@ -635,6 +667,7 @@ button.row:active, .model:active { background: var(--fill2); }
 #fence-row .row-icon { flex: none; width: 1.35rem; height: 1.35rem; stroke-width: 1.8; color: var(--label2); fill: none; stroke: currentColor; }
 #fence-row.ok .row-icon { color: var(--ok); }
 #fence-row.bad .row-icon, #fence-row.bad .st-name { color: var(--red); }
+.row.stale { opacity: .45; }                          /* (the computer out of reach: what it said before) */
 #fence-row .st-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 #fence-row .st-line { font-family: inherit; color: var(--label2); font-size: .82rem; }
 #fence-row .chev { flex: none; }
@@ -696,9 +729,16 @@ button.row:active, .model:active { background: var(--fill2); }
 #phone-files .row { justify-content: flex-start; gap: 10px; }
 #phone-files .row > span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 #phone-files .row .dim { color: var(--label2); }
-#photos .file-chip { position: relative; flex: none; display: flex; align-items: center; gap: 6px; height: 64px; max-width: 180px; padding: 0 30px 0 12px; border-radius: var(--r-l); background: var(--panel); box-shadow: var(--bevel); font-size: .82rem; }
-#photos .file-chip svg { flex: none; width: 1.1rem; height: 1.1rem; stroke-width: 1.8; fill: none; stroke: currentColor; color: var(--label2); }
-#photos .file-chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#photos .file-chip { position: relative; flex: none; display: flex; flex-direction: column; justify-content: center; gap: 1px; height: 64px; width: 168px; padding: 0 26px 0 36px; border-radius: var(--r-l); background: var(--panel); box-shadow: var(--bevel); font-size: .82rem; }
+#photos .file-chip > svg { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); width: 1.1rem; height: 1.1rem; stroke-width: 1.8; fill: none; stroke: currentColor; color: var(--label2); }
+/* A file on its way to the computer: a thin bar along its foot, filling; one that didn't go: outlined red, a tap sends
+   it again. */
+#photos .prog { position: absolute; left: 10px; right: 10px; bottom: 6px; height: 3px; border-radius: 2px; background: var(--fill); opacity: 0; transition: opacity .25s var(--ease); pointer-events: none; }
+#photos .going .prog { opacity: 1; }
+#photos .prog b { display: block; width: 0; height: 100%; border-radius: inherit; background: var(--tint); transition: width .25s linear; }
+#photos .pic .prog { left: 6px; right: 6px; bottom: 5px; background: rgba(0, 0, 0, .45); }
+#photos .failed.file-chip, #photos .failed img { box-shadow: 0 0 0 2px var(--red); }
+#photos .failed .sz { color: var(--red); }
 #photos .file-chip .x { position: absolute; top: -10px; right: -10px; width: 44px; height: 44px; display: grid; place-items: center; }
 #photos .file-chip .x span { width: 22px; height: 22px; border-radius: 50%; background: rgba(0, 0, 0, .72); color: #fff; display: grid; place-items: center; }
 #photos .file-chip .x svg { width: .9rem; height: .9rem; stroke-width: 3; color: #fff; }

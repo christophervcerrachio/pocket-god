@@ -471,12 +471,23 @@ function headersFor(ep, extra) {
   return h;
 }
 
-/* A request to an endpoint (ep) or, with ep null, to PocketGod's door: {ok, status, data, offline, ours}. */
-async function call(ep, method, path, body, timeout = 15000) {
+const pause = (ms) => new Promise((go) => setTimeout(go, ms));
+/* A request to an endpoint (ep) or, with ep null, to PocketGod's door: {ok, status, data, offline, ours}. A connection
+   that drops for a moment isn't the computer gone (0.0.17): a GET is asked again once, a moment later; opts.tries asks
+   anything else again (only what is safe to send twice: a run with its Idempotency-Key, opts.headers). */
+async function call(ep, method, path, body, timeout = 15000, opts = {}) {
+  const tries = opts.tries || (method === 'GET' ? 2 : 1);
+  for (let i = 0; ; i++) {
+    const r = await callOnce(ep, method, path, body, timeout, opts.headers);
+    if (!r.offline || i + 1 >= tries) return r;
+    await pause(i ? 2500 : 900);
+  }
+}
+async function callOnce(ep, method, path, body, timeout, extra) {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), timeout);
   try {
-    const headers = headersFor(ep, body !== undefined ? { 'Content-Type': 'application/json' } : null);
+    const headers = headersFor(ep, Object.assign(body !== undefined ? { 'Content-Type': 'application/json' } : {}, extra || {}));
     const r = await fetch((ep ? ep.base : DOOR) + path, { method, headers, cache: 'no-store', signal: stop.signal,
       body: body === undefined ? undefined : JSON.stringify(body) });
     let data = null;
@@ -505,25 +516,30 @@ function noteAnswer(ep, r) {
   if (state) seen[ep.id] = Object.assign({}, seen[ep.id], { state });
 }
 
+/* Why something asked of the computer didn't happen. doing: what it was ("starting a chat"), said as what didn't
+   happen; null under a message that says "Not sent" itself (0.0.17: it said so twice). */
 function errorText(r, ep, doing) {
   const e = (r.data && r.data.error) || {};
   const name = ep ? ep.name : 'PocketGod';
-  if (r.offline) return `Couldn't reach the computer, so ${doing} didn't happen. Check that Tailscale is on.`;
+  const so = doing ? `, so ${doing} didn't happen` : '';
+  if (r.offline) return `Couldn't reach the computer${so}. Is Tailscale on, here and there?`;
   if (e.type === 'key') return 'Your phone key is missing or wrong: type it in Settings.';
-  if (e.type === 'endpoint_off') return `${name} isn't answering on the computer, so ${doing} didn't happen.`;
-  if (e.type === 'no_model') return `No model is running on the computer, so ${doing} didn't happen: start one.`;
-  if (e.type === 'not_fenced') return `${name} isn't inside PocketGod's fence on the computer, so ${doing} didn't happen.`;
+  if (e.type === 'endpoint_off') return `${name} isn't answering on the computer${so}.`;
+  if (e.type === 'no_model') return `No model is running on the computer${so}: start one.`;
+  if (e.type === 'not_fenced') return `${name} isn't inside PocketGod's fence on the computer${so}.`;
   if (e.type === 'endpoint_key' || r.status === 401 || r.status === 403) return `${name} turned the key away: check it in Settings.`;
   if (r.status === 429) return `${name} is busy with other work: try again in a moment.`;
   if (e.code === 'permission_denied' || String(e.message || '').includes('permission_denied')) {
     return 'That chat was started somewhere else and can\'t go on from here: start a new chat.';
   }
   if (r.status === 404) {
-    return `${name} has nothing there (404), so ${doing} didn't happen: ` + (ep && ep.via === 'helper'
+    return `${name} has nothing there (404)${so}: ` + (ep && ep.via === 'helper'
       ? 'check it in PocketGod\'s settings on the computer.' : 'check its address in Settings.');
   }
-  return (typeof e === 'string' ? e : e.message) || `${name} answered ${r.status || 'nothing'}, so ${doing} didn't happen.`;
+  return (typeof e === 'string' ? e : e.message) || `${name} answered ${r.status || 'nothing'}${so}.`;
 }
+/* Under a message that didn't go: "Not sent: " and why. */
+function notSent(r, ep) { const t = errorText(r, ep, null); return 'Not sent: ' + t.charAt(0).toLowerCase() + t.slice(1); }
 
 /* What an endpoint is, and whether it answers: {state: ready|key|off|odd|nomodel, kind, models}. nomodel: the server
    models answer on, with none running (PocketGod on the computer knows its port). */
@@ -550,14 +566,22 @@ async function probe(ep) {
 let looking = false;
 let looked = false;          // (the computer looked at once: until then the status card says it is checking)
 let pinged = false;                             // (the first answer, for the app's start log)
+let missed = 0;              // (pings in a row the computer didn't answer: 0.0.17, three before it is out of reach)
 async function lookHelper() {
   if (looking) return;
   looking = true;
+  let soon = false;
   try {
     const asked = performance.now();
-    const r = await call(null, 'GET', '/ping', undefined, 8000);
+    const r = await call(null, 'GET', '/ping', undefined, 8000, { tries: 1 });
     if (!pinged) { pinged = true; say(`the computer: ${r.offline ? 'not reached' : r.ours ? 'PocketGod answered' : 'answered (' + r.status + ')'} in ${Math.round(performance.now() - asked)} ms`); }
+    if (r.offline && ++missed < 3 && reach !== 'none') {         // (a moment's drop, or the network waking: again soon)
+      soon = true;
+      setTimeout(lookHelper, missed === 1 ? 1500 : 4000);
+      return;
+    }
     if (r.offline) { reach = 'none'; helper.state = helper.state === 'ok' ? 'ok' : 'unknown'; return; }
+    missed = 0;
     reach = 'ok';
     if (!r.ours) helper.state = r.status === 502 ? 'off' : 'none';
     else if (!key) helper.state = 'nokey';
@@ -580,7 +604,7 @@ async function lookHelper() {
     }
   } finally {
     looking = false;
-    looked = true;
+    if (!soon) looked = true;
     if (helper.state === 'ok') store.set('connected', true);
     swFollow();
     paint();
@@ -825,6 +849,7 @@ function openSheet(id) {
   $('shade').hidden = false;
   $('shade').classList.remove('on');
   s.hidden = false;
+  for (const b of s.querySelectorAll('.sheet-body')) b.scrollTop = 0;
   s.classList.add('away');
   void s.offsetWidth;
   s.classList.remove('away');
@@ -890,14 +915,14 @@ function modelLook() {
     return m.state === 'starting' ? { state: 'starting', name: 'A model', line: 'Starting', sentence: 'A model is starting.' }
       : { state: 'stopped', name: 'No model running', line: 'Start one to chat', sentence: 'No model is running on the computer.' };
   }
-  const look = {
-    ready: ['Ready', `${name} is ready.`],
-    starting: [`Loading${loads}`, `${name} is loading${loads}.`],
-    sleeping: ['Resting: a message starts it', `${name} is resting: your next message starts it again.`],
-    stopping: ['Stopping', 'The model is stopping.'],
-    failed: ['Didn\'t start', 'The model didn\'t start: look at its window on the computer.'],
-  }[m.state] || ['Ready', `${name} is ready.`];
-  return { state: m.state, name, line: m.note || look[0], sentence: m.note || look[1], busy: m.busy, note: m.note };
+  const look = {                    // [its line, its sentence, what its row in the model sheet can't say]
+    ready: ['Ready', `${name} is ready.`, ''],
+    starting: [`Loading${loads}`, `${name} is loading${loads}.`, m.loads_in ? `It loads in ${m.loads_in}.` : ''],
+    sleeping: ['Resting: a message starts it', `${name} is resting: your next message starts it again.`, 'Your next message starts it again.'],
+    stopping: ['Stopping', 'The model is stopping.', ''],
+    failed: ['Didn\'t start', 'The model didn\'t start: look at its window on the computer.', 'Look at its window on the computer.'],
+  }[m.state] || ['Ready', `${name} is ready.`, ''];
+  return { state: m.state, name, line: m.note || look[0], sentence: m.note || look[1], more: m.note || look[2], busy: m.busy, note: m.note };
 }
 
 /* A start or stop asked from this phone, followed until the model is ready (or stopped, or it went wrong). The model
@@ -1000,7 +1025,7 @@ function swSteps() {
     const state = i < at ? 'done' : i > at ? 'wait' : sw.end && !sw.ok ? 'bad' : 'busy';
     const step = { key: k, state, label: words[k][state === 'done' ? 1 : 0] };
     if (state === 'busy' && k !== 'sent') step.since = sw.phaseAt;
-    if (k === 'sent' && sw.got) step.time = `${Math.max(0.1, (sw.got - sw.at) / 1000).toFixed(1)}s`;
+    if (k === 'sent' && sw.got && sw.got - sw.at >= 1000) step.time = `${Math.round((sw.got - sw.at) / 1000)}s`;
     if (state === 'done' && k === 'load') { const s = Math.round(((sw.end || Date.now()) - sw.at) / 1000); step.time = s < 60 ? `${s}s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
     if (state === 'busy' && k === 'load' && m.loads_in) step.sub = `It loads in ${m.loads_in}.`;
     if (state === 'bad') step.sub = sw.message;
@@ -1108,26 +1133,26 @@ function drawStatus() {
 
 /* The strip under a chat's bar: the one thing in the way of this chat, or its model on the way up. */
 function noticeFor(ep) {
-  if (reach === 'none') return { bad: true, ring: 'off', b: 'Can\'t reach the computer.', say: 'Check that Tailscale is on, here and there.', act: 'Try again', go: retry };
+  if (reach === 'none') return { bad: true, ring: 'off', b: 'Can\'t reach the computer.', say: 'Is Tailscale on, here and there?', act: 'Try again', go: retry };
   if (ep && ep.via === 'helper') {
     if (helper.state === 'off') return { bad: true, ring: 'off', b: 'PocketGod isn\'t running on the computer.', say: 'Open it there.', act: 'Try again', go: retry };
-    if (helper.state === 'nokey') return { b: 'PocketGod on the computer needs your phone key.', act: 'Settings', go: () => goSettings(true) };
-    if (helper.state === 'key') return { bad: true, ring: 'off', b: 'That phone key is wrong.', act: 'Settings', go: () => goSettings(true) };
+    if (helper.state === 'nokey') return { b: 'PocketGod needs your phone key.', say: 'Its window on the computer shows it.', act: 'Settings', go: () => goSettings(true) };
+    if (helper.state === 'key') return { bad: true, ring: 'off', b: 'That phone key is wrong.', say: 'Type the one its window shows.', act: 'Settings', go: () => goSettings(true) };
   }
   if (!ep) return null;
   if (unfenced(ep)) return { bad: true, ring: 'off', b: `${ep.name} isn't fenced.`, say: 'The phone sends nothing to agents outside PocketGod\'s fence on the computer.', act: 'The fence', go: openFence };
   if (ep.fenced && ep.state === 'starting') return { ring: 'starting', b: `${ep.name} is starting`, say: 'in the fence on the computer.', going: true };
   if (ep.fenced && ep.state === 'off') return { bad: true, ring: 'off', b: `${ep.name} didn't start in the fence.`, say: ep.why || '', act: 'The fence', go: openFence };
   if (ep.state === 'off') return { bad: true, ring: 'off', b: `${ep.name} isn't answering.`, say: 'It may not be running on the computer.', act: 'Try again', go: retry };
-  if (ep.state === 'key') return { bad: true, ring: 'off', b: `${ep.name} turned the key away.`, act: 'Settings', go: () => editEndpoint(ep.id) };
+  if (ep.state === 'key') return { bad: true, ring: 'off', b: `${ep.name} turned the key away.`, say: 'Check its key.', act: 'Settings', go: () => editEndpoint(ep.id) };
   if (ep.state === 'odd') return { bad: true, ring: 'off', b: `${ep.name} doesn't answer as a model or agent would.`, say: 'Check its address.', act: 'Settings', go: () => editEndpoint(ep.id) };
   if (!cur || !usesLauncher(cur)) return null;
   const s = sw && !(sw.end && sw.ok) ? swLine() : null;     // (a start gone well needs no strip: the header's light shows it)
   if (s) return { ring: s.state, b: s.name, say: s.line, since: s.since, got: s.got, going: s.going, bad: s.bad, act: 'Details', go: openModels };
   const look = modelLook();
-  if (ep.state === 'nomodel' && !look) return { b: 'No model is running on the computer.', say: 'Start one there.' };
+  if (ep.state === 'nomodel' && !look) return { b: 'No model running.', say: 'Start one on the computer.' };
   if (!look || (look.state === 'ready' && !look.note)) return null;
-  if (look.state === 'stopped') return { ring: 'stopped', b: 'No model running.', act: 'Start one', go: openModels };
+  if (look.state === 'stopped') return { ring: 'stopped', b: 'No model running.', act: 'Start', go: openModels };
   return { bad: look.state === 'failed', ring: look.state, say: look.sentence, going: ['starting', 'stopping'].includes(look.state), act: 'Model', go: openModels };
 }
 function drawNotice(box, n) {
@@ -1246,7 +1271,7 @@ async function drawChats() {
   for (const row of rows) {
     const r = chatRow(row, many);
     list.append(r);
-    if (wasOpen && wasOpen.key === r.dataset.key) r.dataset.open = '1';
+    if (wasOpen && wasOpen.key === r.dataset.key) openRow(r);
     if (!before.has(r.dataset.key)) enter(r, fresh++);
   }
   for (const f of fails) list.append(el('p', 'foot bad', esc(f)));
@@ -1287,6 +1312,8 @@ function chatRow(row, many) {
   const del = el('button', 'del', '<span>Delete</span>');
   ren.type = del.type = 'button';
   acts.append(ren, del);
+  acts.setAttribute('aria-hidden', 'true');           // (swipe the row to reach them: 0.0.17)
+  ren.tabIndex = del.tabIndex = -1;
   const open = pressable(el('div', 'chat-open'));
   const who = many && ep ? `<span class="who">${esc(row.who || ep.name)}</span> · ` : '';
   open.innerHTML = `<span class="chat-top"><span class="chat-title">${esc(row.title)}</span><span class="chat-when">${esc(when(row.at))}</span></span>`
@@ -1309,9 +1336,18 @@ function chatRow(row, many) {
   swipeRow(wrap, open, acts);
   return wrap;
 }
+function openRow(wrap) {
+  wrap.dataset.open = '1';
+  const acts = wrap.querySelector('.acts');
+  acts.removeAttribute('aria-hidden');
+  for (const b of acts.querySelectorAll('button')) b.tabIndex = 0;
+}
 function closeRow(wrap) {
   delete wrap.dataset.open;
-  wrap.querySelector('.acts').style.width = '';
+  const acts = wrap.querySelector('.acts');
+  acts.style.width = '';
+  acts.setAttribute('aria-hidden', 'true');
+  for (const b of acts.querySelectorAll('button')) b.tabIndex = -1;
   const del = wrap.querySelector('.del');
   if (del && del.dataset.sure) { delete del.dataset.sure; del.classList.remove('sure'); del.querySelector('span').textContent = 'Delete'; }
 }
@@ -1342,7 +1378,7 @@ function swipeRow(wrap, open, acts) {
     if (!s || !s.going) { s = null; return; }
     acts.style.transition = '';
     acts.style.width = '';
-    if (s.dx < -70) wrap.dataset.open = '1'; else closeRow(wrap);
+    if (s.dx < -70) openRow(wrap); else closeRow(wrap);
     s = null;
   });
 }
@@ -1581,7 +1617,7 @@ function emptyShown() {
   $('empty-hint').textContent = helper.state === 'ok' && helper.skills ? 'Type / for your skills.' : '';
   $('box').placeholder = 'Message';               // (the bar names who it is with: not said again in the box)
 }
-function canSend() { $('send').disabled = !running && !$('box').value.trim() && !photos.length && !files.length; }
+function canSend() { $('send').disabled = !running && !$('box').value.trim() && !atts.length; }
 function setRunning(on) {
   running = on;
   sceneMood();
@@ -1602,20 +1638,46 @@ function userText(content) {
   let shots = 0;
   text = text.replace(/\n*\[Image attached at: [^\]]*\]/g, () => { attached++; return ''; });
   text = text.replace(/\s*\[(?:screenshot(?: detail=\w+)?|image)\]/g, () => { shots++; return ''; });
-  return { text: text.trim(), pics: Math.max(pics, attached, shots) };
+  // What went with it (0.0.17: "[File: <name>, <size>, on the computer: <path>]", a text file's words after it in a
+  // fence; 0.0.16: "[File: <name>]" and its words): chips, never the lines themselves.
+  const items = [];
+  const kept = [];
+  const lines = text.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(/^\[(Photo|File): (.+?)(?:, (\d[\d.]* (?:bytes|kB|MB|GB))(?:, on the computer: (.*))?)?\]$/);
+    if (!m) { kept.push(lines[i]); continue; }
+    items.push({ kind: m[1] === 'Photo' ? 'photo' : 'file', name: m[2], size: m[3] || '', path: m[4] || '' });
+    const fence = (lines[i + 1] || '').match(/^(`{3,})$/);
+    if (fence) { let j = i + 2; while (j < lines.length && lines[j] !== fence[1]) j++; i = j; }
+  }
+  const named = items.filter((x) => x.kind === 'photo').length;
+  return { text: kept.join('\n').trim(), pics: Math.max(0, Math.max(pics, attached, shots) - named), items };
 }
 
-/* Your message. live: just sent from the box (it rises from there). */
-function addUser(text, pics, urls, live) {
+/* A file that went with a message, as a chip: its kind, its name, its size. */
+function fileChip(f) {
+  return el('div', 'file-chip', icon(f.kind === 'photo' ? 'camera' : 'file')
+    + `<span class="nm">${esc(f.name)}</span><span class="sz">${esc(typeof f.size === 'number' ? sizeText(f.size) : f.size || '')}</span>`);
+}
+/* Your message: its photos (att.urls, as sent; att.pics, a count when only that is known), the files that went with it
+   (att.files), its words. live: just sent from the box (it rises from there). */
+function addUser(text, att, live) {
+  const a = att || {};
   const wrap = el('div', 'user' + (live ? ' fresh' : ''));
   const inner = el('div');
-  if (urls && urls.length) {
+  if (a.urls && a.urls.length) {
     const row = el('div', 'pics');
-    for (const u of urls) { const img = el('img'); img.src = u; img.alt = 'Your photo'; row.append(img); }
+    for (const u of a.urls) { const img = el('img'); img.src = u; img.alt = 'Your photo'; row.append(img); }
+    inner.append(row);
+  }
+  const named = (a.files || []).filter((f) => !(f.kind === 'photo' && a.urls && a.urls.length));
+  if (named.length || a.pics) {
+    const row = el('div', 'files');
+    if (a.pics) row.append(el('div', 'chip', a.pics === 1 ? '1 photo' : `${a.pics} photos`));
+    for (const f of named) row.append(fileChip(f));
     inner.append(row);
   }
   if (text) { const b = el('div', 'bubble'); b.textContent = text; inner.append(b); }
-  if (pics && !(urls && urls.length)) inner.append(el('div', 'chip', pics === 1 ? '1 photo' : `${pics} photos`));
   wrap.append(inner);
   const cap = el('div', 'cap');
   cap.hidden = true;
@@ -1639,7 +1701,7 @@ function mark(wrap, state, why, again) {
     setTimeout(() => { if (wrap.dataset.state === 'sent') cap.classList.add('gone'); }, 1500);
   } else if (state === 'waiting') cap.innerHTML = icon('clock') + `<span>${esc(why)}</span>`;
   else if (state === 'failed') {
-    cap.innerHTML = icon('x') + `<span>${esc(why)}</span>`;
+    cap.innerHTML = `<span>${icon('x')}${esc(why)}</span>`;          // (its sign starts its words: right-aligned, they wrap)
     if (again) {
       const b = el('button', 'again', icon('retry') + '<span>Try again</span>');
       b.type = 'button';
@@ -1868,7 +1930,11 @@ function addTool(t, name, what, id, live) {
     el('span', 'mark', live ? `<span class="secs" data-since="${at}" data-after="2"></span><span class="spin" aria-label="Running"></span>` : ''));
   const more = el('div', 'more');
   more.textContent = what || '';
-  head.onclick = () => { box.classList.toggle('open'); head.setAttribute('aria-expanded', String(box.classList.contains('open'))); };
+  head.onclick = () => {
+    if (box.classList.contains('asking')) return;       // (its question, under it, shows the whole command)
+    box.classList.toggle('open');
+    head.setAttribute('aria-expanded', String(box.classList.contains('open')));
+  };
   box.append(head, more);
   t.el.append(box);
   if (live) enter(box, 0);
@@ -1943,16 +2009,23 @@ function addApproval(t, e, ep) {
     busy(b, true);
     const r = await call(ep, 'POST', `/v1/runs/${live.run}/approval`, { request_id: e.prompt_id, execution_generation: e.execution_generation, choice });
     card.classList.remove('asking');
+    buzz(r.ok ? 'light' : 'error');
+    if (r.ok && held) {                         // (the row says the rest: running from now, or Denied)
+      held.box.classList.remove('asking');
+      freeTool(held, choice === 'once');
+      card.style.maxHeight = card.offsetHeight + 'px';
+      requestAnimationFrame(() => card.classList.add('folding'));
+      setTimeout(() => card.remove(), 320);
+      return;
+    }
     const said = el('div', 'note ' + (r.ok ? 'answered' : 'bad'), r.ok ? icon(choice === 'once' ? 'check' : 'x') + (choice === 'once' ? 'Allowed once.' : 'Denied.') : esc(errorText(r, ep, 'that')));
     row.replaceWith(said);
-    if (r.ok) freeTool(held, choice === 'once');
-    buzz(r.ok ? 'light' : 'error');
   };
   yes.onclick = () => answer('once', yes);
   no.onclick = () => answer('deny', no);
   row.append(yes, no);
   card.append(code, row);
-  t.el.append(card);
+  if (held) { held.box.classList.add('asking'); held.box.append(card); } else t.el.append(card);
   enter(card, 0);
   buzz('warning');
   toBottom(true);
@@ -1981,6 +2054,8 @@ function openChat(epId, chatId, title, still) {
   setRunning(!!(hereLive && hereLive.chat === chatId));
   const draft = store.get('draft', null);
   if (draft && draft.ep === epId && draft.chat === chatId) { box.value = draft.text; grow(); store.set('draft', null); }
+  const kept = drafts[`${epId} ${chatId}`];
+  if (kept) { delete drafts[`${epId} ${chatId}`]; atts = kept.filter((a) => !a.gone); drawAtts(); }
   if (ep.kind === 'chat') drawHere();
   else if (chatId) {
     loading(true);
@@ -2026,13 +2101,18 @@ function usesLauncher(c) {
   return c.ep.kind === 'runs' && !(c.choice && (c.choice.kind === 'server' || c.choice.kind === 'own'));
 }
 /* What was being written in this chat, or waiting for its model: kept, and back in the box when you return to it. */
+const drafts = {};          // the files picked in each chat and not yet sent, by "<endpoint> <chat>" (while the app runs)
 function keepDraft() {
   if (!cur) return;
   const waiting = holds.filter((h) => h.ep === cur.ep.id && h.chat === cur.chat);
   holds = holds.filter((h) => !waiting.includes(h));
-  const text = waiting.map((h) => h.text).concat($('box').value.trim() ? [$('box').value.trim()] : []).filter(Boolean).join('\n\n');
+  const text = waiting.map((h) => h.msg.text).concat($('box').value.trim() ? [$('box').value.trim()] : []).filter(Boolean).join('\n\n');
   store.set('draft', text ? { ep: cur.ep.id, chat: cur.chat, text } : null);
+  const kept = waiting.flatMap((h) => h.msg.atts).concat(atts);
+  if (kept.length) drafts[`${cur.ep.id} ${cur.chat}`] = kept;
   $('box').value = '';
+  atts = [];
+  drawAtts();
 }
 function leaveChat() {
   if (stream) { stream.abort(); stream = null; }       // (the run goes on; its events are read again on return)
@@ -2048,7 +2128,7 @@ function drawHistory(rows, ep) {
   let t = null;
   const done = () => { if (t) addFoot(t, false); };
   for (const m of rows) {
-    if (m.role === 'user') { done(); const u = userText(m.content); addUser(u.text, u.pics); t = null; continue; }
+    if (m.role === 'user') { done(); const u = userText(m.content); addUser(u.text, { pics: u.pics, files: u.items }); t = null; continue; }
     if (m.role !== 'assistant' && m.role !== 'tool') continue;
     if (!t) t = newTurn();
     if (m.role === 'assistant') {
@@ -2094,29 +2174,45 @@ async function nameOf(ep, id) {
 
 // ---- sending: at once, or, while this chat's model is on its way up, once it is ready
 
-let holds = [];             // messages waiting for the model, in order: [{ep, chat, text, urls, el}]
+let holds = [];             // messages waiting (for the model, or for their files), in order: [{ep, chat, msg, el}]
+/* A message: {text (as written), atts (what goes with it: below), same (its Idempotency-Key, once sent)}. */
 async function send() {
-  const text0 = box.value.trim();
-  if (running || (!text0 && !photos.length && !files.length) || !cur) return;
+  const text = box.value.trim();
+  if (running || (!text && !atts.length) || !cur) return;
   const ep = cur.ep;
   if (ep.via === 'helper' && helper.state !== 'ok') { goSettings(true); return; }
   if (unfenced(ep)) { buzz('error'); noteNow(`${ep.name} isn't inside PocketGod's fence, so nothing is sent to it.`); return; }
-  if (files.length) {                                         // (files go with it as text its agent reads)
-    const parts = files.map((f) => `[File: ${f.name}]\n\`\`\`\n${f.text}\n\`\`\``);
-    box.value = [box.value.trim(), ...parts].filter(Boolean).join('\n\n');
-    files = [];
-  }
-  const text = box.value.trim();
-  const urls = photos.map((p) => p.url);
+  const msg = { text, atts: atts.slice() };
   buzz('light');
-  if (waitsForModel()) { hold(text, urls); return; }
+  if (waitsForModel() || !filesThere(msg)) { hold(msg); return; }
   $('send').disabled = true;
-  try { await deliver(text, urls, null); } finally { canSend(); }
+  try { await deliver(msg, null); } finally { canSend(); }
 }
-function clearBox() { $('box').value = ''; grow(); photos = []; files = []; drawPhotos(); }
-async function deliver(text, urls, bubble) {
-  if (cur.ep.kind === 'chat') await sendHere(text, urls, bubble);
-  else await sendAgent(text, urls, bubble);
+function clearBox() { $('box').value = ''; grow(); atts = []; drawAtts(); }
+async function deliver(msg, bubble) {
+  if (cur.ep.kind === 'chat') await sendHere(msg, bubble);
+  else await sendAgent(msg, bubble);
+}
+/* What a message shows in its bubble: its photos as sent, and its other files. */
+function shown(msg) {
+  return { urls: msg.atts.filter((a) => a.url).map((a) => a.url), files: msg.atts.filter((a) => !a.url) };
+}
+/* What its agent or model reads: the words, then a line for each file (where it is on the computer, when it went
+   there), a text file's words after its line; and the photos themselves, made smaller, for the model to see. */
+function wire(msg) {
+  let words = msg.text;
+  if (!words && msg.atts.length && msg.atts.every((a) => a.kind === 'photo')) {
+    words = msg.atts.length > 1 ? 'What is in these photos?' : 'What is in this photo?';
+  }
+  const lines = msg.atts.filter((a) => a.kind !== 'photo' || (a.up && a.up.path)).map((a) => {
+    const head = `[${a.kind === 'photo' ? 'Photo' : 'File'}: ${a.name}, ${sizeText(a.size)}`
+      + (a.up && a.up.path ? `, on the computer: ${a.up.path}]` : ']');
+    if (a.text === null) return head;
+    const ticks = '`'.repeat(Math.max(3, ...[...a.text.matchAll(/`+/g)].map((m) => m[0].length + 1)));
+    const cut = a.cut ? `\n(${sizeText(INLINE_TEXT)} of it here${a.up && a.up.path ? ': all of it is on the computer' : ''})` : '';
+    return `${head}\n${ticks}\n${a.text}${cut}\n${ticks}`;
+  });
+  return { text: [words, ...lines].filter(Boolean).join('\n\n'), urls: msg.atts.filter((a) => a.url).map((a) => a.url) };
 }
 function modelComing() {
   const m = helper.models || {};
@@ -2129,12 +2225,32 @@ function waitsForModel() {
   if (holds.some((h) => h.ep === cur.ep.id && h.chat === cur.chat)) return true;
   return usesLauncher(cur) && modelComing();
 }
-function hold(text, urls) {
-  const w = addUser(text, urls.length, urls, true);
+function hold(msg) {
+  const w = addUser(msg.text, shown(msg), true);
   clearBox();
-  holds.push({ ep: cur.ep.id, chat: cur.chat, text, urls, el: w });
-  mark(w, 'waiting', `Sends when ${sw && sw.action === 'start' && !sw.end ? sw.name : runningName() || 'the model'} is ready`);
+  const h = { ep: cur.ep.id, chat: cur.chat, msg, el: w };
+  holds.push(h);
+  heldWhy(h);
   toBottom(true);
+}
+/* Why a held message waits, under it: its files still on their way (how far), one that didn't go (Try again), or its
+   model coming up. */
+function heldWhy(h) {
+  const left = h.msg.atts.filter((a) => a.up && !a.up.done);
+  const lost = left.find((a) => a.up.failed);
+  if (lost) {
+    mark(h.el, 'failed', `Not sent: ${lost.name} didn't reach the computer.`, () => {
+      for (const a of left) a.up.failed = false;
+      heldWhy(h);
+      pump();
+    });
+  } else if (left.length) {
+    const all = left.reduce((n, a) => n + a.size, 0);
+    const got = left.reduce((n, a) => n + Math.max(a.up.have, a.up.sent || 0), 0);
+    mark(h.el, 'waiting', `Sending ${left.length > 1 ? 'its files' : 'its file'} \u00b7 ${Math.floor(100 * got / Math.max(all, 1))}%`);
+  } else if (usesLauncher(cur) && modelComing()) {
+    mark(h.el, 'waiting', `Sends when ${sw && sw.action === 'start' && !sw.end ? sw.name : runningName() || 'the model'} is ready`);
+  }
 }
 /* The messages waiting in this chat: the first sent once the model is ready (and the one before has its answer);
    told why not, if the model didn't come up. */
@@ -2145,41 +2261,46 @@ async function sendHeld() {
   if (sw && sw.end && !sw.ok && sw.action === 'start') {
     holds = holds.filter((h) => !mineNow.includes(h));
     for (const h of mineNow) {
-      mark(h.el, 'failed', `Not sent: ${sw.name} didn't start.`, () => { h.el.remove(); box.value = h.text; grow(); openModels(); });
+      mark(h.el, 'failed', `Not sent: ${sw.name} didn't start.`, () => {
+        h.el.remove(); box.value = h.msg.text; grow(); atts = atts.concat(h.msg.atts); drawAtts(); openModels();
+      });
     }
     return;
   }
   if (usesLauncher(cur) && modelComing()) return;
   const h = mineNow[0];
+  if (!filesThere(h.msg)) { heldWhy(h); return; }             // (its files still on their way)
   holds = holds.filter((x) => x !== h);
   sending = true;
   const was = cur.chat;
-  try { await deliver(h.text, h.urls, h.el); } finally { sending = false; }
+  try { await deliver(h.msg, h.el); } finally { sending = false; }
   if (was === null && cur && cur.chat) for (const x of holds) if (x.ep === h.ep && x.chat === null) x.chat = cur.chat;
 }
 let sending = false;
 
-async function sendAgent(text, urls, bubble) {
+async function sendAgent(msg, bubble) {
   const ep = cur.ep;
-  const w = bubble || addUser(text, urls.length, urls, true);
+  const w = bubble || addUser(msg.text, shown(msg), true);
   if (!bubble) clearBox();
   mark(w, 'sending');
   toBottom(true);
-  const again = () => { mark(w, 'sending'); deliver(text, urls, w); };
+  const again = () => { mark(w, 'sending'); deliver(msg, w); };
+  const { text, urls } = wire(msg);
   if (!cur.chat) {
     const r = await call(ep, 'POST', '/api/sessions', {});
-    if (!r.ok || !r.data || !r.data.session) { mark(w, 'failed', 'Not sent. ' + errorText(r, ep, 'starting a chat'), again); buzz('error'); return; }
+    if (!r.ok || !r.data || !r.data.session) { mark(w, 'failed', notSent(r, ep), again); buzz('error'); return; }
     cur.chat = r.data.session.id;
     keepChoice(ep.id, cur.chat, cur.choice);
-    setTitle(plain(text || 'A photo', 48));            // (your agent names the chat after its first answer)
+    setTitle(plain(msg.text || (msg.atts[0] && msg.atts[0].name) || 'A photo', 48));   // (your agent names the chat after its first answer)
   }
   const input = urls.length
-    ? [{ role: 'user', content: [{ type: 'text', text: text || 'What is in this photo?' }, ...urls.map((url) => ({ type: 'image_url', image_url: { url } }))] }]
+    ? [{ role: 'user', content: [{ type: 'text', text }, ...urls.map((url) => ({ type: 'image_url', image_url: { url } }))] }]
     : text;
   const body = { input, session_id: cur.chat };
   if (ep.id === OWN && cur.choice && cur.choice.ep) body.model = { endpoint: cur.choice.ep.replace(/^h:/, '') };   // (what it thinks with)
-  const r = await call(ep, 'POST', '/v1/runs', body, 60000);
-  if (!r.ok || !r.data || !r.data.run_id) { mark(w, 'failed', 'Not sent. ' + errorText(r, ep, 'sending'), again); buzz('error'); return; }
+  msg.same = msg.same || `pg-${newId()}`;              // (sent again after a drop, it is the same run, never a second)
+  const r = await call(ep, 'POST', '/v1/runs', body, 60000, { tries: 3, headers: { 'Idempotency-Key': msg.same } });
+  if (!r.ok || !r.data || !r.data.run_id) { mark(w, 'failed', notSent(r, ep), again); buzz('error'); return; }
   mark(w, 'sent');
   drawn++;
   lastNote = null;
@@ -2329,7 +2450,7 @@ function drawHere() {
   const going = hereLive && hereLive.chat === cur.chat;
   messagesEl.innerHTML = '';
   all.forEach((m, i) => {
-    if (m.role === 'user') { addUser(m.content, m.pics || 0); return; }
+    if (m.role === 'user') { const u = userText(m.content); addUser(u.text, { pics: m.pics || 0, files: u.items }); return; }
     if (going && i === all.length - 1 && m.cut) return;
     const t = newTurn();
     const said = splitThought(m.content);
@@ -2356,20 +2477,21 @@ async function modelOf(ep) {
   const found = await probe(ep);
   return (found.models && found.models[0]) || '';
 }
-async function sendHere(text, urls, bubble) {
+async function sendHere(msg, bubble) {
   const ep = cur.ep;
-  const w = bubble || addUser(text, urls.length, urls, true);
+  const w = bubble || addUser(msg.text, shown(msg), true);
   if (!bubble) clearBox();
   mark(w, 'sending');
+  const { text, urls } = wire(msg);
   const model = await modelOf(ep);
   if (!cur || cur.ep.id !== ep.id) return;
-  if (!cur.chat) { cur.chat = 'c' + newId(); setTitle(plain(text || 'A photo', 48)); }
+  if (!cur.chat) { cur.chat = 'c' + newId(); setTitle(plain(msg.text || (msg.atts[0] && msg.atts[0].name) || 'A photo', 48)); }
   const id = cur.chat;
   const title = cur.title;
   const data = store.get('chat.' + id, null) || { messages: [] };
   const messages = data.messages.filter((m) => !m.cut || m.content);
   const ask = messages.filter((m) => m.content && !m.bad).map((m) => ({ role: m.role, content: m.content }));
-  ask.push(urls.length ? { role: 'user', content: [{ type: 'text', text: text || 'What is in this photo?' }, ...urls.map((url) => ({ type: 'image_url', image_url: { url } }))] }
+  ask.push(urls.length ? { role: 'user', content: [{ type: 'text', text }, ...urls.map((url) => ({ type: 'image_url', image_url: { url } }))] }
     : { role: 'user', content: text });
   messages.push({ role: 'user', content: text, pics: urls.length });
   drawn++;
@@ -2409,9 +2531,15 @@ async function sendHere(text, urls, bubble) {
   let note = null;
   let bad = false;
   try {
-    const r = await fetch(ep.base + '/v1/chat/completions', { method: 'POST', signal: own.signal, cache: 'no-store',
+    const ask1 = () => fetch(ep.base + '/v1/chat/completions', { method: 'POST', signal: own.signal, cache: 'no-store',
       headers: headersFor(ep, { 'Content-Type': 'application/json', Accept: 'text/event-stream' }),
       body: JSON.stringify({ model, messages: ask, stream: true }) });
+    let r;
+    try { r = await ask1(); } catch (e) {          // (dropped before any answer came: asked again once, a moment later)
+      if (own.signal.aborted) throw e;
+      await pause(1200);
+      r = await ask1();
+    }
     if (!r.ok) {
       let j = null;
       try { j = await r.json(); } catch { /* not JSON */ }
@@ -2457,47 +2585,84 @@ async function sendHere(text, urls, bubble) {
 
 $('composer').addEventListener('submit', (ev) => { ev.preventDefault(); if (running) stopRun(); else send(); });
 
-// ---- photos: made smaller on the phone (1600 px at most), sent with the message
+// ---- what goes with a message: photos and files, any kind, size and number (0.0.17). In a chat with one of your
+// agents, each goes to the computer as soon as it is picked, in pieces, into the work folder's attachments (where
+// agents can open it). When the connection drops, it goes on from where it stopped. The message names each file and
+// where it is. Photos also go in the message itself (made smaller: 1600 px at most) for the model to see, and a text
+// file's words too (100 kB of it at most). In a chat with a model alone, photos and text go in the message, and any
+// other file goes to the computer (the model reads its name and where it is). Through no PocketGod (a model's own
+// address), only photos and text can go.
 
-let photos = [];
-let files = [];             // text files to go with the message: [{name, text}]
-function drawPhotos() {
+const PIECE = 4 * 1024 * 1024;
+const INLINE_TEXT = 100000;
+let atts = [];              // the box's: [{file, name, size, type, kind (photo|text|file), url, text, cut, up, el, gone}]
+const going = new Set();    // every file on its way to the computer, from any chat
+function sizeText(n) {
+  if (n < 1000) return `${n} bytes`;
+  if (n < 1e6) return `${Math.round(n / 1e3)} kB`;
+  if (n < 1e9) return n < 1e7 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.round(n / 1e6)} MB`;
+  return `${(n / 1e9).toFixed(1)} GB`;
+}
+/* Whether a message's files are all on the computer (or need not go there). */
+function filesThere(msg) { return msg.atts.every((a) => !a.up || a.up.done); }
+
+function drawAtts() {
   const row = $('photos');
   const had = row.children.length;
   row.innerHTML = '';
-  row.hidden = !photos.length && !files.length;
-  photos.forEach((p, i) => {
-    const pic = el('div', 'pic');
-    const img = el('img');
-    img.src = p.url;
-    img.alt = 'A photo to send';
+  row.hidden = !atts.length;
+  atts.forEach((a, i) => {
+    let chip;
+    if (a.url) {
+      chip = el('div', 'pic');
+      const img = el('img');
+      img.src = a.url;
+      img.alt = a.name;
+      chip.append(img);
+    } else chip = el('div', 'file-chip', icon('file') + `<span class="nm">${esc(a.name)}</span><span class="sz"></span>`);
+    chip.append(el('i', 'prog', '<b></b>'));
     const x = el('button', 'x', '<span>' + icon('x') + '</span>');
     x.type = 'button';
-    x.setAttribute('aria-label', 'Take this photo out');
-    x.onclick = () => { photos.splice(i, 1); drawPhotos(); };
-    pic.append(img, x);
-    row.append(pic);
-    if (i >= had) enter(pic, i - had);
-  });
-  files.forEach((f, i) => {
-    const chip = el('div', 'file-chip', icon('folder') + `<span>${esc(f.name)}</span>`);
-    const x = el('button', 'x', '<span>' + icon('x') + '</span>');
-    x.type = 'button';
-    x.setAttribute('aria-label', `Take ${f.name} out`);
-    x.onclick = () => { files.splice(i, 1); drawPhotos(); };
+    x.setAttribute('aria-label', `Take ${a.name} out`);
+    x.onclick = (ev) => { ev.stopPropagation(); dropAtt(a); };
     chip.append(x);
+    chip.onclick = () => { if (a.up && a.up.failed) { a.up.failed = false; drawAtt(a); pump(); } };
+    a.el = chip;
     row.append(chip);
-    if (photos.length + i >= had) enter(chip, i);
+    if (i >= had) enter(chip, i - had);
+    drawAtt(a);
   });
   sizeComposer();
   canSend();
 }
-/* A file's text, if it is text (UTF-8, no NULs) and not too big to send with a message (300 kB), else null. */
-async function fileText(f) {
-  if (f.size > 300000) return null;
-  const data = new Uint8Array(await f.arrayBuffer());
+/* One chip as its file stands: how much of it is on the computer, or that it didn't go (a tap sends it again). */
+function drawAtt(a) {
+  const c = a.el;
+  if (!c || !c.isConnected) return;
+  const u = a.up;
+  const on = !!(u && u.busy && !u.done && !u.failed);         // (one goes at a time: the others wait their turn)
+  const share = u ? Math.min(1, Math.max(u.have, u.sent || 0) / Math.max(a.size, 1)) : 1;
+  c.classList.toggle('going', on);
+  c.classList.toggle('failed', !!(u && u.failed));
+  c.querySelector('.prog b').style.width = `${Math.floor(share * 100)}%`;
+  const sz = c.querySelector('.sz');
+  if (sz) sz.textContent = u && u.failed ? 'Didn’t go: tap to try again' : on ? `${Math.floor(share * 100)}% of ${sizeText(a.size)}` : sizeText(a.size);
+  c.setAttribute('aria-label', u && u.failed ? `${a.name} didn't reach the computer: tap to try again` : on ? `${a.name}, ${Math.floor(share * 100)}% sent` : a.name);
+}
+function dropAtt(a) {
+  a.gone = true;
+  going.delete(a);
+  if (a.up && a.up.xhr) a.up.xhr.abort();
+  if (a.up && a.up.id && !a.up.done) call(null, 'DELETE', `/files/${a.up.id}`);       // (its part, never a finished file)
+  atts = atts.filter((x) => x !== a);
+  drawAtts();
+}
+/* A file's text, when it is text (UTF-8, no NULs): {text, cut} with at most limit bytes of it, else null. */
+async function readText(f, limit) {
+  const data = new Uint8Array(await f.slice(0, limit).arrayBuffer());
   if (data.slice(0, 8000).includes(0)) return null;
-  try { return new TextDecoder('utf-8', { fatal: true }).decode(data); } catch { return null; }
+  const cut = f.size > limit;
+  try { return { text: new TextDecoder('utf-8', { fatal: true }).decode(data, { stream: cut }), cut }; } catch { return null; }
 }
 function shrink(file) {
   return new Promise((resolve) => {
@@ -2520,19 +2685,110 @@ $('add-photo').onclick = () => $('photo-input').click();
 $('photo-input').onchange = async (ev) => {
   const picked = [...ev.target.files];
   ev.target.value = '';
-  const refused = [];
+  if (!cur) return;
+  const door = cur.ep.via === 'helper';
+  const agent = cur.ep.kind !== 'chat';
+  const left = [];
   for (const f of picked) {
-    if (/^image\//.test(f.type) && photos.length < 4) {
-      const url = await shrink(f);
-      if (url) photos.push({ url }); else refused.push(f.name);
-    } else if (files.length < 6) {
-      const text = await fileText(f);
-      if (text !== null) files.push({ name: f.name, text }); else refused.push(f.name);
-    } else refused.push(f.name);
+    const a = { file: f, name: f.name || 'file', size: f.size, type: f.type || '', kind: 'file', url: '', text: null, cut: false, up: null, el: null, gone: false };
+    if (/^image\//.test(a.type)) { a.url = (await shrink(f)) || ''; if (a.url) a.kind = 'photo'; }
+    if (a.kind === 'file') { const t = await readText(f, INLINE_TEXT); if (t) { a.kind = 'text'; a.text = t.text; a.cut = t.cut; } }
+    if (door && (agent || a.kind === 'file' || a.cut)) {
+      a.up = { id: null, have: 0, sent: 0, done: false, failed: false, path: '', xhr: null, busy: false };
+      going.add(a);
+    } else if (a.kind === 'file') { left.push(a.name); continue; }        // (nowhere to put it on the way)
+    atts.push(a);
   }
-  if (refused.length) noteNow(`Not added: ${refused.join(', ')}. Photos (4 at most) and text files (300 kB at most) go with a message.`);
-  drawPhotos();
+  drawAtts();
+  pump();
+  if (left.length) noteNow(`${left.join(', ')} can't go to ${cur.ep.name} from here: only photos and text reach it. Files go through PocketGod on the computer.`);
 };
+
+/* The files on their way, one at a time, in the order picked. */
+let pumping = false;
+async function pump() {
+  if (pumping) return;
+  pumping = true;
+  try {
+    for (;;) {
+      const a = [...going].find((x) => !x.gone && !x.up.done && !x.up.failed);
+      if (!a) break;
+      await upload(a);
+    }
+  } finally {
+    pumping = false;
+  }
+}
+/* One file to the computer: started there (POST /files), then sent 4 MB at a time (PUT, from where it stands). When
+   the computer can't be reached it waits, longer each time, asks how much arrived, and goes on; after about two
+   minutes of that it stops, and a tap sends it again. */
+async function upload(a) {
+  const u = a.up;
+  let misses = 0;
+  u.busy = true;
+  try {
+    while (!u.done && !a.gone && !u.failed) {
+      let r;
+      if (!u.id) {
+        r = await call(null, 'POST', '/files', { name: a.name, size: a.size, type: a.type }, 20000, { tries: 1 });
+        if (r.ok && r.data && r.data.id) { u.id = r.data.id; u.have = r.data.have || 0; u.done = !!r.data.done; u.path = r.data.path || ''; misses = 0; continue; }
+      } else {
+        r = await putPiece(a, u.have, Math.min(a.size, u.have + PIECE));
+        if (r.ok && r.data) { u.have = r.data.have; u.done = !!r.data.done; u.path = r.data.path || ''; misses = 0; moved(a); continue; }
+        if (r.status === 409 && r.data && typeof r.data.have === 'number') { u.have = r.data.have; continue; }
+        if (r.status === 404) { u.id = null; u.have = 0; continue; }       // (PocketGod restarted: from the start)
+      }
+      if (a.gone) break;
+      if (!r.offline && ![502, 503, 504].includes(r.status)) {           // (an answer: no room, no key, an old PocketGod)
+        u.failed = true;
+        noteNow(r.status === 404 && !u.id ? `${a.name} can't go: PocketGod on the computer is older than this app. Start the newest build's play.cmd there.`
+          : `${a.name} didn't go: ${errorText(r, null, 'sending it')}`);
+        break;
+      }
+      if (++misses > 10) { u.failed = true; break; }
+      moved(a);
+      await pause(Math.min(15000, 1000 * 2 ** (misses - 1)));
+      if (u.id && !a.gone) {
+        const s = await call(null, 'GET', `/files/${u.id}`, undefined, 10000, { tries: 1 });
+        if (s.ok && s.data) { u.have = s.data.have; u.done = !!s.data.done; u.path = s.data.path || ''; } else if (s.status === 404) { u.id = null; u.have = 0; }
+      }
+    }
+  } finally {
+    u.busy = false;
+    if (u.done || a.gone) going.delete(a);
+    moved(a, true);
+  }
+}
+function putPiece(a, from, to) {
+  return new Promise((resolve) => {
+    const x = new XMLHttpRequest();
+    a.up.xhr = x;
+    x.open('PUT', `${DOOR}/files/${a.up.id}?at=${from}`);
+    x.setRequestHeader('X-PocketGod-Key', key);
+    x.setRequestHeader('Content-Type', 'application/octet-stream');
+    x.timeout = 120000;
+    x.upload.onprogress = (e) => { a.up.sent = from + e.loaded; moved(a); };
+    const end = (res) => { a.up.xhr = null; a.up.sent = 0; resolve(res); };
+    x.onload = () => {
+      let d = null;
+      try { d = JSON.parse(x.responseText); } catch { /* not JSON */ }
+      if (x.getResponseHeader('X-PocketGod')) reach = 'ok';
+      end({ ok: x.status >= 200 && x.status < 300, status: x.status, data: d });
+    };
+    x.onerror = x.ontimeout = x.onabort = () => end({ ok: false, status: 0, data: null, offline: true });
+    x.send(a.file.slice(from, to));
+  });
+}
+/* A file moved on: its chip, and the held message it goes with (at most four times a second, but at its end). */
+let movedAt = 0;
+function moved(a, end) {
+  drawAtt(a);
+  if (!end && performance.now() - movedAt < 250) return;
+  movedAt = performance.now();
+  for (const h of holds) if (h.msg.atts.includes(a)) heldWhy(h);
+  if (end) sendHeld();
+  canSend();
+}
 
 // ---- the box, and the skills behind "/"
 
@@ -2713,14 +2969,16 @@ function drawModels() {
   // (the line over the models only for what their rows and the steps can't say: ready, it is the running one's
   // "Running"; a start or stop from here, its steps say, its estimate in the loading one: 0.0.16)
   const said = !!sw || (look && look.state === 'ready' && !look.note && launchers.some((x) => x.id === m.running));
-  state.innerHTML = look && !said ? `<span class="light-slot mini"></span><span>${esc(look.sentence)}</span>` : '';
+  // (0.0.17: the running one's row says its state, Loading or Resting: the line adds only what the row can't)
+  const words = look ? (launchers.some((x) => x.id === m.running) && 'more' in look ? look.more : look.sentence) : '';
+  state.innerHTML = look && !said && words ? `<span class="light-slot mini"></span><span>${esc(words)}</span>` : '';
   state.hidden = !state.innerHTML;
   if (look && !said) drawLight(state.querySelector('.light-slot'), sw && !sw.end ? 'starting' : look.state);
   if (!picked || !launchers.some((x) => x.id === picked)) picked = m.running && m.running !== 'other' ? m.running : (launchers[0] || {}).id;
   radios(list, launchers.map((x) => {
     const isRun = x.id === m.running;                  // (the radio is your pick; the word on the right, what runs)
-    const coming = sw && !sw.end && sw.action === 'start' && sw.model === x.id && !isRun;
-    return { key: x.id, name: x.name, tag: isRun ? runWord(m.state) : coming ? 'Starting' : '', cls: isRun ? m.state || 'ready' : coming ? 'starting' : '' };
+    if (sw && !sw.end) return { key: x.id, name: x.name, tag: '', cls: '' };      // (its steps say it, below)
+    return { key: x.id, name: x.name, tag: isRun ? runWord(m.state) : '', cls: isRun ? m.state || 'ready' : '' };
   }), picked, (k) => { picked = k; forceNext = false; drawModels(); });
   if (!launchers.length && !list.querySelector('.row')) list.append(el('div', 'row', '<span class="value">No launchers in PocketGod\'s settings on the computer.</span>'));
   const steps = $('model-steps');
@@ -2877,6 +3135,7 @@ function drawSettingsStates() {
     $('fence-state').textContent = f.name;
     $('fence-line').textContent = f.line;
   }
+  for (const r of [$('fence-row'), $('go-models')]) r.classList.toggle('stale', reach === 'none');
   if (sheet === 'fence-sheet') drawFence();
 }
 $('fence-row').onclick = () => openFence();
@@ -2964,7 +3223,7 @@ function editEndpoint(id) {
   for (const f of ['ep-name', 'ep-address', 'ep-key']) $(f).disabled = !!fromHelper;
   $('ep-key').closest('.field').hidden = !!fromHelper;
   $('ep-help').textContent = own ? 'PocketGod\'s own agent, on the computer: it reads your files, writes only to its work folder, and asks you before it runs a command. Change it in PocketGod\'s settings there.'
-    : fromHelper ? 'PocketGod on the computer passes this one on, with its key kept there: change it in PocketGod\'s settings there.'
+    : fromHelper ? 'PocketGod on the computer shares this one and keeps its key: change it in PocketGod\'s settings there.'
     : 'A path on the computer\'s address, as Tailscale Serve shares it (like /agent), or a whole https address. The key goes with each request.';
   $('ep-save').hidden = !!fromHelper;
   $('ep-delete-group').hidden = !ep || fromHelper;
@@ -3292,7 +3551,7 @@ function drawFence(opening) {
   const lead = $('fence-lead');
   lead.className = 'foot fence-lead' + (look.bad ? ' bad' : '');
   lead.textContent = f.state === 'proven'
-    ? 'Everything your agents run on the computer is held at low trust: it reads as you do, and Windows refuses it every change outside one folder (making, writing, deleting, renaming). At each start PocketGod tries, from inside, and keeps agents off unless every try is refused.'
+    ? 'Everything agents run on the computer runs at low trust: it can read what you can, and Windows refuses any change it tries outside one folder (a file made, written, deleted or renamed). At each start PocketGod tries such changes from inside, and keeps agents off unless every try is refused.'
     : f.state === 'failed' && f.script ? `Windows needs an administrator to finish setting it up: ${f.why}`
       : f.state === 'failed' ? `It didn't hold: ${f.why}` : '';
   lead.hidden = !lead.textContent;
@@ -3310,7 +3569,7 @@ function drawFence(opening) {
     row.append(b);
     folder.append(row);
     if (extra) {                                   // (and what the agents' own settings let it change besides)
-      folder.append(el('div', 'row wrap', `<span class="st-text"><span class="st-name">Also ${extra} more path${extra === 1 ? '' : 's'} outside it</span><span class="st-line">Your agents' settings name ${extra === 1 ? 'it' : 'them'}, for their own programs (a lock, a lease). PocketGod's window lists each.</span></span>`));
+      folder.append(el('div', 'row wrap', `<span class="st-text"><span class="st-name">${extra} more path${extra === 1 ? '' : 's'} outside it</span><span class="st-line">Your agents' settings name ${extra === 1 ? 'it' : 'them'}, for their own programs (a lock, a lease). PocketGod's window lists each.</span></span>`));
     }
   }
   const admin = $('fence-admin');

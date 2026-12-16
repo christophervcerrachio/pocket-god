@@ -10,6 +10,8 @@ phone's way to this computer over Tailscale, and nothing else (no page here, no 
        /models...         the launchers: which runs, start, switch, stop (models.py).
        /skills            the skills in the skills folder (each SKILL.md's name and description).
        /media?path=...    a picture an answer named (MEDIA:<path>): only a picture, and only from the pictures folders.
+       /files...          (0.0.17) what the phone sends with a message, any kind and size, in pieces, into the work
+                          folder's attachments (uploads.py), where agents can open it.
        /e/harness/...     PocketGod's own agent (harness.py): its chats and runs, the loop run here.
        /e/<agent>/...     each agent PocketGod started in its fence (fence.py), through its relay.
        /status            PocketGod's version, each endpoint (its kind, runs or chat; whether it answers; whether it
@@ -62,12 +64,13 @@ from settings import Settings                                                   
 from harness import Harness                                                          # noqa: E402
 from fence import Agent, Fence, FENCED                                               # noqa: E402
 from phone import Phone                                                              # noqa: E402
+from uploads import Uploads                                                          # noqa: E402
 import discover                                                                      # noqa: E402
 import limits                                                                        # noqa: E402
 
 BUILD = os.path.dirname(HERE)
 PHONE_PORT = int(os.environ.get('POCKET_GOD_PHONE_PORT') or 8095)
-MAX_BODY = 12_000_000                         # (photos: up to 4 at 1600 px, as the app sends them)
+MAX_BODY = 64_000_000                         # (a message with its photos at 1600 px; files come by /files)
 PICTURES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif',
             '.webp': 'image/webp'}
 MAX_PICTURE = 25_000_000
@@ -127,6 +130,13 @@ class Desk:
         self.agents = {}                     # fenced agent id -> fence.Agent
         self.agents_lock = threading.Lock()
         self.harness = Harness(self, say)
+        self.uploads = Uploads(self.work_folder, say)
+
+    def work_folder(self):
+        """Where agents work: the fence's work folder, else PocketGod's own agent's, else ~/pocket-god-work."""
+        f = self.settings.fence() or {}
+        h = self.settings.harness() or {}
+        return f.get('write') or h.get('write') or os.path.join(os.path.expanduser('~'), 'pocket-god-work')
 
     def own_ports(self):
         """The ports PocketGod itself, and what its settings already name, take: never looked at as found."""
@@ -306,7 +316,7 @@ class Desk:
         f.pop('sid', None)
         return {'pocket_god': self.version, 'endpoints': out, 'launchers': len(launchers),
                 'skills': bool(self.settings.skills()), 'pictures': bool(self.settings.pictures()),
-                'fence': f if fence else None, 'phone_files': True}
+                'fence': f if fence else None, 'phone_files': True, 'files': True}
 
     # ---- skills
 
@@ -352,10 +362,12 @@ class Desk:
                     f'({self.turned_away} so far).')
             return h.send_json(401, {'error': {'type': 'key', 'message': "PocketGod's key is missing or wrong: type "
                                                "the key from PocketGod's window on the computer in Settings."}})
+        if path == '/files' or path.startswith('/files/'):           # (read as they come, never whole)
+            return self.uploads.serve(h, method, path, query)
         body = h.read_body()
         if body is False:
-            return h.send_json(413, {'error': {'type': 'too_big', 'message': 'That is too big to send (photos: '
-                                               'fewer, or smaller).'}})
+            return h.send_json(413, {'error': {'type': 'too_big', 'message': 'That message is too big to send: '
+                                               'fewer photos with it.'}})
         m = re.match(r'^/e/([a-z0-9-]+)(/.*)?$', path)
         if m and m.group(1) == 'harness':
             return self.harness.serve(h, method, m.group(2) or '/', query, body)
@@ -434,8 +446,9 @@ class Desk:
         headers = {'Accept': h.headers.get('Accept') or '*/*'}
         if body is not None:
             headers['Content-Type'] = h.headers.get('Content-Type') or 'application/json'
-        if h.headers.get('Last-Event-ID'):
-            headers['Last-Event-ID'] = h.headers['Last-Event-ID']
+        for name in ('Last-Event-ID', 'Idempotency-Key'):     # (the same key: the same run, if it was sent twice)
+            if h.headers.get(name):
+                headers[name] = h.headers[name]
         if agent.spec['allow'] and not any(path == a.rstrip('/') or path.startswith(a.rstrip('/') + '/')
                                            for a in agent.spec['allow']):
             return h.send_json(404, {'error': {'type': 'not_found', 'message': f'PocketGod passes no {path} on to '
@@ -465,8 +478,9 @@ class Desk:
             headers['Authorization'] = f'Bearer {key}'
         if body is not None:
             headers['Content-Type'] = h.headers.get('Content-Type') or 'application/json'
-        if h.headers.get('Last-Event-ID'):
-            headers['Last-Event-ID'] = h.headers['Last-Event-ID']
+        for name in ('Last-Event-ID', 'Idempotency-Key'):
+            if h.headers.get(name):
+                headers[name] = h.headers[name]
         u = urllib.parse.urlsplit(e['url'])
         cls = http.client.HTTPSConnection if u.scheme == 'https' else http.client.HTTPConnection
         c = cls(u.hostname, u.port, timeout=300)
@@ -607,6 +621,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_PATCH(self):
         self.route('PATCH')
 
+    def do_PUT(self):
+        self.route('PUT')
+
     def do_DELETE(self):
         self.route('DELETE')
 
@@ -707,6 +724,7 @@ def main():
     threading.Thread(target=discover.tell, args=(PHONE_PORT, say), daemon=True).start()
     threading.Thread(target=desk.harness.ready, daemon=True).start()     # (its window line, and the lock tried)
     threading.Thread(target=desk.watch, daemon=True).start()
+    threading.Thread(target=desk.uploads.tidy, daemon=True).start()     # (parts of files never finished, days old)
     threading.Thread(target=window_commands, args=(desk,), daemon=True).start()
     print('Leave this window open while you use PocketGod from your phone; closing it stops PocketGod here.\n',
           flush=True)

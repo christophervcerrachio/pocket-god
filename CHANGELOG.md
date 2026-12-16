@@ -2,6 +2,42 @@
 
 Each version: what changed for you. Installing and updating: the [README](README.md).
 
+## 0.0.17
+
+- **Send anything with a message: any kind, any size, any number.** A video, a PDF, an archive, as many photos as you
+  like: each goes to the computer as soon as you pick it, 4 MB at a time, into the work folder's
+  `attachments/<date>` folder (`launch/uploads.py`), where agents in the fence can open it. When the connection drops,
+  it goes on from where it stopped. Each file's chip shows how far it has got. A message sent before its files are
+  there waits under its bubble ("Sending its files · 42%"), then goes by itself. Its agent reads a line for each file
+  with where it is on the computer; photos also go in the message itself, made smaller, for its model to see; a text
+  file's words too, up to 100 kB. A model alone gets the photos and text in the message, and any other file goes to
+  the computer with its name and place in the message. Before a file is sent, the door checks the disk has room for
+  it, and names Windows refuses are made safe. Parts of files never finished are thrown away after two days.
+- **A moment's drop is no longer "Can't reach the computer".** One lost answer used to say so (and one message whose
+  answer was lost said "Not sent"). Now the app asks again soon and says the computer is out of reach only after three
+  looks in a row go unanswered. A question that drops is asked again once. A message is sent with an
+  `Idempotency-Key`, and sent again by itself when its answer is lost: the door passes the key on, to agents in the
+  fence too, and the same message is one run, never two (PocketGod's own agent keeps the key as agents' servers do).
+- **No line through the ring seen edge-on.** The ring's quartic was solved from where a ray enters its bounding
+  sphere, which touches the ring all round its outside: seen edge-on, rays started on the surface itself, and one
+  branch divided by about nought, leaving dotted see-through lines along the tube. It starts from a sphere a little
+  wider now, and a value just under nought from rounding counts as nought. The ring also stopped missing about a
+  fifth of what it reflects of itself.
+- **Every screen and state, checked for what was said twice, how it moves from state to state, how it is laid out,
+  and its words** (three rounds):
+  - A command its agent asks about shows once: the question sits in the tool's own row; answered, it folds away and
+    the row goes on, running or Denied, as the chat's history shows it.
+  - A message that didn't go says so once: "Not sent: couldn't reach the computer. Is Tailscale on, here and
+    there?", its sign beside its words, Try again under them.
+  - The model sheet: while a start asked from the phone shows its steps, the rows say nothing the steps say, and no
+    "0.1s" sits beside the steps' m:ss; a model loading shows "Loading" in its row and only how long it takes above.
+  - The status card when the computer can't be reached: what went wrong in full, then Try again. Settings' computer
+    row has its line under its button, and its fence and models rows dim (what the computer said before).
+  - The chat's strip, the card and every error say the same thing the same way ("Is Tailscale on, here and there?").
+  - A sheet opens at its top. A chat row's Rename and Delete are out of reach, and unheard by VoiceOver, until you
+    swipe the row.
+  - Words: the fence's lead, "16 more paths outside it", an endpoint PocketGod shares.
+
 ## 0.0.16
 
 - **Photos sent with a message reach agents in the fence.** Python 3.13 and newer make a folder with mode 0o700 private

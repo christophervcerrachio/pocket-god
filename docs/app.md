@@ -168,8 +168,50 @@ own notice, and with no crash or memory report on the phone. Nothing the page us
 - **This phone's files** (Settings): the folders kept (each with Remove), "Let agents read a folder", and Downloads
   (to choose on an iPhone; always `Download/PocketGod` on Android). While the app is open and connected, the page takes
   the agents' requests from the computer and answers them through the app (`phone-files.md`).
-- **The paperclip**: a photo (4 at most, as before) or a text file (6 at most, 300 kB each, UTF-8) with a message; a
-  file goes in the message as `[File: <name>]` and its text in a fenced block. Other files are named as not added.
+- **The paperclip** (0.0.6): a photo (4 at most) or a text file (6 at most, 300 kB each, UTF-8) with a message; a
+  file went in the message as `[File: <name>]` and its text in a fenced block. 0.0.17: any kind, size and number
+  (below, "What goes with a message").
+
+## In 0.0.17
+
+- **What goes with a message: any kind, any size, any number** (`What goes with a message`, below). 0.0.16 refused a
+  video ("Not added: ... Photos (4 at most) and text files (300 kB at most) go with a message").
+- **A connection that drops for a moment.** `lookHelper()` says the computer is out of reach only after three looks in
+  a row go unanswered: after the first it looks again in 1.5 s, after the second in 4 s (`missed`). Until it is sure,
+  it stays as it was (the card keeps saying what it said, or "Checking" at the start). `call()` asks a GET again
+  once, 0.9 s later, when its connection drops; `opts.tries` does the same for anything safe to send twice. A run is
+  sent with an `Idempotency-Key` (`msg.same`, one for each message, kept through Try again) and sent again by itself
+  up to twice when its answer is lost (0.9 s, then 2.5 s later). The door passes the key on to agents' and models'
+  servers and to agents in the fence (`serve.py`, `pass_on` and `pass_agent`), and PocketGod's own agent gives back
+  the run it already started for a key it has seen (`harness.py`). A model's answer whose connection drops before any
+  of it came is asked for once more, 1.2 s later. 0.0.16 said "Can't reach the computer" at one lost look, and "Not
+  sent" at one lost answer.
+- **The awkwardness check of every state** (three rounds, 57 states and 10 moments between them pictured: `Checks`,
+  below), for what was said twice, how the app moves from state to state, how things are laid out, and its words:
+  - A command its agent asks about: the question (who asks, why, the whole command, Allow once and Deny) sits in the
+    tool's own row, whose one-line preview hides meanwhile; answered, it folds away and the row goes on, running from
+    then or Denied. The chat then looks as its history will (the history has no question in it). 0.0.16 showed the
+    command twice, in the row and in a card under it, and kept the card after the answer.
+  - A message that didn't go: "Not sent: couldn't reach the computer. Is Tailscale on, here and there?" (`notSent()`;
+    `errorText()` adds ", so ... didn't happen" only where nothing else says it), its sign on the line of its words,
+    Try again under them. A message waiting: its sign beside "Sends when <model> is ready" (0.0.16's sign sat on a line
+    of its own, in the type of a readout).
+  - The model sheet: while a start or stop asked from here shows its steps, no row says Running or Starting (its
+    steps say it), and "The computer got it" shows its time only when it took a second or more (0.0.16: "0.1s"
+    beside the steps' "0:00"). A model loading that wasn't started from here: its row says Loading; the line over
+    the models says only "It loads in about a minute." (`modelLook().more`; 0.0.16: "<model> is loading (about a
+    minute).").
+  - The status card when something is wrong: its name on a line of its own, what to do under it, its button under
+    both. Settings' computer row: its name and Try again on one line, its line under them. While the computer can't
+    be reached, Settings dims the fence's and the models' rows (what the computer said before).
+  - The strip, the card and every error give the same advice the same way: "Is Tailscale on, here and there?".
+  - A sheet opens at its top, however far it was scrolled when it closed (the fence's sheet opened at its foot).
+  - A chat row's Rename and Delete are hidden from VoiceOver and out of the tab order until the row is swiped open
+    (`openRow()`, `closeRow()`).
+  - Words: the fence's lead ("Everything agents run on the computer runs at low trust: it can read what you can, and
+    Windows refuses any change it tries outside one folder ..."); "16 more paths outside it" (it said "Also 16 more");
+    an endpoint PocketGod shares: "PocketGod on the computer shares this one and keeps its key: change it in
+    PocketGod's settings there."; Endpoints: "Add one only if it isn't".
 
 ## In 0.0.16
 
@@ -235,12 +277,13 @@ one place, one way to each action:
   folded into one line ("Thinking" while it comes, then how long it took; 0.0.16: a fold for each step, before its
   tools, below), each tool as one line (what it ran, its time and a spinner, then a tick or a cross) that opens to
   what came back, the answer in a bubble, in Markdown (code with Copy, links to Safari, pictures shown), waiting with
-  three dots, growing as it is written, Copy under it when done; a card when your agent asks before a risky command
-  ("<name> wants to run this command", what it is, Allow once, Deny; it glows until answered), while the tool it asks
-  about waits: "Waiting for you" where its spinner and time would be, until you answer (0.0.16: it spun and counted
-  before, as if it already ran); Allow once starts it, its time from then; Deny marks it Denied; a note when a run
-  stops or fails. New, at the foot, when more came below where you
-  scrolled to. The box: the camera (up to 4 photos), the message, Send, which is Stop while an answer comes. `/` at
+  three dots, growing as it is written, Copy under it when done; when your agent asks before a risky command, its
+  question inside the tool's row ("<name> wants to run this on the computer", why, the whole command, Allow once,
+  Deny; the row glows until answered), the row saying "Waiting for you" where its spinner and time would be (0.0.16:
+  it spun and counted before, as if it already ran); Allow once starts it, its time from then; Deny marks it Denied;
+  either way the question folds away (0.0.17); a note when a run stops or fails. New, at the foot, when more came below where you
+  scrolled to. The box: the paperclip (photos and files, any number: `What goes with a message`, below), the message,
+  Send, which is Stop while an answer comes. `/` at
   the start lists the skills; typing narrows them; a tap writes one in. What you were writing (or waiting) is kept
   when you leave the chat, and back in the box when you return. The box says "Message" (0.0.15: the bar names who
   it is with, so the box doesn't again).
@@ -289,7 +332,7 @@ light ripples, and the phone taps.
 
 | When | It says | Its button |
 | --- | --- | --- |
-| nothing at the address answers | Can't reach the computer (Tailscale, here and there) | Try again |
+| nothing at the address answers, three looks in a row (0.0.17) | Can't reach the computer; Is Tailscale on, here and there? | Try again |
 | the door answers 502 (Serve, with PocketGod not running) | PocketGod isn't running on the computer | |
 | no phone key / a wrong one | PocketGod on the computer needs your phone key / That phone key is wrong | Settings |
 | in a chat: its endpoint not answering, turning its key away, or not a model or agent | in those words | Try again / Settings |
@@ -355,9 +398,54 @@ chat, `who`).
 
 These chats live on the phone (`chats`, and `chat.<id>` for each), not on the computer.
 
+## What goes with a message
+
+The paperclip picks photos and files, any kind, any size, any number (0.0.17). Each picked file becomes a chip over the
+box: a photo its picture, any other file its name and size. The chip's × takes it out. A photo is drawn at 1600 px at
+most and goes in the message as JPEG (quality 0.85), for the model to see. A text file (UTF-8, no NUL in its first
+8000 bytes) goes in it too, its first 100 kB at most, in a fence longer than any run of backticks in it.
+
+In a chat with one of your agents, every file also goes to the computer, as soon as it is picked. PocketGod's door keeps it in
+the work folder's `attachments/<yyyy-mm-dd>/` (`launch/uploads.py`), where agents in the fence can open it. In a chat
+with a model alone, photos and text go in the message alone, and any other file (or a text file longer than 100 kB)
+goes to the computer. A model reached without PocketGod (an address added on the phone) takes photos and text alone,
+and a note says so for any other file.
+
+Files go one at a time, in the order picked, 4 MB a request:
+
+| Request | What it does |
+| --- | --- |
+| `POST /files` `{name, size, type}` | 201 `{id, have: 0}`; 507 `no_room` when the disk would keep less than 256 MB free |
+| `PUT /files/<id>?at=<n>` | its bytes from `n`, written where they go; 200 `{have, done, path, name}`; 409 `{have}` when it has another count |
+| `GET /files/<id>` | how much arrived: `{have, size, done, path, name}` |
+| `DELETE /files/<id>` | a file taken out before it was whole: its part thrown away (a finished file is never deleted) |
+
+Until it is whole, a file is `<name>.<id>.part` in that folder; whole, it takes its name (`<name> (2)` when that is
+taken). A name loses any folder and the characters Windows refuses (`<>:"//|?*`), and a device's name gets a `_`
+(`CON.txt` is `_CON.txt`). A piece may stall 60 s. Parts left more than two days are thrown away when the door
+starts. When the computer can't be reached, a file waits, 1, 2, 4, 8, then 15 s at a time, asks how much arrived,
+and goes on from there. After about two minutes it stops: its chip says "Didn't go: tap to try again". The door
+restarted: it starts again from nothing. A file waiting its turn shows its size; the one going shows how far
+("33% of 9.0 MB") and a bar along its foot.
+
+A message sent before its files are there waits under its bubble, "Sending its files · 42%", and goes once they are
+all there. One that didn't go: "Not sent: <name> didn't reach the computer." with Try again. Its agent reads the
+words, then a line for each file:
+
+```
+[File: clip.mov, 9.0 MB, on the computer: C:\...\_pocket-god-attachments\2026-12-16\clip.mov]
+[Photo: IMG_0042.jpg, 2.4 MB, on the computer: C:\...\attachments\2026-12-16\IMG_0042.jpg]
+[File: notes.txt, 680 bytes, on the computer: C:\...\attachments\2026-12-16\notes.txt]
+```
+
+then its text in a fence, with "(100 kB of it here: all of it is on the computer)" when it was cut. With photos alone
+and no words, it asks "What is in this photo?" ("these photos"). The bubble, and the chat drawn again from its
+history, show the photos and a chip for each file (its kind, its name, its size), never the lines (`userText()`, which
+reads 0.0.16's `[File: <name>]` too). Files picked and not sent stay with the chat's draft while the app runs.
+
 ## Photos and pictures
 
-- Photos: up to 4 a message, drawn at 1600 px at most and sent as JPEG (quality 0.85).
+- Photos: drawn at 1600 px at most and sent as JPEG (quality 0.85), any number (0.0.17; 4 a message before).
 - Pictures in an answer: `MEDIA:<path>` (a file your agent made) is fetched from `/pocket-god/media` with the phone
   key and shown, when PocketGod on the computer shows pictures; Markdown pictures (`![...](https://...)`,
   `data:image/...`) as they are.

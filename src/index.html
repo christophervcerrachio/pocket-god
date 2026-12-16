@@ -18,6 +18,7 @@
   <symbol id="i-next" viewBox="0 0 24 24"><path d="m9.5 5.5 6.5 6.5-6.5 6.5"/></symbol>
   <symbol id="i-clip" viewBox="0 0 24 24"><path d="M16.5 7.5 9.4 14.6a1.9 1.9 0 0 0 2.7 2.7l7.1-7.1a3.8 3.8 0 0 0-5.4-5.4L6.6 11.9a5.7 5.7 0 0 0 8.1 8.1l5.8-5.8"/></symbol>
   <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.2 5 6v5.4c0 4.4 2.9 8 7 9.4 4.1-1.4 7-5 7-9.4V6z"/><path d="m9.2 12.2 2 2 3.8-4"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M13.8 3.5H7.2a1.7 1.7 0 0 0-1.7 1.7v13.6a1.7 1.7 0 0 0 1.7 1.7h9.6a1.7 1.7 0 0 0 1.7-1.7V8.2z"/><path d="M13.8 3.5v4.7h4.7"/></symbol>
   <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7.2A1.7 1.7 0 0 1 5.2 5.5h4.1l2 2.1h7.5a1.7 1.7 0 0 1 1.7 1.7v8.5a1.7 1.7 0 0 1-1.7 1.7H5.2a1.7 1.7 0 0 1-1.7-1.7z"/></symbol>
   <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2.2l1.6-2.2h5.4L16.3 7h2.2A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/><circle cx="12" cy="12.8" r="3.4"/></symbol>
   <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 18.5V6M6.5 11.5 12 6l5.5 5.5"/></symbol>
@@ -102,7 +103,7 @@
     <form id="composer" autocomplete="off">
       <div id="photos" hidden></div>
       <div class="row">
-        <button id="add-photo" type="button" class="icon quiet" aria-label="Add a photo or a file"><svg aria-hidden="true"><use href="#i-clip"/></svg></button>
+        <button id="add-photo" type="button" class="icon quiet" aria-label="Add photos or files"><svg aria-hidden="true"><use href="#i-clip"/></svg></button>
         <input id="photo-input" type="file" multiple hidden>
         <textarea id="box" rows="1" placeholder="Message" aria-label="Your message"></textarea>
         <button id="send" type="submit" aria-label="Send" disabled><span class="dot-button"><svg aria-hidden="true" class="up"><use href="#i-up"/></svg><svg aria-hidden="true" class="sq"><use href="#i-stop"/></svg></span></button>
@@ -168,7 +169,7 @@
     <div class="scroll">
       <h1 class="large">Endpoints</h1>
       <div class="group" id="endpoint-list"></div>
-      <p class="foot" id="endpoints-foot">What PocketGod on the computer shares is here already. Add another only if it isn't: a model's server (OpenAI-compatible) or one of your agents (with chats and runs), shared through Tailscale.</p>
+      <p class="foot" id="endpoints-foot">What PocketGod on the computer shares is here already. Add one only if it isn't: a model's server (OpenAI-compatible) or one of your agents (with chats and runs), shared through Tailscale.</p>
     </div>
   </section>
 
