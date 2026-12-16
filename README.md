@@ -10,11 +10,10 @@ Self-hosted and private: everything stays between your phone and your computer, 
 [Quick start](#-quick-start) · [Download](#-download) · [Set it up with your agent](#-set-it-up-with-your-agent) · [How it works](#-how-it-works) · [Docs](docs/README.md) · [Changes](CHANGELOG.md)
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-2b7a4b)](LICENSE)
-![iPhone: iOS 16+](https://img.shields.io/badge/iPhone-iOS_16%2B-111111?logo=apple)
+![iPhone: iOS 16.6+](https://img.shields.io/badge/iPhone-iOS_16.6%2B-111111?logo=apple)
 ![Android 10+](https://img.shields.io/badge/Android-10%2B-3ddc84?logo=android&logoColor=white)
 ![Your computer: Windows, macOS, Linux](https://img.shields.io/badge/your_computer-Windows_%C2%B7_macOS_%C2%B7_Linux-3776ab?logo=python&logoColor=white)
 ![Tailscale](https://img.shields.io/badge/link-Tailscale-242424?logo=tailscale&logoColor=white)
-![No cloud, no account](https://img.shields.io/badge/no_cloud-no_account-8a3d04)
 [![Support cerrach on Ko-fi](https://img.shields.io/badge/Ko--fi-Support_cerrach-ff5e5b?logo=ko-fi&logoColor=white)](https://ko-fi.com/cerrach)
 
 <img src="docs/assets/hero.webp" width="820" alt="PocketGod on an iPhone 18 Pro and on a Galaxy S26 Ultra, each drawn as its maker shows it. On the iPhone, your agent asks before running a command, you tap Allow once, and its answer is written as you watch. On the Galaxy, a model is started from the phone, every step shown as the computer takes it">
