@@ -185,6 +185,8 @@ const TILT = {
   brake: 0.45,           // seconds: slowing to a smaller hold
   coast: 1.0,            // seconds: slowing once level (its momentum)
   friction: 0.25,        // radians a second, each second: and a little more, so that it does come to a stop
+  stir: 0.02,            // radians (about a degree): with power saving on, a smaller change is the hand's tremor, no move
+  settle: 1.0,           // seconds: with power saving on, the phone held still this long is level from there (0.0.24)
 };
 // The one way every world is drawn, at all times: the picture's pixels for each of the screen's points, the rays a
 // pixel where the ring or the heart is, the most frames a second.
@@ -193,12 +195,20 @@ const DRAW = Object.freeze({ scale: 1, rays: 2, fps: 60 });
 // own Low Power Mode or Battery Saver). While it is on, the scene rests: its particles stop where they are and nothing
 // is drawn while the phone is still; tilting turns the ring as ever, at DRAW's one size and frame rate. A model's heart
 // glows steadily instead of pulsing, with no flare, as with Reduce Motion. Kept on this phone: true or false.
+// Since 0.0.24 "still" is the phone held still, however it is tilted: held a moment (TILT.settle), its tilt is taken
+// as level from there and the ring comes to rest (before, a phone held at any tilt from where reading began kept the
+// ring turning and every frame drawn); a change smaller than TILT.stir is the hand's tremor. And the apps are told
+// ({saving}, as the page starts and at each switch): while it is on they give the page the phone's motion only when it
+// moves, and while it is still they stop watching the screen's frames and read the motion a few times a second.
 const POWER = { on: store.get('power', false) === true, apply: null };
 function saving() { return POWER.on; }
+function tellSaving() { if (native) { try { native.postMessage({ saving: saving() }); } catch { /* not there */ } } }
 function powerChanged() {
   say(`power saving ${saving() ? 'on' : 'off'}`);
+  tellSaving();
   if (POWER.apply) POWER.apply(saving());
 }
+tellSaving();
 const scene = (() => {
   const none = { state() {}, wake() {}, palette() {}, look() { return {}; } };
   const off = (why) => { document.documentElement.classList.add('no-scene'); say(`3D scene off${why ? ': ' + why : ''}`); if (why) BOOT.errors.push(why); return none; };
@@ -242,6 +252,7 @@ const scene = (() => {
     const VIEW = [rt[0], upv[0], -fw[0], rt[1], upv[1], -fw[1], rt[2], upv[2], -fw[2]];
     let ring = tr(mul(rx(0.32), ry(0.55)));      // the ring's pose (its axes in the scene's): as it always stood, to begin with
     let level = null;                             // which way gravity pulled (the phone's axes) when reading began
+    let kept = null, movedAt = 0;                 // the last reading taken as a move, and when (power saving: 0.0.24)
     let tilt = 0;                                 // how far the phone is tilted from that (radians)
     let axis = [0, 0, 1];                         // about which of its axes (a unit vector), the way it tilted
     let began = null;                             // which start of reading that counts from
@@ -273,6 +284,9 @@ const scene = (() => {
       if (!(n > 1e-3)) return;
       const u = g.map((v) => v / n);
       if (start !== began || !level) { began = start; level = u; }     // (reading began again: level from here)
+      else if (saver && kept && Math.hypot(u[0] - kept[0], u[1] - kept[1], u[2] - kept[2]) < TILT.stir) return;
+      kept = u;                                   // (with power saving on, the hand's tremor is let be: no move)
+      movedAt = performance.now();
       // The turn that takes gravity now back to where it pulled then: about the axis across both, by the angle between.
       // Gravity pulling along an axis, a turn about that axis (turning around, with the phone as it was) changes nothing.
       const x = [u[1] * level[2] - u[2] * level[1], u[2] * level[0] - u[0] * level[2], u[0] * level[1] - u[1] * level[0]];
@@ -393,6 +407,8 @@ const scene = (() => {
       if (last) { gaps.push(now - last); if (gaps.length > 60) gaps.shift(); }
       last = now;
       size();
+      // Power saving: the phone held still a while (however it is tilted) is level from there, so the ring comes to rest.
+      if (saver && kept && tilt > 0 && now - movedAt > TILT.settle * 1000) { level = kept; tilt = 0; want = [0, 0, 0]; }
       // It spins as the phone's tilt asks, with its momentum.
       if (dt > 0) steer(dt);
       if (reduced.matches) spin = [0, 0, 0];
@@ -1317,10 +1333,11 @@ async function drawChats() {
   const rows = [];
   const fails = [];
   for (const ep of eps.filter((e) => e.kind === 'runs' && !unfenced(e))) {      // (one outside the fence: never asked)
+    for (const d of toDelete().filter((x) => x.ep === ep.id)) await deleteThere(ep, d.chat);    // (deleted here before)
     const r = await call(ep, 'GET', '/api/sessions?source=api_server&limit=60');
     if (!r.ok) { if (!r.offline) fails.push(`${ep.name}'s chats couldn't be listed: ${errorText(r, ep, 'that')}`); continue; }
     for (const s of (r.data && r.data.data) || []) {
-      if (s.hidden || s.archived) continue;
+      if (s.hidden || s.archived || deletingNow(ep.id, s.id)) continue;
       rows.push({ ep: ep.id, chat: s.id, title: s.title || plain(s.preview, 48) || 'Chat', at: s.last_active || s.started_at || 0, preview: s.preview || '' });
     }
   }
@@ -1341,6 +1358,8 @@ async function drawChats() {
     if (!before.has(r.dataset.key)) enter(r, fresh++);
   }
   for (const f of fails) list.append(el('p', 'foot bad', esc(f)));
+  const waiting = deletingLine();
+  if (waiting) list.append(el('p', 'foot deleting', esc(waiting)));
   const empty = $('chats-empty');
   const wasEmpty = !empty.hidden;
   empty.hidden = rows.length > 0;
@@ -1348,7 +1367,12 @@ async function drawChats() {
     empty.innerHTML = '';
     const say = el('div', 'say');
     empty.append(say);
-    if (!eps.length) {
+    if (!eps.length && store.get('connected', false) && (helper.state === 'off' || helper.state === 'unknown')) {
+      // (0.0.24: PocketGod on the computer closed, or out of reach: its chats are there, not gone; the card above
+      // says why and has Try again. Before, this said "Nothing to talk to yet" and offered to add an endpoint.)
+      say.append(el('p', 'big', 'Your chats are on the computer'),
+        el('p', '', 'They show here again once PocketGod there answers.'));
+    } else if (!eps.length) {
       say.append(el('p', 'big', 'Nothing to talk to yet'),
         el('p', '', helper.state === 'nokey' ? 'PocketGod is on the computer: type its phone key in Settings, and what it shares shows here.'
           : 'Add an endpoint: a model or agent the computer shares through Tailscale.'));
@@ -1449,17 +1473,60 @@ function swipeRow(wrap, open, acts) {
   });
 }
 
+/* A chat deleted holds from the moment it is deleted (0.0.24). One kept on this phone goes at once (and one being
+   answered stops: its answer is never saved again). One its agent keeps on the computer is noted here as one to
+   delete ("deleting": [{ep, chat, title, at}]) and shown nowhere again; its agent is asked to delete it now and,
+   until it says it has, each time its chats are listed. So a chat deleted while PocketGod on the computer can't be
+   reached, or while its agent is at work in it, stays deleted. Before 0.0.24 a delete the computer never got looked
+   done (the chat came back once it answered), and so did a refusal from PocketGod there (its own "not found") or
+   "deleted": false. */
+function toDelete() { return store.get('deleting', []); }
+function deletingNow(epId, chatId) { return toDelete().some((d) => d.ep === epId && d.chat === chatId); }
+/* Whether the answer to a delete says the chat is gone: deleted, or no such chat by its agent's own word
+   (session_not_found). A 404 of PocketGod's on the computer (no such agent, or a path it doesn't pass on) isn't. */
+function goneBy(r) {
+  if (r.ok) return !(r.data && r.data.deleted === false);
+  const e = r.data && r.data.error;
+  return r.status === 404 && !!e && e.code === 'session_not_found';
+}
+/* Its agent asked to delete one chat (a run in it this phone follows stopped first); true once it is gone. */
+async function deleteThere(ep, chatId) {
+  if (live && live.ep === ep.id && live.chat === chatId) {
+    await call(ep, 'POST', `/v1/runs/${live.run}/stop`, {});
+    live = null;
+    store.set('live', null);
+  }
+  const r = await call(ep, 'DELETE', `/api/sessions/${encodeURIComponent(chatId)}`);
+  if (!goneBy(r)) return false;
+  store.set('deleting', toDelete().filter((d) => !(d.ep === ep.id && d.chat === chatId)));
+  return true;
+}
+const hereGone = new Set();          // (chats kept on this phone, deleted while this page runs: never saved again)
 async function deleteChat(row) {
   const ep = endpoint(row.ep);
   if (row.here || (ep && ep.kind === 'chat')) {
-    store.set('chats', store.get('chats', []).filter((c) => c.id !== row.chat));
+    hereGone.add(row.chat);
+    if (hereLive && hereLive.chat === row.chat) hereLive.stop.abort();
+    store.set('chats', hereIndex().filter((c) => c.id !== row.chat));
     store.set('chat.' + row.chat, null);
-  } else if (ep) {
-    const r = await call(ep, 'DELETE', `/api/sessions/${encodeURIComponent(row.chat)}`);
-    if (!r.ok && r.status !== 404) return errorText(r, ep, 'deleting');
+  } else {
+    if (!deletingNow(row.ep, row.chat)) {
+      store.set('deleting', toDelete().concat([{ ep: row.ep, chat: row.chat, title: row.title || '', at: Date.now() / 1000 }]).slice(-200));
+    }
+    if (ep) await deleteThere(ep, row.chat);
   }
+  if (live && live.chat === row.chat) { live = null; store.set('live', null); }
   if (cur && cur.chat === row.chat) { cur.chat = null; cur.title = ''; store.set('open', null); }
   return null;
+}
+/* Under the chats: those deleted here that the computer still holds, while it does. */
+function deletingLine() {
+  const left = toDelete();
+  if (!left.length) return null;
+  const names = [...new Set(left.map((d) => { const ep = endpoint(d.ep); return ep ? ep.name : 'your agent'; }))];
+  const who = names.length === 1 ? names[0] : 'your agents';
+  const what = left.length === 1 ? (left[0].title ? `"${plain(left[0].title, 48)}"` : 'A chat you deleted') : `${left.length} chats you deleted`;
+  return `${what} ${left.length === 1 ? 'is' : 'are'} deleted here; ${who} ${names.length === 1 ? 'deletes' : 'delete'} ${left.length === 1 ? 'it' : 'them'} on the computer as soon as ${names.length === 1 ? 'it' : 'they'} can.`;
 }
 
 /* Pull the chats down from the top to look again: the ring turns as it comes down, clicks when far enough, spins
@@ -2512,6 +2579,7 @@ async function stopRun() {
 let hereLive = null;        // a model's answer being written: {chat, ep, title, messages, reply, t, stop}
 function hereIndex() { return store.get('chats', []); }
 function hereSave(id, epId, messages, title) {
+  if (hereGone.has(id)) return;                      // (deleted while its answer was written: it stays deleted)
   store.set('chat.' + id, { messages });
   const list = hereIndex().filter((c) => c.id !== id);
   const lastA = [...messages].reverse().find((m) => m.role === 'assistant' && m.content);
@@ -3169,7 +3237,7 @@ function drawPower() {
     powerChanged();
   };
   g.append(b);
-  $('power-foot').textContent = 'Saves battery: the world\'s particles stop, and nothing is drawn while the phone is still. Tilt it and the ring turns as ever.';
+  $('power-foot').textContent = 'Saves battery: the world\'s particles stop, and nothing is drawn while you hold the phone still, however it is tilted. Tilting it turns the ring.';
 }
 
 // ---- colors: the palettes (palettes.js), each a world of its own, shown by its own picture (swatches.js: the scene
@@ -3587,7 +3655,10 @@ $('ep-delete').onclick = () => {
   if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Tap again to delete it'; buzz('warning'); return; }
   mine = mine.filter((e) => e.id !== editing);
   store.set('endpoints', mine);
+  for (const c of hereIndex().filter((x) => x.ep === editing)) { hereGone.add(c.id); store.set('chat.' + c.id, null); }   // (its chats' messages too)
+  if (hereLive && hereLive.ep === editing) hereLive.stop.abort();
   store.set('chats', hereIndex().filter((c) => c.ep !== editing));
+  store.set('deleting', toDelete().filter((d) => d.ep !== editing));
   buzz('rigid');
   pop();
 };
@@ -4023,6 +4094,12 @@ async function phoneTool(tool, args) {
     const a = await phoneFiles('write', { path, text: String((args || {}).content || '') });
     return { ok: !!a.ok, text: a.text || (a.ok ? 'Written.' : 'It couldn\'t be written.') };
   }
+  if (tool === 'phone_send_file') {                // (0.0.24: one part of a file of any kind, its bytes in base64)
+    const g = args || {};
+    const a = await phoneFiles('put', { path, data: String(g.data || ''), part: Number(g.part) || 0,
+      parts: Number(g.parts) || 1, size: Number.isFinite(Number(g.size)) ? Number(g.size) : -1 }, 60000);
+    return { ok: !!a.ok, text: a.text || (a.ok ? 'Written.' : 'It couldn\'t be written.') };
+  }
   return { ok: false, text: `No phone tool ${tool}.` };
 }
 let phoneWorking = false;
@@ -4096,7 +4173,7 @@ function begin() {
     await lookHelper();
     await lookMine();
     const open = store.get('open', null);
-    if (open && endpoint(open.ep)) openChat(open.ep, open.chat, open.title, true);
+    if (open && endpoint(open.ep) && !deletingNow(open.ep, open.chat)) openChat(open.ep, open.chat, open.title, true);
     drawChats();
   })();
   setInterval(lookHelper, 15000);

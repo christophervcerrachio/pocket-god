@@ -41,6 +41,7 @@ import urllib.request
 
 import agents
 import limits
+import phone as phonefiles
 import tools as filetools
 
 WIN = os.name == 'nt'
@@ -69,6 +70,9 @@ TOOLS = {
                                  'phone_list_files gives it.', {'path': 'string'}),
     'phone_write_file': ('phone', "Write a text file on the user's phone, only in Downloads: path 'Downloads/<name>'.",
                          {'path': 'string', 'content': 'string'}),
+    'phone_send_file': ('phone', "Put a file from the computer on the user's phone, in its Downloads: any kind (an app's "
+                                 ".ipa or .apk, a picture, a zip), up to 100 MB. from: the file (where you may read); "
+                                 "path: 'Downloads/<name>' (left out: its own name).", {'from': 'string', 'path': 'string?'}),
 }
 
 
@@ -511,8 +515,9 @@ class Harness:
         m = re.match(r'^/api/sessions/([A-Za-z0-9_]+)(/messages)?$', path)
         if m:
             chat = self.load(m.group(1))
-            if not chat or chat.get('gone'):
-                return h.send_json(404, {'error': {'type': 'not_found', 'message': 'No such chat.'}})
+            if not chat or chat.get('gone'):              # (the agents' own word for it: the phone takes a delete as done)
+                return h.send_json(404, {'error': {'type': 'not_found', 'code': 'session_not_found',
+                                                   'message': 'No such chat.'}})
             if m.group(2):
                 rows = chat['messages']
                 if (q.get('inline_images') or [''])[0] == 'false':      # (the phone counts the photos, it needn't see them)
@@ -532,7 +537,8 @@ class Harness:
         if path == '/v1/runs' and method == 'POST':
             chat = self.load(str(ask.get('session_id') or ''))
             if not chat or chat.get('gone'):
-                return h.send_json(404, {'error': {'type': 'not_found', 'message': 'No such chat.'}})
+                return h.send_json(404, {'error': {'type': 'not_found', 'code': 'session_not_found',
+                                                   'message': 'No such chat.'}})
             same = str(h.headers.get('Idempotency-Key') or '')[:200]
             if same:                                         # (sent again after a drop: the run it already started)
                 was = next((r for r in self.runs.values() if r.key == same and r.chat == chat['id']), None)
@@ -647,8 +653,9 @@ class Harness:
                  'To show a picture you made, name it as MEDIA:<its full path>.']
         if 'phone' in c['tools']:
             lines.append("The user's phone: phone_list_files and phone_read_file see PocketGod's own folder there "
-                         '(PocketGod, and its Downloads); phone_write_file writes only in Downloads. The phone answers '
-                         'while PocketGod is open on it.')
+                         '(PocketGod, and its Downloads); phone_write_file writes text only in Downloads, and '
+                         'phone_send_file puts a file of any kind there from the computer. The phone answers while '
+                         'PocketGod is open on it.')
         if skills:
             lines.append("The user's skills (read one with read_skill before following it): "
                          + '; '.join(f"{s['name']}: {s['description']}" for s in skills[:80]))
@@ -869,6 +876,9 @@ class Harness:
                     out = out if len(out) <= MAX_OUT else '(...)\n' + out[-MAX_OUT:]
                     return code == 0, f'(exit code {code})\n{out}'.strip()
                 return filetools.use(c['read'], c['write'], name, args, off=c.get('off_limits') or [])
+            if name == 'phone_send_file':                    # (read here, by its read rules: 0.0.24)
+                src = filetools.readable(c['read'], c['write'], args.get('from'), limits.Limits(c.get('off_limits') or []))
+                return phonefiles.send(lambda t, a: self.desk.phone.call(t, a, stop=stop), src, args.get('path'), stop)
             if name.startswith('phone_'):
                 return self.desk.phone.call(name, args, stop=stop)
             if name == 'read_skill':

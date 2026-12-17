@@ -29,18 +29,20 @@ install) that is your phone's only way in. It works with any model server that s
 servers do, and with any agent that keeps chats and runs. Nothing in it is tied to one model or one agent.
 
 > [!NOTE]
-> PocketGod is young (version 0.0.23): built first for one person's computer and phones, then shared. Expect rough
+> PocketGod is young (version 0.0.24): built first for one person's computer and phones, then shared. Expect rough
 > edges, and say what you find in an issue.
 
-### 🆕 New in 0.0.23
+### 🆕 New in 0.0.24
 
-- **Compilers run in the fence** (0.0.22): LLVM's clang and ld64.lld, which stopped as they started there with
-  "permission denied", run from a drive letter PocketGod makes for their folder before it starts the agents that use
-  them (`"drives"` in their settings). No permission changes. [How](docs/fence.md#programs-that-stop-as-they-start-a-drive-letter)
-- **Its words in the window** (0.0.23): a drive letter it could not make is named once, with why.
+- **Any file to your phone**: your agents put an app's .ipa or .apk, a picture or a zip from the computer in
+  PocketGod's Downloads on the phone, up to 100 MB, sent in parts and checked whole. [How](docs/phone-files.md)
+- **A chat you delete stays deleted**, even deleted while PocketGod on the computer wasn't answering: its agent
+  deletes it as soon as it can.
+- **Power saving saves**: the scene rests whenever you hold the phone still, at any angle, and the apps stop passing
+  on its motion while it is still.
 
-New in 0.0.21: the iPhone app starts when TrollStore installs it, one `.ipa` for TrollStore and Sideloadly alike, with
-no entitlements, the app in its sandbox.
+New in 0.0.22 and 0.0.23: compilers (LLVM's clang and ld64.lld) run in the fence, from a drive letter PocketGod makes
+for their folder. [How](docs/fence.md#programs-that-stop-as-they-start-a-drive-letter)
 
 Seventeen worlds behind the app, each its own sky, floor, ring and particles. [See them](#-make-it-yours)
 
@@ -75,8 +77,8 @@ for your phone's model and its iOS or Android version.
 
 | For | What you make | How |
 | --- | --- | --- |
-| iPhone, iOS 16 or newer | `dist/PocketGod-0.0.23.ipa`, for your iPhone and its iOS | [Name it in `devices.json`](#-built-for-your-phone), then `npm run build` and `npm run ipa` (LLVM 15 or newer; no Mac, no Xcode). Then [sideload it](#iphone) |
-| Android 10 or newer | `dist/PocketGod-0.0.23.apk`, for your phone and its Android | Name it in `devices.json`, then `npm run build` and `npm run apk` (the Android SDK's build tools and a JDK; no Android Studio). Then [install it](#android) |
+| iPhone, iOS 16 or newer | `dist/PocketGod-0.0.24.ipa`, for your iPhone and its iOS | [Name it in `devices.json`](#-built-for-your-phone), then `npm run build` and `npm run ipa` (LLVM 15 or newer; no Mac, no Xcode). Then [sideload it](#iphone) |
+| Android 10 or newer | `dist/PocketGod-0.0.24.apk`, for your phone and its Android | Name it in `devices.json`, then `npm run build` and `npm run apk` (the Android SDK's build tools and a JDK; no Android Studio). Then [install it](#android) |
 | Your computer: Windows, macOS or Linux | This repository ([zip](https://github.com/christophervcerrachio/pocket-god/archive/refs/heads/main.zip), or `git clone`) | Python 3.10 or newer; nothing to install |
 
 How, step by step: [Building from source](#-building-from-source) and [docs/building.md](docs/building.md).
@@ -159,7 +161,7 @@ It is the same `.ipa` either way: it asks for no entitlements, and runs in its s
 
 ### Android
 
-1. Copy the `.apk` you built (`dist/PocketGod-0.0.23.apk`) to the phone (a cable, a cloud drive, or the phone's
+1. Copy the `.apk` you built (`dist/PocketGod-0.0.24.apk`) to the phone (a cable, a cloud drive, or the phone's
    browser).
 2. Open it. Android asks once to let that app (Files, or the browser) install apps: allow it.
 3. Install, and open **PocketGod**.
@@ -252,8 +254,9 @@ In the app's **Settings**, under **This phone's files**:
   them.
 - **Downloads**, the folder inside it, the one place they write.
 
-Nothing to set up, and nothing else on the phone is shared. Your agents get three tools: list, read, and write (only
-in Downloads). They work while PocketGod is open on the phone. [More](docs/phone-files.md)
+Nothing to set up, and nothing else on the phone is shared. Your agents get four tools: list, read, write (only in
+Downloads), and send a file of any kind from the computer into Downloads (an app to install, a picture: up to 100 MB).
+They work while PocketGod is open on the phone. [More](docs/phone-files.md)
 
 ## 🎨 Make it yours
 

@@ -345,7 +345,11 @@ chat there and which nothing outside the fence loads. The global skills (`<<skil
 it asks for to one is held for a yes, by its own approval step, and its files tell it not to ask (a part after its
 folders: the global skills read-only, never changed through its skill tool; the work folder's own written with the
 file tools; a skill for one project there named `<project>-<job>`). The fence's write rights already cover the
-folder, being in the work folder. `check_recipe_skills_0_0_19.py` reads a recipe for it.
+folder, being in the work folder. `check_recipe_skills_0_0_19.py` reads a recipe for it. Those words are added to
+the end of its own SOUL.md (the recipe's `append` for it); one set up before they were in the recipe had only its
+folders line there until 0.0.24, whose setup brings what PocketGod adds to the end of any of its files up to the
+recipe's, keeping its folders line (`setup.md`; `check_recipe_append_0_0_24.py`). Its relay writes the files at each
+start from its entry, so the words reach it at its next start after the setup.
 
 **The relay.** `fenced.py relay` starts its agent, waits until `ready` answers, and says so; then each request the
 phone makes (`/e/<id>/...` at the door) goes to it as one JSON line on its standard input, and the answer comes back

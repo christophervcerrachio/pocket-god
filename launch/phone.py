@@ -4,14 +4,54 @@ Agents ask (PocketGod's own agent directly; one in the fence through its phone-f
 which ask the door at /phone-tools/call with the key PocketGod gave it); the request waits here; the app, while it is
 open, asks the door for the next one (/phone/next, waiting up to 25 s), does it on the phone and answers
 (/phone/answer). The phone itself keeps the rules: it reads only the folders the user let it, and writes only in
-Downloads. Standard library only.
+Downloads. A file of any kind (phone_send_file, 0.0.24: an app's .ipa, a picture) goes in parts, each its bytes in
+base64, put together on the phone. Standard library only.
 """
 
+import base64
+import os
 import threading
 import time
 
-TOOLS = ('phone_list_files', 'phone_read_file', 'phone_write_file')
+TOOLS = ('phone_list_files', 'phone_read_file', 'phone_write_file', 'phone_send_file')
 SEEN_FOR = 45                     # seconds after the app last asked for work that it counts as open
+SEND_MOST = 100 * 1024 * 1024     # the biggest file sent to the phone (bytes)
+SEND_PART = 2 * 1024 * 1024       # the bytes of one part (about 2.7 MB as base64)
+
+
+def phone_path(given, src):
+    """Where on the phone a file sent from src goes: 'Downloads/<name>', its own name when none is given; or None when
+    it names another place (the phone writes only in Downloads)."""
+    p = str(given or '').strip().replace('\\', '/').lstrip('/')
+    if not p:
+        return 'Downloads/' + os.path.basename(src)
+    if p.split('/')[0] == 'Downloads':
+        return p if p != 'Downloads' else 'Downloads/' + os.path.basename(src)
+    return None if '/' in p else 'Downloads/' + p
+
+
+def send(call, src, given, stop=None):
+    """(ok, text): the file at src (already let in by the caller's rules) to the phone's Downloads, in parts, through
+    call(tool, args) (Phone.call, or the door, for agents in the fence)."""
+    if not os.path.isfile(src):
+        return False, f'No such file: {src}'
+    size = os.path.getsize(src)
+    if size > SEND_MOST:
+        return False, f'Too big to send to the phone: {size} bytes ({SEND_MOST // (1024 * 1024)} MB at most).'
+    path = phone_path(given, src)
+    if not path:
+        return False, 'Refused: agents may write only in Downloads on the phone (path: Downloads/<name>).'
+    parts = max(1, -(-size // SEND_PART))
+    text = ''
+    with open(src, 'rb') as f:
+        for i in range(parts):
+            if stop is not None and stop.is_set():
+                return False, 'Stopped.'
+            data = base64.b64encode(f.read(SEND_PART)).decode('ascii')
+            ok, text = call('phone_send_file', {'path': path, 'data': data, 'part': i, 'parts': parts, 'size': size})
+            if not ok:
+                return False, text if parts == 1 else f'Part {i + 1} of {parts}: {text}'
+    return True, text
 
 
 class Phone:

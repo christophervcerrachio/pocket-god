@@ -59,7 +59,7 @@ Your agent keeps the chats; PocketGod sends messages as runs and reads each run'
 | --- | --- |
 | `GET /api/sessions?source=api_server&limit=60` | The chats: `{"data": [{"id", "title", "preview", "last_active", ...}]}` |
 | `POST /api/sessions {}` | A new chat: `{"session": {"id"}}` |
-| `PATCH /api/sessions/<id> {"title"}`, `DELETE /api/sessions/<id>` | Rename, delete |
+| `PATCH /api/sessions/<id> {"title"}`, `DELETE /api/sessions/<id>` | Rename, delete. A delete is done when the answer is 2xx (and not `"deleted": false`) or 404 with `"code": "session_not_found"`; anything else (no answer, a 409 while a turn goes on, PocketGod's own 404) and the phone keeps it as one to delete, hidden, asking again each time it lists the chats (0.0.24, `app.md`) |
 | `GET /api/sessions/<id>/messages?inline_images=false&limit=1000` | The history: `{"data": [{"role": "user", "assistant", "tool" or "session_meta", "content", "reasoning", "tool_calls", "tool_call_id"}]}` |
 | `POST /v1/runs {"input", "session_id"}` | A message: `{"run_id"}`; `input` is text, or one message with a text part and image parts |
 | `GET /v1/runs/<id>/events?last_seq=<n>` | The run's events from `<n>+1`, as server-sent events: `data: {"event", "seq", ...}` |

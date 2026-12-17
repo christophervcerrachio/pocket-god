@@ -50,6 +50,7 @@ every harness on the computer, when there is such a file.
 | `phone_list_files` | phone | A folder on the phone you let agents read; `""` for those folders themselves | the phone answers while PocketGod is open on it (`phone-files.md`) |
 | `phone_read_file` | phone | A file on the phone, as text (else what it is) | 200 kB |
 | `phone_write_file` | phone | A text file on the phone, only in its Downloads | anywhere else is refused, by the phone |
+| `phone_send_file` | phone | A file of any kind from the computer (`from`, where it may read) into the phone's Downloads (`path`, left out: its own name), in parts of 2 MB (0.0.24) | 100 MB; one outside its read folders refused before anything is sent (`phone-files.md`) |
 
 A tool that fails or is refused comes back to the model as `{"error": "..."}`, and the phone marks it with a cross.
 
@@ -139,7 +140,9 @@ a launcher's model (and starts that model first), or another model's server by i
 ```
 
 A photo is kept as an `image_url` part of your message, and left out (an empty `url`) of the history the phone reads.
-Delete keeps the file, marked `gone`, out of the list: nothing is deleted.
+Delete keeps the file, marked `gone`, out of the list: nothing is deleted. A chat it doesn't have, or one gone, is
+answered 404 with the agents' own word for it, `"code": "session_not_found"` (0.0.24), which the phone takes as
+deleted (`app.md`, In 0.0.24).
 
 ## Its settings
 

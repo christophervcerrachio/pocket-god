@@ -846,7 +846,7 @@ class Setup:
             values = {'found': stored(got), 'found_dir': stored(os.path.dirname(got)),
                       'found_home': stored(os.path.dirname(os.path.dirname(got))), 'model_url': self.model_url()}
             values.update({f'tool:{k}': stored(v) for k, v in tools.items() if v})       # (<<tool:busybox>>: its path)
-            brought = ''
+            brought, was_told = '', entry is not None and self.tells_folders(entry)
             if entry is None and r.get('fence'):
                 if self.mode == 'check':
                     self.item(r['name'], 'you', f'found ({got}), not in the fence yet', 'run setup.cmd')
@@ -870,6 +870,8 @@ class Setup:
                     told = '; not yet told its folders at each start (run setup.cmd)'
             elif entry is not None and self.tells_folders(entry):
                 told = '; told its folders at each start'
+                if not was_told and not added and r.get('told_in'):       # (its recipe's words brought them: 0.0.24)
+                    told = f'; now told its folders at each start (in its {r["told_in"]})'
             behind = brought.startswith('; behind')
             self.item(r['name'], 'you' if behind else 'done' if (added or told.startswith('; now') or brought) else 'ready',
                       f'found: {got}' + (', in the fence' if entry is not None and not added else added) + told + brought
@@ -898,9 +900,11 @@ class Setup:
     def bring_up(self, entry, r, values):
         """One agent already in the fence, brought up to its recipe: the files the recipe gives it that its entry
         lacks, added; those the recipe keeps current ("refresh": true), made the recipe's again, keeping what the setup
-        added to one (its folders line); what the phone may change of it (its "settings", agents.py), and the drive
-        letters for its programs ("drives", fence.py), the recipe's. Finding only (--check): what is behind, said.
-        Returns it for the report."""
+        added to one (its folders line); what PocketGod adds to the end of any other (its "append", such as SOUL.md's
+        "Skills here"), the recipe's, its folders line kept (0.0.24; before, only a file's first setup gave it); what
+        the phone may change of it (its "settings", agents.py), and the drive letters for its
+        programs ("drives", fence.py), the recipe's. Finding only (--check): what is behind, said. Returns it for the
+        report."""
         files = entry.setdefault('files', {})
         new, changed = [], []
         for rel, how in ((r.get('fence') or {}).get('files') or {}).items():
@@ -918,6 +922,15 @@ class Setup:
                     changed.append(rel)
                     if self.mode != 'check':
                         files[rel] = merged
+            elif isinstance(have, dict) and 'append' in want and have.get('append') != want['append']:
+                # (what PocketGod adds to the end of one of its files: the recipe's, its folders line kept: 0.0.24)
+                add = want['append']
+                if '<<folders>>' in str(have.get('append') or '') and '<<folders>>' not in add:
+                    add = add.rstrip('\n') + '\n\n## Your folders\n\n<<folders>>\n'
+                if add != have.get('append'):
+                    changed.append(rel)
+                    if self.mode != 'check':
+                        have['append'] = add
         sets = (r.get('fence') or {}).get('settings')
         if isinstance(sets, dict) and entry.get('settings') != sets:      # (what the phone may change: the recipe's)
             (changed if 'settings' in entry else new).append('its settings for the phone')

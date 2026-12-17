@@ -3,6 +3,7 @@ package app.pocketgod;
 import android.content.Context;
 import android.content.Intent;
 import android.content.UriPermission;
+import android.util.Base64;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -25,7 +26,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /*
- * This phone's files, for an agent on the computer, as on an iPhone (ios/app.c, "The phone's files"), 0.0.20:
+ * This phone's files, for agents on the computer, as on an iPhone (ios/app.c, "The phone's files"), 0.0.20:
  * PocketGod's own folder alone, kept in the app's own storage (files/PocketGod) and shown to the user as a place called
  * PocketGod in Android's Files app and file picker (Folder.java). Agents read all of it and write only in its
  * Downloads. The page asks {files: {id, op, ...}}; the answer goes back to it as pgFiles(id, answer). Paths are
@@ -36,6 +37,10 @@ import java.util.concurrent.Executors;
  *   list {path}      [{name, dir, size}]: "" gives the two folders
  *   read {path, max} {kind: "text", text} or {kind: "binary", size, type}
  *   write {path, text}  only under Downloads
+ *   put {path, data, part, parts, size}
+ *                    one part of a file of any kind, its bytes in base64 (0.0.24), only under Downloads: the parts
+ *                    come in order, each added to the end of ".<name>.part" beside it (the first starts it afresh);
+ *                    after the last the whole is checked against its size and put in its place (putPart)
  *
  * A path is put together from its parts, none of them "." or "..", and must still be inside its folder once its links
  * are followed (canonical paths); a file is written beside itself and then put in its place, so a link there is
@@ -180,7 +185,7 @@ final class Files {
     String first = parts.get(0);
     boolean writable = DOWNLOADS.equals(first);
     if (!writable && !FOLDER.equals(first)) return refused("No such folder here: agents see Downloads and PocketGod on this phone.");
-    if ("write".equals(op) && !writable) return refused("Refused: agents may write only in Downloads on this phone.");
+    if (("write".equals(op) || "put".equals(op)) && !writable) return refused("Refused: agents may write only in Downloads on this phone.");
     File top = folder(app);
     File root = writable ? new File(top, DOWNLOADS) : top;
     File f = inside(root, parts);
@@ -225,7 +230,82 @@ final class Files {
       put(o, "text", "Written on the phone: " + path);
       return o;
     }
+    if ("put".equals(op)) {
+      if (parts.size() < 2) return refused("Name a file in Downloads.");
+      if (f.isDirectory()) return refused("A folder has that name there: it was left as it is.");
+      File parent = f.getParentFile();
+      if (parent == null || (!parent.isDirectory() && !parent.mkdirs())) return refused("It couldn't be written.");
+      if (inside(root, parts) == null) return refused("Refused: that path leads outside its folder.");
+      byte[] bytes;
+      try {
+        bytes = Base64.decode(asked.optString("data", ""), Base64.DEFAULT);
+      } catch (IllegalArgumentException e) {
+        return refused("That part didn't come whole (not base64).");
+      }
+      int part = asked.optInt("part", 0), count = Math.max(1, asked.optInt("parts", 1));
+      Put p = putPart(f, path, bytes, part, count, asked.optLong("size", -1));
+      if (p.ok && part + 1 >= count) Folder.changed(app, Folder.idOf(app, parent));
+      JSONObject o = answer(p.ok);
+      put(o, "text", p.text);
+      return o;
+    }
     return refused("Not something this phone does.");
+  }
+
+  /* What putting one part of a file did: whether it went, and what to say. */
+  static final class Put {
+    final boolean ok;
+    final String text;
+
+    Put(boolean ok, String text) {
+      this.ok = ok;
+      this.text = text;
+    }
+  }
+
+  /* One part (0, 1, ... of parts) of a file sent from the computer, its bytes: added to the end of ".<name>.part"
+     beside f (the first part starts it afresh); after the last, the whole is checked against size (when it is known)
+     and put in f's place, replacing any file there. Anything gone wrong takes the partial file away. */
+  static Put putPart(File f, String path, byte[] bytes, int part, int parts, long size) throws IOException {
+    File partial = new File(f.getParentFile(), "." + f.getName() + ".part");
+    if (part > 0 && !partial.isFile()) return new Put(false, "It couldn't be written.");
+    FileOutputStream out = null;
+    boolean ok = false;
+    try {
+      out = new FileOutputStream(partial, part > 0);
+      out.write(bytes);
+      ok = true;
+    } catch (IOException e) {
+      ok = false;
+    } finally {
+      if (out != null) {
+        try {
+          out.close();
+        } catch (IOException e) {
+          ok = false;
+        }
+      }
+    }
+    if (!ok) {
+      partial.delete();
+      return new Put(false, "It couldn't be written.");
+    }
+    if (part + 1 < parts) return new Put(true, "Part " + (part + 1) + " of " + parts + " on the phone.");
+    long got = partial.length();
+    if (size >= 0 && got != size) {
+      partial.delete();
+      return new Put(false, "It came short on the phone and was let go: send it again.");
+    }
+    if (f.isDirectory()) {
+      partial.delete();
+      return new Put(false, "A folder has that name there: it was left as it is.");
+    }
+    if (f.exists()) f.delete();
+    if (!partial.renameTo(f)) {
+      partial.delete();
+      return new Put(false, "It couldn't be put in its place.");
+    }
+    return new Put(true, "Written on the phone: " + path + " (" + got + " bytes)");
   }
 
   /* -- Reading ------------------------------------------------------------------------------------------------------- */

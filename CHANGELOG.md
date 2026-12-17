@@ -2,6 +2,26 @@
 
 Each version: what changed for you. Installing and updating: the [README](README.md).
 
+## 0.0.24
+
+- **Your agents can put any file on your phone.** A new tool, `phone_send_file`, sends a file from the computer into
+  PocketGod's Downloads on the phone: an app's .ipa or .apk, a picture, a zip, up to 100 MB. It goes in parts of
+  2 MB, put together on the phone and checked against its size before it takes the file's place. The phone's other
+  tools carry text only.
+- **A chat you delete stays deleted.** Deleted while PocketGod on the computer wasn't answering (its window closed,
+  or out of reach for a moment), a chat went from the list and came back once the computer answered, as after an
+  update: nothing had reached its agent. Now it is gone from the phone at once, and the phone has its agent delete it
+  as soon as it can, saying so under the chats meanwhile. A refusal from PocketGod on the computer, or its agent still
+  at work in the chat, no longer looks like a delete either; and a model's chat deleted while its answer is being
+  written stays deleted.
+- **Power saving saves.** It drew nothing only while the phone was level with how you held it when the app opened:
+  held at any other angle, the ring kept turning and every frame was drawn, and the apps passed the phone's motion to
+  the page sixty times a second either way. Now the scene rests whenever you hold the phone still, however it is
+  tilted (tilt it and the ring turns, then comes to rest), and the apps pass on the motion only as the phone moves,
+  resting while it is still.
+- **Skills your agents make in the fence**: agents set up before PocketGod's words about them were added to their
+  instructions get them at the next setup (where to keep the skills they make; the shared ones read-only).
+
 ## 0.0.23
 
 - **A drive letter PocketGod could not make is named once in its window, with why**: "L: not made: it is already a
@@ -388,7 +408,8 @@ Each version: what changed for you. Installing and updating: the [README](README
 - **This phone's files.** Agents on your computer read PocketGod's own folder on your phone and write in one place
   only: its Downloads (0.0.20). On an iPhone it is On My iPhone › PocketGod in the Files app; on Android, the place
   called PocketGod in its Files app and file picker. They ask while PocketGod is open on the phone; the app does the
-  reading and writing.
+  reading and writing. Besides text, they can put a file of any kind there from the computer (0.0.24: an app to
+  install, a picture, a zip; up to 100 MB).
 - **Files with a message.** The paperclip adds photos, as before, or text files: their text goes with the message.
 - **Colors.** Seventeen palettes in Settings, from Gilded (the gold ring at dusk) to Glacier, Abyss, Synthwave, Noir
   and Contour (drawn as its lines alone).

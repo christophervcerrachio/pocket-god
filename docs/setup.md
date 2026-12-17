@@ -103,9 +103,11 @@ Closing the window ends both (on Windows the engine is in a job that ends with t
   can't start). Then PocketGod's own agent (on when the settings have a `harness`), then each recipe's agent (below):
   found where its recipe says, installed by its installer on your yes; one with no entry in the fence yet gets its
   recipe's. One already in the fence is brought up to its recipe (0.0.16): a file it lacks added, a file the recipe
-  keeps current (`"refresh": true`) made the recipe's again, an env name it lacks added, what the phone may change of
-  it (its recipe's `settings`, 0.0.18) and the drive letters for its programs (its recipe's `drives`, 0.0.22:
-  `fence.md`, "What agents need beyond the work folder") made the recipe's, and the report says which; `--check` says
+  keeps current (`"refresh": true`) made the recipe's again, what PocketGod adds to the end of any other (its
+  `append`, such as SOUL.md's "Skills here": 0.0.24) made the recipe's with its folders line kept, an env name it
+  lacks added, what the phone may change of it (its recipe's `settings`, 0.0.18) and the drive letters for its
+  programs (its recipe's `drives`, 0.0.22: `fence.md`, "What agents need beyond the work folder") made the recipe's,
+  and the report says which ("brought up to its recipe: SOUL.md"); `--check` says
   what is behind. Agents whose files don't tell them their folders yet get `<<folders>>` appended to
   the file their recipe names (`told_in`). Agents in the fence with no recipe are named, with whether their program is
   there.

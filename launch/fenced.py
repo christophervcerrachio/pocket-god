@@ -380,7 +380,14 @@ PHONE_TOOLS = [
      "(path: 'Downloads/<name>'). Anywhere else is refused.",
      'inputSchema': {'type': 'object', 'properties': {'path': {'type': 'string'}, 'content': {'type': 'string'}},
                      'required': ['path', 'content']}},
+    {'name': 'phone_send_file', 'description': "Put a file from this computer on the user's phone, in PocketGod's "
+     "Downloads there: any kind (an app's .ipa or .apk, a picture, a zip), up to 100 MB, sent in parts. from: the file "
+     "(a full path, or one in the work folder); path: 'Downloads/<name>' (left out: its own name).",
+     'inputSchema': {'type': 'object', 'properties': {'from': {'type': 'string'}, 'path': {'type': 'string'}},
+                     'required': ['from']}},
 ]
+SEND_MOST = 100 * 1024 * 1024    # (as phone.py: the biggest file sent to the phone, and the bytes of one part)
+SEND_PART = 2 * 1024 * 1024
 
 
 def mcp():
@@ -400,7 +407,10 @@ def mcp():
             result = {'tools': PHONE_TOOLS}
         elif method == 'tools/call':
             p = msg.get('params') or {}
-            ok, text = ask_door(door, key, p.get('name'), p.get('arguments') or {})
+            if p.get('name') == 'phone_send_file':
+                ok, text = send_file(lambda t, a: ask_door(door, key, t, a), p.get('arguments') or {})
+            else:
+                ok, text = ask_door(door, key, p.get('name'), p.get('arguments') or {})
             result = {'content': [{'type': 'text', 'text': text}], 'isError': not ok}
         elif method == 'ping':
             result = {}
@@ -408,6 +418,38 @@ def mcp():
             out({'jsonrpc': '2.0', 'id': mid, 'error': {'code': -32601, 'message': f'No {method} here.'}})
             continue
         out({'jsonrpc': '2.0', 'id': mid, 'result': result})
+
+
+def send_file(ask, args):
+    """phone_send_file: the file read here, in the fence (so only what the fence may read), and sent to the phone in
+    parts, each its bytes in base64 (phone.py's send, as PocketGod's own agent sends one)."""
+    src = os.path.expanduser(str(args.get('from') or '').strip().strip('"'))
+    if not src:
+        return False, 'Name the file to send (from).'
+    src = os.path.abspath(src)
+    if not os.path.isfile(src):
+        return False, f'No such file here: {src}'
+    size = os.path.getsize(src)
+    if size > SEND_MOST:
+        return False, f'Too big to send to the phone: {size} bytes ({SEND_MOST // (1024 * 1024)} MB at most).'
+    given = str(args.get('path') or '').strip().replace('\\', '/').lstrip('/')
+    if not given or given == 'Downloads':
+        path = 'Downloads/' + os.path.basename(src)
+    elif given.split('/')[0] == 'Downloads':
+        path = given
+    elif '/' not in given:
+        path = 'Downloads/' + given
+    else:
+        return False, 'Refused: agents may write only in Downloads on the phone (path: Downloads/<name>).'
+    parts = max(1, -(-size // SEND_PART))
+    text = ''
+    with open(src, 'rb') as f:
+        for i in range(parts):
+            data = base64.b64encode(f.read(SEND_PART)).decode('ascii')
+            ok, text = ask('phone_send_file', {'path': path, 'data': data, 'part': i, 'parts': parts, 'size': size})
+            if not ok:
+                return False, text if parts == 1 else f'Part {i + 1} of {parts}: {text}'
+    return True, text
 
 
 def ask_door(door, key, name, args):

@@ -52,7 +52,7 @@ public final class Folder extends DocumentsProvider {
     return path.startsWith(base) ? path.substring(base.length()) : ROOT;
   }
 
-  /* Android's Files app and picker, told a folder of PocketGod's changed (an agent wrote in it, say). */
+  /* Android's Files app and picker, told a folder of PocketGod's changed (one of the agents wrote in it, say). */
   static void changed(Context c, String folder) {
     c.getContentResolver().notifyChange(DocumentsContract.buildChildDocumentsUri(AUTHORITY, folder), null);
   }

@@ -425,7 +425,8 @@ public class PocketGod extends Activity {
   /* -- What the page asks of the app ------------------------------------------------------------------------------- */
 
   class Bridge {
-    /* The computer's address, {haptic: kind}, or {files: {...}}; only from the page itself, never from another. */
+    /* The computer's address, {haptic: kind}, {saving: true | false} (its power saving switch: the phone's motion),
+       or {files: {...}}; only from the page itself, never from another. */
     @JavascriptInterface
     public void post(final String message) {
       runOnUiThread(new Runnable() {
@@ -436,6 +437,7 @@ public class PocketGod extends Activity {
             try {
               JSONObject o = new JSONObject(m);
               if (o.has("haptic")) haptic(o.optString("haptic"));
+              if (o.has("saving") && motion != null) motion.saving(o.optBoolean("saving"));
               if (o.optBoolean("net")) PocketGod.this.run("window.pgNet&&pgNet({tailscale:" + tailscaleOn() + "})");
               JSONObject f = o.optJSONObject("files");
               if (f != null) files.ask(f);
@@ -520,24 +522,56 @@ public class PocketGod extends Activity {
     final Sensor gravity = sensors == null ? null : sensors.getDefaultSensor(Sensor.TYPE_GRAVITY);
     final float[] rate = new float[3];
     final float[] down = {0, 0, -1};
+    final Still still = new Still();
     long at, given;
-    boolean on;
+    boolean on, resting;
     int starts;
 
     void start() {
       if (on || gyro == null) return;
-      sensors.registerListener(this, gyro, 16666);
-      if (gravity != null) sensors.registerListener(this, gravity, 16666);
+      listen(Still.FRAME_US);
       starts++;
       on = true;
+      resting = false;
       Choreographer.getInstance().postFrameCallback(this);
     }
 
     void stop() {
       if (!on) return;
       on = false;
+      resting = false;
       sensors.unregisterListener(this);
       Choreographer.getInstance().removeFrameCallback(this);
+    }
+
+    /* The sensors, read every us microseconds. */
+    void listen(int us) {
+      sensors.unregisterListener(this);
+      sensors.registerListener(this, gyro, us);
+      if (gravity != null) sensors.registerListener(this, gravity, us);
+    }
+
+    /* The page's power saving switch ({saving}): on, readings only as the phone moves; off, each one, as before. */
+    void saving(boolean v) {
+      still.saving = v;
+      if (!v) wake();
+    }
+
+    /* At rest: no frames watched, the sensors read ten times a second, until the phone moves. */
+    void rest() {
+      if (resting || !on) return;
+      resting = true;
+      Choreographer.getInstance().removeFrameCallback(this);
+      listen(Still.LOOK_US);
+    }
+
+    /* Out of rest: the sensors read at the screen's rate, its frames watched again. */
+    void wake() {
+      if (!resting || !on) return;
+      resting = false;
+      still.movedAt = System.nanoTime();
+      listen(Still.FRAME_US);
+      Choreographer.getInstance().postFrameCallback(this);
     }
 
     public void onSensorChanged(SensorEvent e) {
@@ -547,21 +581,65 @@ public class PocketGod extends Activity {
       } else {
         for (int k = 0; k < 3; k++) down[k] = -e.values[k] / 9.81f;
       }
+      if (resting && still.stirredUp(down, starts)) wake();
     }
 
     public void onAccuracyChanged(Sensor sensor, int accuracy) {
     }
 
     public void doFrame(long nanos) {
-      if (!on) return;
+      if (!on || resting) return;
       Choreographer.getInstance().postFrameCallback(this);
       if (at == given || web == null) return;
       given = at;
+      int now = still.take(down, starts, nanos);
+      if (now != Still.GIVE) {
+        if (now == Still.REST) rest();
+        return;
+      }
       StringBuilder js = new StringBuilder("window.pgMotion&&pgMotion(0,0,0,1,");
       for (int k = 0; k < 3; k++) js.append(number(down[k])).append(',');
       for (int k = 0; k < 3; k++) js.append(number(rate[k])).append(',');
       js.append(starts).append(')');
       web.evaluateJavascript(js.toString(), null);
+    }
+  }
+
+  /*
+   * Power saving (the page's switch, {saving: true | false}, told as the page starts and at each change: 0.0.24), as on
+   * an iPhone: while it is on, a reading goes to the page only once gravity has moved by STIR (in g: about that many
+   * radians) from the last one it got, so the hand's tremor costs nothing; and once none has gone for SETTLE the app
+   * rests: no frames watched, the sensors read ten times a second, until the phone moves again. (Before, every new
+   * reading went to the page at each frame.) Nothing but arithmetic here: tried on its own by the project's checks.
+   */
+  static final class Still {
+    static final float STIR = 0.01f;
+    static final long SETTLE = 1000000000L;           // nanoseconds
+    static final int FRAME_US = 16666, LOOK_US = 100000;
+    static final int GIVE = 0, HOLD = 1, REST = 2;
+    boolean saving;
+    final float[] sent = new float[3];
+    int sentStarts = -1;
+    long movedAt;
+
+    boolean near(float[] down) {
+      float x = down[0] - sent[0], y = down[1] - sent[1], z = down[2] - sent[2];
+      return x * x + y * y + z * z < STIR * STIR;
+    }
+
+    /* A new reading (gravity, of the starts-th time reading began, at nanos): GIVE it to the page (kept as the last it
+       got), HOLD it back with the phone still, or hold it back and REST. */
+    int take(float[] down, int starts, long nanos) {
+      if (saving && starts == sentStarts && near(down)) return nanos - movedAt > SETTLE ? REST : HOLD;
+      System.arraycopy(down, 0, sent, 0, 3);
+      sentStarts = starts;
+      movedAt = nanos;
+      return GIVE;
+    }
+
+    /* At rest, whether to come out of it: the phone moved, reading began again, or saving ended. */
+    boolean stirredUp(float[] down, int starts) {
+      return !saving || starts != sentStarts || !near(down);
     }
   }
 

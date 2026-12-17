@@ -351,6 +351,7 @@ static void linked(id self, SEL cmd, id scene, id contexts) {
 }
 static void gave(void);
 static void safety(bool on);
+static void saveMotion(bool on);
 static bool yesFor(id body, const char *key, bool *value) {
   id v = MSG(id, id)(body, sel("objectForKey:"), string(key));
   if (!v || !MSG(bool, id)(v, sel("isKindOfClass:"), class("NSNumber"))) return false;
@@ -362,8 +363,8 @@ static bool yesFor(id body, const char *key, bool *value) {
  * WKScriptMessageHandler userContentController:didReceiveScriptMessage: — the page gives the computer's address
  * (https://<computer>, typed the first time it opens, or in its Settings): kept, and the page opened again as if
  * from there. Or it asks for a haptic: {haptic: "<kind>"}; or says it has started ({started: true}) or is showing its
- * own notice that it couldn't ({failed: true}); or asks for its 3D scene off or back on ({safe: true | false}).
- * Anything else is let be.
+ * own notice that it couldn't ({failed: true}); or asks for its 3D scene off or back on ({safe: true | false}); or
+ * tells its power saving switch ({saving: true | false}: the phone's motion, below). Anything else is let be.
  */
 static void told(id self, SEL cmd, id controller, id message) {
   (void)self, (void)cmd, (void)controller;
@@ -381,6 +382,7 @@ static void told(id self, SEL cmd, id controller, id message) {
     if (yesFor(body, "started", &v) && v) begun();
     if (yesFor(body, "failed", &v) && v) gave();
     if (yesFor(body, "safe", &v)) safety(v);
+    if (yesFor(body, "saving", &v)) saveMotion(v);
     return;
   }
   if (!body || !MSG(bool, id)(body, sel("isKindOfClass:"), class("NSString")) || !https(body)) return;
@@ -419,6 +421,80 @@ static id frames_;
 static double given_ = -1;
 static int starts_;
 
+/*
+ * Power saving (the page's switch, {saving: true | false}, told as the page starts and at each change: 0.0.24). While
+ * it is on, a reading goes to the page only once gravity has moved by STIR (in g: about that many radians) from the
+ * last one it got, so the hand's tremor costs nothing; and once none has gone for SETTLE seconds the app rests: the
+ * screen's frames are no longer watched (the display link paused) and CoreMotion is read LOOK times a second, by a
+ * timer, until the phone moves again. (Before, every new reading went to the page at each frame, sixty a second.)
+ */
+#define STIR 0.01
+#define SETTLE 1.0
+#define LOOK 10.0
+static bool saving_, resting_;
+static Triple sent_;
+static int sentStarts_ = -1;
+static double movedAt_;
+static id restTimer_;
+
+/* (From here to "still: end", nothing but arithmetic: tried on its own by the project's checks.) */
+/* How far gravity is from where it was in the reading the page last got: the squared distance between the two. */
+static double stirred(Triple g) {
+  double x = g.x - sent_.x, y = g.y - sent_.y, z = g.z - sent_.z;
+  return x * x + y * y + z * z;
+}
+/* What a new reading (gravity g, of the starts-th time reading began, at t seconds) calls for: given to the page
+   (GIVE, and kept as the last it got), held back with the phone still (HOLD), or held back and the app to rest (REST). */
+enum { GIVE, HOLD, REST };
+static int still(Triple g, int starts, double t) {
+  if (saving_ && starts == sentStarts_ && stirred(g) < STIR * STIR) return t - movedAt_ > SETTLE ? REST : HOLD;
+  sent_ = g;
+  sentStarts_ = starts;
+  movedAt_ = t;
+  return GIVE;
+}
+/* At rest, whether to come out of it: the phone moved, reading began again, or saving ended. */
+static bool stirredUp(Triple g, int starts) { return !saving_ || starts != sentStarts_ || stirred(g) >= STIR * STIR; }
+/* (still: end) */
+
+/* At rest: the frames no longer watched, CoreMotion read LOOK times a second (glance) until the phone moves. */
+static void rest(id self) {
+  if (resting_ || !frames_ || !motion_) return;
+  resting_ = true;
+  MSG(void, bool)(frames_, sel("setPaused:"), true);
+  MSG(void, double)(motion_, sel("setDeviceMotionUpdateInterval:"), 1.0 / LOOK);
+  restTimer_ = MSG(id, double, id, SEL, id, bool)(class("NSTimer"), sel("scheduledTimerWithTimeInterval:target:selector:userInfo:repeats:"),
+                                                   1.0 / LOOK, self, sel("glance"), (id)0, true);
+  MSG(id)(restTimer_, sel("retain"));
+}
+/* Out of rest: the timer stopped, CoreMotion read at the screen's rate, the frames watched again. */
+static void wake(void) {
+  if (!resting_) return;
+  resting_ = false;
+  if (restTimer_) {
+    MSG(void)(restTimer_, sel("invalidate"));
+    release(restTimer_);
+    restTimer_ = 0;
+  }
+  if (motion_) MSG(void, double)(motion_, sel("setDeviceMotionUpdateInterval:"), 1.0 / 60);
+  movedAt_ = now();
+  if (frames_) MSG(void, bool)(frames_, sel("setPaused:"), false);
+}
+/* The timer, at rest: has the phone moved (or reading begun again, or saving ended)? Then out of rest. */
+static void glance(id self, SEL cmd) {
+  (void)self, (void)cmd;
+  id reading = motion_ ? MSG(id)(motion_, sel("deviceMotion")) : 0;
+  if (!reading) return;
+  if (stirredUp(MSG(Triple)(reading, sel("gravity")), starts_)) wake();
+}
+/* The page's switch: on, readings only as the phone moves; off, each one, as before. */
+static void saveMotion(bool on) {
+  if (on == saving_) return;
+  saving_ = on;
+  sayC(on ? "power saving on: motion given as the phone moves" : "power saving off: motion given each frame");
+  if (!on) wake();
+}
+
 /* A number, written at s with `places` decimals; where it ends. (No C library here: written out by hand.) */
 static char *number(char *s, double v, int places) {
   if (v != v) v = 0;
@@ -439,9 +515,10 @@ static char *number(char *s, double v, int places) {
   return s;
 }
 
-/* CADisplayLink's target, at each frame the screen draws: the newest reading, if it is new, to the page. */
+/* CADisplayLink's target, at each frame the screen draws: the newest reading, if it is new, to the page (with power
+   saving on, only if the phone has moved; still for SETTLE seconds, the app rests). */
 static void frame(id self, SEL cmd, id link) {
-  (void)self, (void)cmd, (void)link;
+  (void)cmd, (void)link;
   if (!motion_ || !web_) return;
   id reading = MSG(id)(motion_, sel("deviceMotion"));
   if (!reading) return;
@@ -451,6 +528,11 @@ static void frame(id self, SEL cmd, id link) {
   Quaternion q = MSG(Quaternion)(MSG(id)(reading, sel("attitude")), sel("quaternion"));
   Triple g = MSG(Triple)(reading, sel("gravity"));
   Triple r = MSG(Triple)(reading, sel("rotationRate"));
+  int k = still(g, starts_, now());
+  if (k != GIVE) {
+    if (k == REST) rest(self);
+    return;
+  }
   char js[320];
   char *s = js;
   for (const char *head = "window.pgMotion&&pgMotion("; *head;) *s++ = *head++;
@@ -500,6 +582,7 @@ static void away(id self, SEL cmd, id scene) {
   front_ = false;
   sayC("away");
   arm();
+  wake();
   if (frames_) MSG(void, bool)(frames_, sel("setPaused:"), true);
   if (motion_) MSG(void)(motion_, sel("stopDeviceMotionUpdates"));
 }
@@ -823,6 +906,7 @@ static void toggleMotion(id self, SEL cmd) {
   if (motionOn_) {
     if (started_ && front_) moving(self);
   } else {
+    wake();
     if (frames_) MSG(void, bool)(frames_, sel("setPaused:"), true);
     if (motion_) MSG(void)(motion_, sel("stopDeviceMotionUpdates"));
   }
@@ -851,6 +935,9 @@ static void fold(id self, SEL cmd) {
  *   list {path}      [{name, dir, size}]: "" gives the two folders
  *   read {path, max} {kind: "text", text} or {kind: "binary", size, type}
  *   write {path, text}  only under Downloads
+ *   put {path, data, part, parts, size}  only under Downloads: a file of any kind sent from the computer (0.0.24), in
+ *                    parts, each its bytes in base64; put together beside it (".<name>.part") and, after the last
+ *                    part, checked against its size and put in its place
  *
  * Before 0.0.20 the user could also let agents read folders picked in Files or typed as paths, kept in the app's
  * settings (files.read, files.write): forgetOldFolders removes those as the app starts.
@@ -867,6 +954,10 @@ static id count(long long v) { return MSG(id, long long)(class("NSNumber"), sel(
 static id said(id d, const char *key) {
   id v = MSG(id, id)(d, sel("objectForKey:"), string(key));
   return v && MSG(bool, id)(v, sel("isKindOfClass:"), class("NSString")) ? v : 0;
+}
+static long long numberAt(id d, const char *key, long long otherwise) {
+  id v = MSG(id, id)(d, sel("objectForKey:"), string(key));
+  return v && MSG(bool, id)(v, sel("isKindOfClass:"), class("NSNumber")) ? MSG(long long)(v, sel("longLongValue")) : otherwise;
 }
 
 /* The answer, to the page: pgFiles(id, answer). */
@@ -975,7 +1066,7 @@ static void onPath(id ident, id op, id path, id ask) {
   id first = MSG(id, unsigned long)(parts, sel("objectAtIndex:"), 0);
   bool writable = is(first, "Downloads");
   if (!writable && !is(first, "PocketGod")) return refuse(ident, "No such folder here: agents see Downloads and PocketGod on this phone.");
-  if (is(op, "write") && !writable) return refuse(ident, "Refused: agents may write only in Downloads on this phone.");
+  if ((is(op, "write") || is(op, "put")) && !writable) return refuse(ident, "Refused: agents may write only in Downloads on this phone.");
   id root = writable ? ownDownloads() : ownFolder();
   if (!root) return refuse(ident, "PocketGod's folder couldn't be opened.");
   id url = inside(root, parts, 1);
@@ -1041,6 +1132,59 @@ static void onPath(id ident, id op, id path, id ask) {
     bool ok = MSG(bool, id, bool, unsigned long, id *)(text, sel("writeToURL:atomically:encoding:error:"), url, true, 4, &error);
     put(d, "ok", yes(ok));
     put(d, "text", ok ? MSG(id, id)(string("Written on the phone: "), sel("stringByAppendingString:"), path) : string("It couldn't be written."));
+  } else if (is(op, "put")) {
+    /* One part of a file sent from the computer (0.0.24): its bytes, from base64, at the end of the file being put
+       together beside it (".<name>.part", started afresh by the first part); after the last, the whole is checked
+       against its size and put in its place, replacing any file there. */
+    bool folderThere = false;
+    if (MSG(unsigned long)(parts, sel("count")) < 2) return refuse(ident, "Name a file in Downloads.");
+    if (MSG(bool, id, bool *)(fm, sel("fileExistsAtPath:isDirectory:"), MSG(id)(url, sel("path")), &folderThere) && folderThere)
+      return refuse(ident, "A folder has that name there: it was left as it is.");
+    id given = said(ask, "data");
+    id bytes = given ? MSG(id, id, unsigned long)(MSG(id)(class("NSData"), sel("alloc")), sel("initWithBase64EncodedString:options:"), given, 0) : 0;
+    if (!bytes) return refuse(ident, "That part didn't come whole (not base64).");
+    long long part = numberAt(ask, "part", 0), total = numberAt(ask, "parts", 1), size = numberAt(ask, "size", -1);
+    id folder = MSG(id)(url, sel("URLByDeletingLastPathComponent"));
+    id name = join(join(string("."), MSG(id)(url, sel("lastPathComponent"))), string(".part"));
+    id partial = MSG(id, id)(folder, sel("URLByAppendingPathComponent:"), name);
+    MSG(bool, id, bool, id, id *)(fm, sel("createDirectoryAtURL:withIntermediateDirectories:attributes:error:"), folder, true, (id)0, (id *)0);
+    bool ok;
+    if (part <= 0) {
+      ok = MSG(bool, id, unsigned long, id *)(bytes, sel("writeToURL:options:error:"), partial, 1 /* atomically */, &error);
+    } else {
+      id handle = MSG(id, id, id *)(class("NSFileHandle"), sel("fileHandleForWritingToURL:error:"), partial, &error);
+      unsigned long long end = 0;
+      ok = handle && MSG(bool, unsigned long long *, id *)(handle, sel("seekToEndReturningOffset:error:"), &end, &error)
+           && MSG(bool, id, id *)(handle, sel("writeData:error:"), bytes, &error);
+      if (handle) MSG(bool, id *)(handle, sel("closeAndReturnError:"), (id *)0);
+    }
+    release(bytes);
+    if (!ok) {
+      MSG(bool, id, id *)(fm, sel("removeItemAtURL:error:"), partial, (id *)0);
+      return refuse(ident, "It couldn't be written.");
+    }
+    if (part + 1 < total) {
+      put(d, "ok", yes(true));
+      put(d, "text", join(join(string("Part "), numberText((double)(part + 1), 0)), join(join(string(" of "), numberText((double)total, 0)), string(" on the phone."))));
+    } else {
+      id attrs = MSG(id, id, id *)(fm, sel("attributesOfItemAtPath:error:"), MSG(id)(partial, sel("path")), (id *)0);
+      long long got = attrs ? MSG(long long)(MSG(id, id)(attrs, sel("objectForKey:"), string("NSFileSize")), sel("longLongValue")) : -1;
+      if (size >= 0 && got != size) {
+        MSG(bool, id, id *)(fm, sel("removeItemAtURL:error:"), partial, (id *)0);
+        return refuse(ident, "It came short on the phone and was let go: send it again.");
+      }
+      if (MSG(bool, id, bool *)(fm, sel("fileExistsAtPath:isDirectory:"), MSG(id)(url, sel("path")), &folderThere) && folderThere) {
+        MSG(bool, id, id *)(fm, sel("removeItemAtURL:error:"), partial, (id *)0);
+        return refuse(ident, "A folder has that name there: it was left as it is.");
+      }
+      MSG(bool, id, id *)(fm, sel("removeItemAtURL:error:"), url, (id *)0);
+      if (!MSG(bool, id, id, id *)(fm, sel("moveItemAtURL:toURL:error:"), partial, url, &error)) {
+        MSG(bool, id, id *)(fm, sel("removeItemAtURL:error:"), partial, (id *)0);
+        return refuse(ident, "It couldn't be put in its place.");
+      }
+      put(d, "ok", yes(true));
+      put(d, "text", join(join(join(string("Written on the phone: "), path), string(" (")), join(numberText((double)got, 0), string(" bytes)"))));
+    }
   } else {
     put(d, "ok", yes(false));
     put(d, "text", string("Not something this phone does."));
@@ -1096,6 +1240,7 @@ int main(int argc, char *argv[]) {
   class_addMethod(scene, sel("userContentController:didReceiveScriptMessage:"), (IMP)told, "v@:@@");
   class_addMethod(scene, sel("webView:requestDeviceOrientationAndMotionPermissionForOrigin:initiatedByFrame:decisionHandler:"), (IMP)motion, "v@:@@@@?");
   class_addMethod(scene, sel("frame:"), (IMP)frame, "v@:@");
+  class_addMethod(scene, sel("glance"), (IMP)glance, "v@:");
   class_addMethod(scene, sel("sceneWillEnterForeground:"), (IMP)front, "v@:@");
   class_addMethod(scene, sel("sceneDidEnterBackground:"), (IMP)away, "v@:@");
   class_addMethod(scene, sel("watch"), (IMP)watch, "v@:");

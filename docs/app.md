@@ -22,7 +22,11 @@ the computer's address. Everything it asks for goes to that address: PocketGod's
   the moment it shows, and gives it to the page at every frame the screen draws (CADisplayLink), as
   `pgMotion(x, y, z, w, gx, gy, gz, rx, ry, rz, start)`: the attitude as a quaternion, gravity in the phone's axes,
   the rate of turn about its axes (radians a second), and how many times reading has begun. Nothing is asked of you
-  (iOS asks nothing for this), and the ring answers your first turn. Not read while the app is away.
+  (iOS asks nothing for this), and the ring answers your first turn. Not read while the app is away. With Power
+  saving on (the page tells the app its switch: `postMessage({saving: true | false})`, as it starts and at each
+  change; 0.0.24), a reading goes to the page only once gravity has moved by 0.01 (about half a degree) from the last
+  one it got, and once none has gone for a second the app rests: the display link paused, CoreMotion read ten times a
+  second by a timer, until the phone moves (or it goes away, or motion is turned off in the start log).
 - Taps back (haptics): the page asks with `postMessage({haptic: "<kind>"})`: light, medium, heavy, soft, rigid,
   select, success, warning, error (`UIImpactFeedbackGenerator`, `UISelectionFeedbackGenerator`,
   `UINotificationFeedbackGenerator`).
@@ -183,6 +187,29 @@ own notice, and with no crash or memory report on the phone. Nothing the page us
 - **The paperclip** (0.0.6): a photo (4 at most) or a text file (6 at most, 300 kB each, UTF-8) with a message; a
   file went in the message as `[File: <name>]` and its text in a fenced block. 0.0.17: any kind, size and number
   (below, "What goes with a message").
+
+## In 0.0.24
+
+- **A chat deleted stays deleted.** A chat kept by its agent on the computer is deleted there by that agent; before, a
+  delete made while PocketGod on the computer didn't answer (its window closed, or a moment out of reach) found no
+  agent to ask and did nothing, yet the row went as if deleted, and the chat came back once the computer answered (as
+  after an update). So did one PocketGod there couldn't pass on (its own "not found"), and one its agent answered
+  `"deleted": false`. Now the chat is shown nowhere from the moment it is deleted, and noted on the phone as one to
+  delete (`deleting`) until its agent says it has (deleted, or no such chat: its own `session_not_found`): asked at
+  once and then each time the chats are listed, a run of it this phone follows stopped first. While one waits, a line
+  under the chats says so ('"Weekend hike plan" is deleted here; <its agent> deletes it on the computer as soon as
+  it can.'). A chat kept on the phone (a model's) deleted while its answer is still being written stops it, and that
+  answer never saves it again. PocketGod's own agent answers a chat it doesn't have with `session_not_found` too.
+- **Power saving that saves.** "Still" is now the phone held still, however it is tilted: held a moment (a second,
+  `TILT.settle`), its tilt is taken as level from there and the ring comes to rest; a change smaller than about a
+  degree (`TILT.stir`) is the hand's tremor and moves nothing. Before, a phone held at any tilt from where reading
+  began kept the ring turning and every frame drawn, and both apps gave the page the phone's motion sixty times a
+  second whatever the switch said. Now each app is told the switch and, while it is on, gives the page the motion
+  only as the phone moves, and rests while it is still (above; `android.md`). The line under the switch: "Saves
+  battery: the world's particles stop, and nothing is drawn while you hold the phone still, however it is tilted.
+  Tilting it turns the ring."
+- **A file of any kind to this phone**: agents send one from the computer into PocketGod's Downloads
+  (`phone_send_file`: an app's .ipa, a picture, a zip, up to 100 MB, in parts; `phone-files.md`).
 
 ## In 0.0.21
 
@@ -365,7 +392,8 @@ one place, one way to each action:
   endpoint, each with its name, when, and how it began, after "<endpoint> ·" only when the chats are more than one
   endpoint's (shimmering rows while they come). Pull the list
   down to look again. Swipe a row left for Rename and Delete (Delete asks once more, "Sure?", then the row folds
-  away); the row's words get narrower rather than covered.
+  away); the row's words get narrower rather than covered. A chat deleted stays deleted (0.0.24: In 0.0.24, above),
+  with a line under the chats while its agent on the computer is still to delete it.
 - **A chat**: back (or swipe from the left edge), the chat's name and who it is with ("<agent> · <model>", the
   model's light beside it; a tap opens the chat's sheet), New chat. Under the bar, the strip (below) when something
   is in the way or the chat's model is coming up. Your messages on the right in blue, each saying what became of it
@@ -565,6 +593,7 @@ Its storage for the computer's address (`pg.` before each name): `key` (the phon
 picked), `endpoints` (those added here), `chats` and `chat.<id>` (models' chats), `models`, `open` (the chat open last), `live` (a run going
 on), `lastEp`, `lastAgent` and `lastModel` (New chat's last picks), `choices` (the model each agent's chat was
 started with), `connected` (connected once: no connecting screen again), `draft` (what was being written in a chat,
-or waiting, when you left it), `power` (Power saving: `true` or `false`). Storage that fails keeps them in memory
+or waiting, when you left it), `power` (Power saving: `true` or `false`), `deleting` (0.0.24: chats deleted here that
+their agent on the computer is still to delete, `[{ep, chat, title, at}]`, 200 at most). Storage that fails keeps them in memory
 only. A new version installed over the old one keeps all of it (the app's own data); a new computer address starts
 afresh, as another address's storage.
