@@ -1,8 +1,10 @@
 # This phone's files
 
-Agents on the computer can list and read the folders on the phone you let them read, and write in one place only:
-Downloads. It asks while PocketGod is open on the phone; the phone's app does the reading and writing, as the phone
-lets apps do it. `launch/phone.py` (the queue), the phone tools in `harness.py` and `fenced.py` (MCP), the page's
+Agents on the computer read PocketGod's own folder on the phone, all of it, and write in one place only: its
+Downloads (0.0.20). Nothing else on the phone is shared, and nothing is asked: on an iPhone, installed by TrollStore
+or signed with an Apple ID alike, the folder is On My iPhone › PocketGod in the Files app; on Android, a place called
+PocketGod in its Files app and in any app's file picker. Agents ask while PocketGod is open on the phone; the phone's
+app does the reading and writing. `launch/phone.py` (the queue), the phone tools in `harness.py` and `fenced.py` (MCP), the page's
 side in `src/app.js` (`phoneWork`, `phoneTool`, `phoneFiles`), and each app's own: `ios/app.c` ("The phone's files"),
 `android/java/app/pocketgod/Files.java`.
 
@@ -10,7 +12,7 @@ side in `src/app.js` (`phoneWork`, `phoneTool`, `phoneFiles`), and each app's ow
 any agent (on the computer)         PocketGod (serve.py)            the page (on the phone)        the app
  phone_list_files {"path"} ----->  Phone.call: queued      <----  GET /phone/next (held 25 s)
  (PocketGod's own: a tool;          ...                     ---->  {"id", "tool", "args"}  -----> {files: {op, path}}
-  a fenced agent: MCP, through                                                                     picker, bookmarks,
+  a fenced agent: MCP, through                                                                     PocketGod's folder
   POST /phone-tools/call)          answer, back to its agent <---  POST /phone/answer  <------  pgFiles(id, answer)
 ```
 
@@ -18,12 +20,13 @@ any agent (on the computer)         PocketGod (serve.py)            the page (on
 
 | Tool | Arguments | What comes back |
 | --- | --- | --- |
-| `phone_list_files` | `path`: `""` for the folders themselves, else `<folder>/<path in it>` | One line a thing in it: `name/` for a folder, `name  (<n> bytes)` for a file |
+| `phone_list_files` | `path`: `""` for the two folders (`Downloads/`, `PocketGod/`), else `<folder>/<path in it>` | One line a thing in it: `name/` for a folder, `name  (<n> bytes)` for a file |
 | `phone_read_file` | `path` | The file's text (up to 200 kB, cut at a whole character, "(... the rest left out)"), or what it is when it isn't text |
 | `phone_write_file` | `path` (under `Downloads/`), `content` | Where it was written; anywhere else is refused |
 
-Paths are the folder's name, then the path inside it: `Notes/ideas.md`, `Downloads/summary.txt`. A path with `..` or
-`.` in it is refused; so is one that leads outside its folder through a link.
+Paths are the folder's name, then the path inside it: `PocketGod/notes/ideas.md`, `Downloads/summary.txt`. The
+PocketGod folder's own listing leaves out its Downloads, listed on its own. A path with `..` or `.` in it is refused;
+so is one that leads outside its folder through a link.
 
 ## Who can use them
 
@@ -55,44 +58,42 @@ goes back to whichever agent asked.
 
 ## On an iPhone (`ios/app.c`)
 
-- **Reading**, two ways (0.0.18), in Settings, "This phone's files":
-  - **Its path, typed** (`/var/mobile/Documents`, then Add; `~` is `/var/mobile`): kept as it is, and opened as it
-    is for each request. iOS lets an app open a path it types only when it runs unsandboxed: installed by TrollStore,
-    with the .ipa built for that (`devices.json`, `"trollstore": true`: `build.md`). The field shows only where a
-    path can open (the app may list `/var/mobile`); a path it can't open is refused with why ("There's no folder at
-    ...", "PocketGod may not open ...").
-  - **Chosen in Files**: "Choose a folder in Files", with its one step that isn't plain under it ("Go into the folder,
-    then tap Open."), opens the Files app's own picker for a folder (iOS 14's, `initForOpeningContentTypes:` with
-    `public.folder`: inside a folder, Open at the top; 0.0.17's used iOS 13's, whose Open could stay grey): any folder
-    On My iPhone, in iCloud Drive or another place Files shows. The app keeps a bookmark of each (in its settings),
-    opened for each request. A folder whose bookmark has gone stale (moved) is kept again where it is. This is the way
-    on an app signed with an Apple ID (Sideloadly, AltStore and the like), which opens no path it types.
-  
-  Each shows where it is under its name: a typed path as it is; a chosen one in the Files app's words ("On My iPhone
-  › Notes", "iCloud Drive › Work"). "Remove" forgets one.
-- **Writing**: Downloads, and nowhere else. Until another is chosen, PocketGod's own folder in the Files app (On My
-  iPhone › PocketGod › Downloads: the app's Documents, shared by `UIFileSharingEnabled` and
-  `LSSupportsOpeningDocumentsInPlace` in its Info.plist; made when missing): nothing to choose, as Android's
-  `Download/PocketGod`. "Change" shows the ways to another: its path (`/var/mobile/Downloads`, where a path opens),
-  or chosen in Files; either must be called Downloads, and a typed one written to. Once it is another, "Use
-  PocketGod's own folder" goes back.
+- **The folder**: the app's own Documents, which the Files app shows as On My iPhone › PocketGod (its Info.plist's
+  `UIFileSharingEnabled` and `LSSupportsOpeningDocumentsInPlace`). Agents read all of it; its Downloads (made when
+  missing) is the one place they write. You put files in it with the Files app (move, copy, or save from another
+  app), and find there what agents wrote.
+- The same however the app is installed: signed with an Apple ID (Sideloadly, AltStore and the like), which opens
+  nothing outside its own folders unless the user picks one in Files, or by TrollStore, which could open more. The app
+  opens no other folder: no Files picker, no typed path. (0.0.18 to 0.0.19 let agents read folders picked in Files or,
+  with TrollStore, typed as paths, and let Downloads be another folder; the settings kept for them, `files.read` and
+  `files.write`, are removed as the app starts. TrollStore's entitlements are still signed in for now:
+  `build.md`.)
 - A path is put together from its parts and must still be inside its folder once its links are followed (the nearest
   part of it that exists is the folder or inside it). Writing replaces a file whole (written beside it first).
 - Listing leaves out hidden files, 500 things at most.
 
-## On Android (`Files.java`)
+## On Android (`Files.java`, `Folder.java`)
 
-- **Reading**: "Let agents read a folder" opens Android's own folder picker (the document tree); the app keeps
-  Android's permission to read it (persisted), and reads only what is inside it.
-- **Writing**: always `Download/PocketGod` on the phone (Android lets an app write there with no permission asked,
-  and read back what it wrote). Agents name it `Downloads`. Nothing else is ever written. Android may name a file
-  `notes (1).txt` when another app's `notes.txt` is there; the answer says the name it got.
+- **The folder**: `files/PocketGod` in the app's own storage, with its Downloads, made when missing. Android lets
+  other apps reach an app's own storage only through it, so PocketGod offers the folder as a place of its own, called
+  PocketGod (summary: "Read by agents on your computer"), in Android's Files app and file picker: a documents provider
+  (`Folder.java`, Android's `DocumentsProvider`, declared in the manifest with `MANAGE_DOCUMENTS`, so only the system's
+  own Files app and picker open it). There you save, copy, make, rename and remove files and folders in it, as in any
+  other place; the folder itself and its Downloads stay. Nothing is asked: the files are PocketGod's own.
+- Agents read all of it (plain files, a path's canonical form inside the folder's) and write only in its Downloads,
+  each file written beside itself and then put in its place; Android's Files app is told of the change.
+- (0.0.17 to 0.0.19: agents read folders picked in Android's folder picker, each with Android's permission kept, and
+  wrote in `Download/PocketGod`. Those permissions are given back and the setting removed once, as the app starts;
+  what agents wrote in `Download/PocketGod` stays there.)
 
 ## On the page
 
 The page asks for the next request while it is open and connected (`phoneWork`), passes it to the app
 (`postMessage({files: {id, op, ...}})`, answered by `pgFiles(id, answer)`), and answers the computer. In a browser
-(not the app) it answers that the phone's files can't be reached from there. Settings shows the folders kept, each
-with where it is and Remove; a field for a folder's path where one opens; "Choose a folder in Files" (on Android
-"Choose a folder", "Go into the folder, then tap Use this folder."); and, apart, Downloads with where it is (on an
-iPhone with Change). What the app refuses stays under them for 5 s (0.0.17's was drawn over at once).
+(not the app) it answers that the phone's files can't be reached from there. Settings, "This phone's files", shows the
+two folders, each with where the phone shows it and what agents do there: Downloads ("Write") first, then PocketGod
+("Read"). Where each is comes from the app (its `grants` answer), and reads the same before it answers: on an iPhone
+"On My iPhone › PocketGod › Downloads" and "On My iPhone › PocketGod"; on Android "PocketGod › Downloads" and "Its own
+place in Android's Files app" (there the folder is a place in Files, not a folder in a path). Under them, that agents read PocketGod's folder and write only in its Downloads while PocketGod is
+open, and how to give them a file on this phone. Nothing there to choose, add or change (0.0.18 to 0.0.19 had the
+pickers, a field for a typed path, and Downloads' Change).

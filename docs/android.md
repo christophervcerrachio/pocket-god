@@ -20,7 +20,7 @@ a web view. Every build has one beside the iPhone's: `dist/PocketGod-<version>.a
 | This phone's Tailscale (0.0.18) | `{net: true}`: whether a tunnel (`utun`) has one of Tailscale's addresses (100.64.0.0/10, fd7a:115c:a1e0::/48), from `getifaddrs`; answered `pgNet({tailscale})` | The same, a `tun` interface's addresses (`NetworkInterface`): no permission asked |
 | Light and dark | Dark always (0.0.14): its window held dark | Dark always (0.0.14): the app's theme is dark (`values/styles.xml`), its bars' words light; the page is dark in either mode |
 | Files for a message (the paperclip) | iOS's own menu | Android's picker (`ACTION_GET_CONTENT`), one file or several |
-| This phone's files | `phone-files.md` | `phone-files.md`: folders picked in Android's folder picker; writing only in `Download/PocketGod` |
+| This phone's files | `phone-files.md`: On My iPhone › PocketGod (its Documents) | `phone-files.md`: PocketGod's own folder (`files/PocketGod`), a place called PocketGod in Android's Files app and file picker (`Folder.java`, a `DocumentsProvider` in the manifest, `MANAGE_DOCUMENTS`); agents write only in its Downloads |
 | Links in answers | Safari | The phone's browser |
 | Back | (none) | The app goes to the background, still open |
 | Away | Nothing read; the page waits | The same: sensors off, the page's timers paused |

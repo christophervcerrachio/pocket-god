@@ -29,20 +29,17 @@ install) that is your phone's only way in. It works with any model server that s
 servers do, and with any agent that keeps chats and runs. Nothing in it is tied to one model or one agent.
 
 > [!NOTE]
-> PocketGod is young (version 0.0.19): built first for one person's computer and phones, then shared. Expect rough
+> PocketGod is young (version 0.0.20): built first for one person's computer and phones, then shared. Expect rough
 > edges, and say what you find in an issue.
 
-### 🆕 New in 0.0.19
+### 🆕 New in 0.0.20
 
-- **Power saving**: one switch in Settings. While it is on, the world's particles stop and nothing is drawn while the
-  phone is still; tilt it and the ring turns as ever.
-- **Your chats stay through updates**, now checked before every release: agents' chats on your computer, models' on
-  your phone, there in the new version with nothing to pair again.
-- **Change the model mid-chat** and carry on: the next message reaches the model now running with the whole
-  conversation, also checked before every release.
+- **Your phone's files, the same on every phone**: agents read PocketGod's own folder and write only in its
+  Downloads. Nothing to set up and nothing else shared: on an iPhone it's On My iPhone › PocketGod in the Files app,
+  on Android a place called PocketGod in its Files app and file picker. Put a file there to hand it to your agents.
 
-New in 0.0.18: pairing by scanning a code, sheets over the keyboard, what each agent may do set from your phone, and
-your phone's folders by their paths.
+New in 0.0.19: a power saving switch, your chats kept through updates, and changing the model mid-chat, each checked
+before every release.
 
 Seventeen worlds behind the app, each its own sky, floor, ring and particles. [See them](#-make-it-yours)
 
@@ -58,7 +55,7 @@ All changes: [CHANGELOG.md](CHANGELOG.md).
 - 🧱 **The fence** (Windows): every agent the phone uses runs at low trust with a write-restricted token. It reads as
   you do and changes **nothing** outside one work folder: no writing, deleting or renaming anywhere else. PocketGod
   proves it at each start, from inside. [More](docs/fence.md)
-- 📂 **Your phone's files**: agents list and read the folders you pick, and write only in your Downloads.
+- 📂 **Your phone's files**: agents read PocketGod's own folder on your phone and write only in its Downloads.
   [More](docs/phone-files.md)
 - 📎 **Send anything with a message**: photos, videos, documents, any size, any number. Each goes to your computer as
   you pick it, picking up where it stopped if the connection drops, for your agents to open there.
@@ -77,8 +74,8 @@ for your phone's model and its iOS or Android version.
 
 | For | What you make | How |
 | --- | --- | --- |
-| iPhone, iOS 16 or newer | `dist/PocketGod-0.0.19.ipa`, for your iPhone and its iOS | [Name it in `devices.json`](#-built-for-your-phone), then `npm run build` and `npm run ipa` (LLVM 15 or newer; no Mac, no Xcode). Then [sideload it](#iphone) |
-| Android 10 or newer | `dist/PocketGod-0.0.19.apk`, for your phone and its Android | Name it in `devices.json`, then `npm run build` and `npm run apk` (the Android SDK's build tools and a JDK; no Android Studio). Then [install it](#android) |
+| iPhone, iOS 16 or newer | `dist/PocketGod-0.0.20.ipa`, for your iPhone and its iOS | [Name it in `devices.json`](#-built-for-your-phone), then `npm run build` and `npm run ipa` (LLVM 15 or newer; no Mac, no Xcode). Then [sideload it](#iphone) |
+| Android 10 or newer | `dist/PocketGod-0.0.20.apk`, for your phone and its Android | Name it in `devices.json`, then `npm run build` and `npm run apk` (the Android SDK's build tools and a JDK; no Android Studio). Then [install it](#android) |
 | Your computer: Windows, macOS or Linux | This repository ([zip](https://github.com/christophervcerrachio/pocket-god/archive/refs/heads/main.zip), or `git clone`) | Python 3.10 or newer; nothing to install |
 
 How, step by step: [Building from source](#-building-from-source) and [docs/building.md](docs/building.md).
@@ -155,13 +152,12 @@ The `.ipa` you built (`dist/`) is unsigned, for sideloading, and installs on the
 [`devices.json`](#-built-for-your-phone) names and newer. Either:
 
 - install it with a tool that signs it with your own Apple ID as it installs it (Sideloadly, AltStore and the like), or
-- open it in TrollStore. Set `"trollstore": true` in `devices.json` before you build: the app is then signed with
-  TrollStore's unsandboxing entitlements (by rcodesign, which the build then needs:
-  [docs/building.md](docs/building.md)), so the folder paths you type in Settings open.
+- open it in TrollStore. (`"trollstore": true` in `devices.json` signs it with TrollStore's unsandboxing
+  entitlements, by rcodesign: [docs/building.md](docs/building.md). The app needs none since 0.0.20.)
 
 ### Android
 
-1. Copy the `.apk` you built (`dist/PocketGod-0.0.19.apk`) to the phone (a cable, a cloud drive, or the phone's
+1. Copy the `.apk` you built (`dist/PocketGod-0.0.20.apk`) to the phone (a cable, a cloud drive, or the phone's
    browser).
 2. Open it. Android asks once to let that app (Files, or the browser) install apps: allow it.
 3. Install, and open **PocketGod**.
@@ -248,12 +244,13 @@ read, the window says so; typing `fence list` there lets it. Details: [docs/fenc
 
 In the app's **Settings**, under **This phone's files**:
 
-1. Tap **Let agents read a folder** and pick one.
-2. Choose where they may write. On an iPhone, pick your **Downloads** folder. On Android, it's always
-   `Download/PocketGod`.
+- **PocketGod**, its own folder, which your agents read: On My iPhone › PocketGod in an iPhone's Files app; on
+  Android, a place called PocketGod in its Files app and in any app's file picker. Put a file there to hand it to
+  them.
+- **Downloads**, the folder inside it, the one place they write.
 
-Your agents then get three tools: list, read, and write (only in Downloads). They work while PocketGod is open on the
-phone. [More](docs/phone-files.md)
+Nothing to set up, and nothing else on the phone is shared. Your agents get three tools: list, read, and write (only
+in Downloads). They work while PocketGod is open on the phone. [More](docs/phone-files.md)
 
 ## 🎨 Make it yours
 

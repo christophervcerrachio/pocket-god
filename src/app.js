@@ -3944,8 +3944,8 @@ function drawFence(opening) {
   }
 }
 
-// ---- this phone's files: the folders you let agents read, and Downloads, the one place they may write here. The app
-// does the reading and writing; while it is open it answers the agents' requests from the computer.
+// ---- this phone's files: PocketGod's own folder, which agents read, and its Downloads, the one place they may write
+// here. The app does the reading and writing; while it is open it answers the agents' requests from the computer.
 
 const filesWaiting = new Map();
 let filesCount = 0;
@@ -3959,116 +3959,41 @@ function phoneFiles(op, args, timeout = 20000) {
     try { native.postMessage({ files: Object.assign({ id, op }, args || {}) }); } catch { resolve({ ok: false, text: 'The app didn\'t take it.' }); }
   });
 }
-let grants = null;          // {read: [{name, path}], write: {name, path, own}, auto, paths} as the app says
-let changingDownloads = false;
+let grants = null;          // where the phone's two folders are, as its app says (ios/app.c, Files.java):
+                            // {downloads: {where}, folder: {where}}
 async function lookGrants() {
   const a = await phoneFiles('grants', {}, 8000);
   grants = a.ok ? a : null;
   if (topScreen() === 'settings') drawPhoneFiles();
 }
-/* Where a folder is, in the words the Files app uses: On My iPhone, iCloud Drive, PocketGod's own; else its path. */
-function whereIs(path) {
-  const p = String(path || '').replace(/^\/private\//, '/');
-  const walk = (top, rest) => [top, ...rest.split('/').filter(Boolean)].join(' › ');
-  let m = p.match(/\/File Provider Storage\/?(.*)$/);
-  if (m) return walk('On My iPhone', m[1]);
-  m = p.match(/\/Mobile Documents\/com~apple~CloudDocs\/?(.*)$/);
-  if (m) return walk('iCloud Drive', m[1]);
-  m = p.match(/\/Containers\/Data\/Application\/[^/]+\/Documents\/?(.*)$/);
-  if (m) return walk('On My iPhone › PocketGod', m[1]);
-  return p;
-}
-/* A folder's row: its name, where it is under it, and what agents do there (or a button). */
-function folderRow(name, path, value) {
-  const row = el('div', 'row folder-row', `${icon('folder')}<span class="st-text"><span class="nm">${esc(name)}</span>${path ? `<span class="where">${esc(path)}</span>` : ''}</span>`);
+/* A folder's row: its name, where it is under it, and what agents do there. */
+function folderRow(name, where, value) {
+  const row = el('div', 'row folder-row', `${icon('folder')}<span class="st-text"><span class="nm">${esc(name)}</span>${where ? `<span class="where">${esc(where)}</span>` : ''}</span>`);
   if (value) row.append(el('span', 'value', esc(value)));
   return row;
 }
-/* A field for a folder's path (where the app may open what is typed: an iPhone app installed by TrollStore). */
-function pathField(example, label, go, what) {
-  const add = el('label', 'field full add-line');
-  add.innerHTML = `<input type="text" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done" maxlength="1024" placeholder="${esc(example)}" aria-label="${esc(what)}, like ${esc(example)}"><button class="pill quiet" type="button"><span class="spinner" aria-hidden="true"></span><span class="label">${esc(label)}</span></button>`;
-  const input = add.querySelector('input');
-  const b = add.querySelector('button');
-  const send = async () => {
-    const v = input.value.trim();
-    if (!v) { input.focus(); return; }
-    busy(b, true);
-    const a = await go(v);
-    busy(b, false);
-    if (a.ok) { input.value = ''; buzz('success'); } else if (a.text) noteSettings(a.text);
-    lookGrants();
-  };
-  b.onclick = send;
-  input.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); send(); } });
-  return add;
-}
-/* The Files app's own picker, after a line on its one step that isn't plain: going into the folder first. */
-function chooseRow(words, kind) {
-  const b = el('button', 'row link folder-pick', `${icon('plus')}<span class="st-text"><span class="nm">${esc(words)}</span><span class="where">${IOS ? 'Go into the folder, then tap Open.' : 'Go into the folder, then tap Use this folder.'}</span></span>`);
-  b.type = 'button';
-  b.onclick = async () => {
-    const a = await phoneFiles('grant', { kind }, 600000);
-    if (a.ok) { buzz('success'); changingDownloads = false; } else if (a.text) noteSettings(a.text);
-    lookGrants();
-  };
-  return b;
-}
+/* This phone's files (0.0.20): on every phone, PocketGod's own folder, which agents read in full, and its Downloads,
+   the one place they write; nothing else is shared, and nothing is asked. On an iPhone (installed by TrollStore or
+   signed with an Apple ID alike) it is On My iPhone › PocketGod in the Files app; on Android, the place called
+   PocketGod in Android's Files app and file picker. */
 function drawPhoneFiles() {
   const box = $('phone-files');
   const foot = $('phone-files-foot');
   box.innerHTML = '';
-  const out = $('phone-files-out');
-  if (out) out.remove();
   if (!native) {
     box.append(el('div', 'row', '<span class="dim">Open PocketGod\'s app to share this phone\'s files.</span>'));
     foot.textContent = '';
     return;
   }
-  const g = grants || { read: [], write: null };
-  // What agents read: each folder let in, a field for a folder's path where one opens, and the Files picker.
-  for (const r of g.read || []) {
-    const row = folderRow(r.name, r.path ? whereIs(r.path) : '', '');
-    const x = el('button', 'pill quiet', 'Remove');
-    x.type = 'button';
-    x.setAttribute('aria-label', `Stop letting agents read ${r.name}`);
-    x.onclick = async () => { await phoneFiles('forget', { name: r.name }); buzz('light'); lookGrants(); };
-    row.append(x);
-    box.append(row);
-  }
-  if (g.paths) box.append(pathField('/var/mobile/Documents', 'Add', (path) => phoneFiles('grant', { kind: 'read', path }, 20000), 'A folder\'s path'));
-  box.append(chooseRow(IOS ? 'Choose a folder in Files' : 'Choose a folder', 'read'));
-  // Where agents write: Downloads (PocketGod's own folder until another is chosen), and the ways to change it.
-  const w = el('div', 'group');
-  w.id = 'phone-files-out';
-  const own = !g.write || g.write.own;
-  const where = g.auto ? ((g.write || {}).name || 'Download/PocketGod') : g.write && g.write.path ? whereIs(g.write.path) : '';
-  const row = folderRow('Downloads', where, g.auto || !IOS ? 'Write' : '');
-  if (IOS && !g.auto) {
-    const change = el('button', 'pill quiet', changingDownloads ? 'Done' : 'Change');
-    change.type = 'button';
-    change.setAttribute('aria-expanded', String(changingDownloads));
-    change.onclick = () => { changingDownloads = !changingDownloads; drawPhoneFiles(); };
-    row.append(change);
-  }
-  w.append(row);
-  if (IOS && !g.auto && changingDownloads) {
-    if (g.paths) w.append(pathField('/var/mobile/Downloads', 'Use', (path) => phoneFiles('grant', { kind: 'write', path }, 20000).then((a) => { if (a.ok) changingDownloads = false; return a; }), 'Another Downloads folder\'s path'));
-    w.append(chooseRow('Choose a Downloads folder in Files', 'write'));
-    if (!own) {
-      const back = el('button', 'row link', `<span>Use PocketGod's own folder</span>`);
-      back.type = 'button';
-      back.onclick = async () => { await phoneFiles('grant', { kind: 'write', own: true }); buzz('light'); changingDownloads = false; lookGrants(); };
-      w.append(back);
-    }
-  }
-  box.after(w);
+  const g = grants || {};
+  box.append(folderRow('Downloads', (g.downloads && g.downloads.where) || (IOS ? 'On My iPhone › PocketGod › Downloads' : 'PocketGod › Downloads'), 'Write'));
+  box.append(folderRow('PocketGod', (g.folder && g.folder.where) || (IOS ? 'On My iPhone › PocketGod' : 'Its own place in Android\'s Files app'), 'Read'));
   if (!foot.dataset.hold) {                          // (what the app just said stays its 5 s: noteSettings)
     foot.className = 'foot';
-    foot.textContent = 'Agents on the computer list and read these folders, and write only in Downloads, while PocketGod is open on this phone.'
-      + (IOS && own && !g.auto ? ' PocketGod\'s own folder is in the Files app, under On My iPhone.' : '');
+    foot.textContent = 'Agents on the computer read PocketGod\'s folder and write only in its Downloads, while PocketGod is open on this phone. '
+      + (IOS ? 'To give them a file, put it in PocketGod\'s folder in the Files app.'
+        : 'To give them a file, save or copy it to PocketGod in Android\'s Files app or in any app\'s file picker.');
   }
-  w.after(foot);
 }
 function noteSettings(text) {
   const n = $('phone-files-foot');
@@ -4087,7 +4012,7 @@ async function phoneTool(tool, args) {
     const a = await phoneFiles('list', { path });
     if (!a.ok) return { ok: false, text: a.text || 'It couldn\'t be listed.' };
     const rows = (a.entries || []).map((e) => e.dir ? e.name + '/' : `${e.name}  (${e.size} bytes)`);
-    return { ok: true, text: rows.join('\n') || (path ? '(empty)' : 'No folders shared yet: the user picks them in PocketGod\'s Settings on the phone.') };
+    return { ok: true, text: rows.join('\n') || '(empty)' };
   }
   if (tool === 'phone_read_file') {
     const a = await phoneFiles('read', { path, max: 200000 });

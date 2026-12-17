@@ -34,5 +34,17 @@
         <data android:scheme="pocketgod" android:host="pair" />
       </intent-filter>
     </activity>
+    <!-- PocketGod's own folder (0.0.20): a place called PocketGod in Android's Files app and file picker, which agents
+         on the computer read, writing only in its Downloads (java/app/pocketgod/Folder.java, Files.java). -->
+    <provider
+      android:name=".Folder"
+      android:authorities="app.pocketgod.folder"
+      android:exported="true"
+      android:grantUriPermissions="true"
+      android:permission="android.permission.MANAGE_DOCUMENTS">
+      <intent-filter>
+        <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+      </intent-filter>
+    </provider>
   </application>
 </manifest>

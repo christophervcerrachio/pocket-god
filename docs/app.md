@@ -175,12 +175,21 @@ own notice, and with no crash or memory report on the phone. Nothing the page us
   what runs inside, what it can't do, and the administrator's script (Copy) while it is needed (`fence.md`). New chat
   marks each agent "Fenced" or "Not fenced"; one outside the fence can't be picked (a note says why) and its chats
   aren't asked for.
-- **This phone's files** (Settings): the folders kept (each with Remove), "Let agents read a folder", and Downloads
-  (to choose on an iPhone; always `Download/PocketGod` on Android). While the app is open and connected, the page takes
-  the agents' requests from the computer and answers them through the app (`phone-files.md`).
+- **This phone's files** (Settings, 0.0.20): PocketGod's own folder, which agents read, and its Downloads, where they
+  write; nothing to choose. While the app is open and connected, the page takes the agents' requests from the computer
+  and answers them through the app (`phone-files.md`).
 - **The paperclip** (0.0.6): a photo (4 at most) or a text file (6 at most, 300 kB each, UTF-8) with a message; a
   file went in the message as `[File: <name>]` and its text in a fenced block. 0.0.17: any kind, size and number
   (below, "What goes with a message").
+
+## In 0.0.20
+
+- **This phone's files: PocketGod's own folder.** Settings, "This phone's files": Downloads ("Write"), then PocketGod
+  ("Read"), each with where the phone shows it (On My iPhone › PocketGod and its Downloads; on Android, PocketGod ›
+  Downloads and "Its own place in Android's Files app"), and under them what agents may do there and how to give them a file
+  on this phone. Nothing to choose, add or change: the same on an iPhone, installed by TrollStore or signed with an
+  Apple ID, and on Android (`phone-files.md`). 0.0.18's pickers, its field for a typed path and Downloads' Change are
+  gone, with what each app kept for them.
 
 ## In 0.0.19
 
@@ -241,7 +250,8 @@ own notice, and with no crash or memory report on the phone. Nothing the page us
   folder agents read, with where it is under its name; a field for a folder's path where one opens (an app installed
   by TrollStore, built for it: `build.md`); "Choose a folder in Files" with its one step under it ("Go into the
   folder, then tap Open."), on iOS 14's picker; and apart, Downloads, PocketGod's own folder in the Files app until
-  another is chosen, with Change (`phone-files.md`). What the app refuses stays under them 5 s.
+  another is chosen, with Change (`phone-files.md`). What the app refuses stays under them 5 s. (Gone in 0.0.20: "In
+  0.0.20".)
 - **A field in a screen, over the keyboard.** The screens are as tall as what the keyboard leaves (`--app-h`); a field
   being typed in that the shorter screen left below its foot ("Add one" on each agent's screen) is brought into view over the
   keyboard (`fit`).
@@ -383,8 +393,8 @@ one place, one way to each action:
 - **Settings**: Computer: how it is ("Connected" alone; or what is wrong, with Try again), its address
   (Change), the fence's row, and Models (the model sheet; the one running by name, else how many); the phone key
   (Save key once a new one is typed; it checks it and says so); Colors (the swatch picked is marked: its name isn't
-  over them again); Power saving (0.0.19: a switch; `In 0.0.19`); this phone's files (0.0.18: each folder with where it is, a field for a folder's path where one
-  opens, "Choose a folder in Files", and Downloads apart, with Change: `phone-files.md`); under Advanced, Endpoints;
+  over them again); Power saving (0.0.19: a switch; `In 0.0.19`); this phone's files (0.0.20: PocketGod's folder and its Downloads, each with where the Files app
+  shows it, nothing to choose: `phone-files.md`); under Advanced, Endpoints;
   the app's version and PocketGod's on the computer. Agents (0.0.18), under the phone key: a row for each, what its
   commands do (`In 0.0.18`).
   0.0.15 took out what Settings said twice: the version and the models' count under Connected, the palette's name, a

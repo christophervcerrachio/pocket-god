@@ -7,7 +7,8 @@
  * as it installs (Sideloadly, AltStore and the like) with the Apple ID it's given. For an iPhone that installs it with
  * TrollStore (devices.json's "trollstore", 0.0.18), its app is signed ad hoc with TrollStore's unsandboxing
  * entitlements (ios/trollstore.entitlements) by rcodesign (0.0.19: `rcodesign sign --entitlements-xml-file`, on the PATH
- * or named by RCODESIGN), which TrollStore keeps: a folder's path typed in Settings then opens. In it is a small iPhone app that
+ * or named by RCODESIGN), which TrollStore keeps (kept for now: since 0.0.20 the app opens only its own folder, so
+ * nothing needs them). In it is a small iPhone app that
  * shows the page full screen (ios/app.c), the page itself, and the app's icon at the two sizes an iPhone shows it
  * (ios/AppIcon60x60 at 2x and 3x).
  *
@@ -37,7 +38,7 @@ const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const NAME = 'PocketGod';
 const BUNDLE = 'app.pocketgod.PocketGod';
 /** What the app asks TrollStore for (TrollStore's README, "Unsandboxing"): unsandboxed, as a platform app, keeping its
- *  own data container, so that a folder's typed path (/var/mobile/Downloads) opens. */
+ *  own data container (for 0.0.18's typed folder paths; kept for now, though since 0.0.20 nothing needs them). */
 const ENTITLEMENTS = join(root, 'ios', 'trollstore.entitlements');
 /** The iPhone it is built for (devices.json): it installs on that iOS and newer, and its code is built for it. */
 let phone;
@@ -142,7 +143,7 @@ try {
   // Signed for no one: the phone's sideloading tool signs it again, or the phone takes it unsigned.
   run(LD64, ['-arch', 'arm64', '-platform_version', 'ios', OLDEST, OLDEST, '-dead_strip', '-adhoc_codesign', '-o', executable, object, ...stubs], LLVM_HELP);
   // For TrollStore (devices.json): signed again, ad hoc, with its entitlements (as an XML plist and as DER, as iOS 15
-  // and newer read them), unsandboxed, so the folders typed in Settings open (ios/app.c, grantPath).
+  // and newer read them), unsandboxed (kept for now: since 0.0.20 the app opens only its own folder).
   const signed = join(work, `${NAME}.signed`);
   if (phone.trollstore) run(RCODESIGN, ['sign', '--binary-identifier', BUNDLE, '--entitlements-xml-file', ENTITLEMENTS, executable, signed], RCODESIGN_HELP, true);
   program = readFileSync(phone.trollstore ? signed : executable);
@@ -220,4 +221,4 @@ const files = [
 writeFileSync(out, zip([{ name: 'Payload/' }, { name: app }, ...files]));
 writeFileSync(inputsFile, `${fingerprint()}\nThe fingerprint of the files ${NAME} ${version}'s app was made from (scripts/build-ipa.mjs).\n`);
 console.log(`dist/${NAME}-${version}.ipa  ${(statSync(out).size / 1024).toFixed(0)} kB: for ${phone.model}, iOS ${OLDEST} or newer, `
-  + (phone.trollstore ? 'for TrollStore (unsandboxed: typed folder paths open)' : 'unsigned, for sideloading'));
+  + (phone.trollstore ? 'for TrollStore (signed with its entitlements)' : 'unsigned, for sideloading'));

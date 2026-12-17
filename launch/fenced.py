@@ -370,8 +370,8 @@ class Relay:
 # ---- the phone's files, as tools (MCP, on standard input and output)
 
 PHONE_TOOLS = [
-    {'name': 'phone_list_files', 'description': "List a folder on the user's phone: the folders they let PocketGod "
-     "read, and Downloads. path: '' for those folders, then '<folder>/<sub>/...'.",
+    {'name': 'phone_list_files', 'description': "List a folder on the user's phone: PocketGod's own folder there "
+     "(PocketGod) and its Downloads. path: '' for those two, then '<folder>/<sub>/...'.",
      'inputSchema': {'type': 'object', 'properties': {'path': {'type': 'string'}}}},
     {'name': 'phone_read_file', 'description': "Read a file on the user's phone (text; other files come as their "
      "size and kind). path as phone_list_files gives it.",

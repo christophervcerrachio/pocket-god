@@ -238,10 +238,6 @@ public class PocketGod extends Activity {
       c.onReceiveValue(picked);
       return;
     }
-    if (request == Files.PICK) {
-      files.picked(result, data);
-      return;
-    }
     super.onActivityResult(request, result, data);
   }
 

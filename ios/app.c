@@ -18,8 +18,8 @@
  * gravity), from the moment the app shows, and given to the page at each frame the screen draws: its scene answers the
  * phone from the first frame, with no tap first, as a page reading it itself would need (see "The phone's motion",
  * below). The page may also ask for a tap back (a haptic), and for this phone's files (see "The phone's files", below):
- * the folders the user lets agents read, picked in the Files app's own picker and kept as bookmarks, and Downloads, the
- * one place agents may write here.
+ * PocketGod's own folder (On My iPhone > PocketGod in the Files app), which agents read, and its Downloads, the one
+ * place they may write here.
  *
  * The page never stays blank (see "The page's start, watched", below): it tells the app when it has started; should it
  * say nothing within 10 seconds while the app is in front, or its web process stop before it started, the app opens
@@ -221,6 +221,8 @@ static void tick(id self, SEL cmd) {
   place();
 }
 
+static void forgetOldFolders(void);           /* (the phone's files: below) */
+
 /* UIApplicationDelegate application:didFinishLaunchingWithOptions: — the page, read from the app. */
 static bool launched(id self, SEL cmd, id application, id options) {
   (void)self, (void)cmd, (void)application, (void)options;
@@ -228,6 +230,7 @@ static bool launched(id self, SEL cmd, id application, id options) {
   page_ = MSG(id, id)(MSG(id)(class("NSData"), sel("alloc")), sel("initWithContentsOfFile:"), path);
   if (!page_) sayC("the page isn't in the app (index.html)");
   else say(join(join(string("app launched; the page in it: "), numberText(MSG(unsigned long)(page_, sel("length")) / 1024.0, 0)), string(" kB")));
+  forgetOldFolders();
   return true;
 }
 
@@ -835,32 +838,27 @@ static void fold(id self, SEL cmd) {
 /* -- The phone's files --------------------------------------------------------------------------------------------- */
 
 /*
- * The page asks, for agents on the computer, {files: {id, op, ...}}; the answer goes back to it as
- * pgFiles(id, answer). Paths are "<folder>/<path in it>": each folder the user let agents read, by its name, and
- * "Downloads". A folder is let in one of two ways (0.0.18): chosen in the Files app's own picker, kept as a bookmark
- * (in the app's settings) and opened for each request; or typed as a path, kept as it is, which opens only when iOS
- * lets the app open it (installed by TrollStore and built unsandboxed for it: devices.json's "trollstore"; else
- * only a folder in its own container). Writing goes only into Downloads, and nowhere else: PocketGod's own folder
- * in the Files app (On My iPhone > PocketGod > Downloads, the app's Documents shared by its Info.plist) until another
- * folder called Downloads is chosen or typed. A path is put together from its parts, none of them "..", and must
- * still be inside its folder once its links are followed.
+ * The page asks, for agents on the computer, {files: {id, op, ...}}; the answer goes back to it as pgFiles(id, answer).
+ * Agents see PocketGod's own folder alone (0.0.20), whether the app runs sandboxed (signed with an Apple ID) or not
+ * (installed by TrollStore): its Documents, which the Files app shows as On My iPhone > PocketGod (Info.plist's
+ * UIFileSharingEnabled and LSSupportsOpeningDocumentsInPlace), read in full; and its Downloads in it (made when
+ * missing), the one place they may write. Paths are "<folder>/<path in it>": "Downloads/..." or "PocketGod/..."; the
+ * PocketGod folder's own listing leaves out its Downloads, listed on its own. Nothing else is opened: no folder picked
+ * in Files, no typed path. A path is put together from its parts, none of them "." or "..", and must still be inside
+ * its folder once its links are followed.
  *
- *   grants           {read: [{name, path}], write: {name, path, own}, paths}: paths, whether a typed path outside
- *                    the app's own folders can open here
- *   grant {kind}     the Files picker, for a folder to read ("read") or the Downloads folder ("write"); with {path},
- *                    that folder, typed; {kind: "write", own: true}, back to PocketGod's own folder
- *   forget {name}    a folder no longer read
- *   list {path}      [{name, dir, size}]: "" gives the folders themselves
+ *   grants           {downloads: {where, path}, folder: {where, path}}: where the two are, in the Files app's words
+ *   list {path}      [{name, dir, size}]: "" gives the two folders
  *   read {path, max} {kind: "text", text} or {kind: "binary", size, type}
  *   write {path, text}  only under Downloads
+ *
+ * Before 0.0.20 the user could also let agents read folders picked in Files or typed as paths, kept in the app's
+ * settings (files.read, files.write): forgetOldFolders removes those as the app starts.
  */
 
 typedef struct {
   unsigned long location, length;
 } Range;
-
-static id pendingId_;          /* the request a picker is open for, and what it picks */
-static long pendingKind_;
 
 static id dict(void) { return MSG(id)(class("NSMutableDictionary"), sel("dictionary")); }
 static void put(id d, const char *key, id value) { if (value) MSG(void, id, id)(d, sel("setObject:forKey:"), value, string(key)); }
@@ -893,94 +891,27 @@ static void refuse(id ident, const char *why) {
   answer(ident, d);
 }
 
-/* The kept folders: {name, bookmark} each; the one for writing. */
-static id readKept(void) {
-  id a = MSG(id, id)(defaults(), sel("arrayForKey:"), string("files.read"));
-  return a ? a : MSG(id)(class("NSArray"), sel("array"));
+static id fileManager(void) { return MSG(id)(class("NSFileManager"), sel("defaultManager")); }
+
+/* PocketGod's own folder: its Documents, On My iPhone > PocketGod in the Files app. */
+static id ownFolder(void) {
+  return MSG(id, unsigned long, unsigned long, id, bool, id *)(fileManager(), sel("URLForDirectory:inDomain:appropriateForURL:create:error:"), 9 /* documents */, 1 /* the user's */, (id)0, true, (id *)0);
 }
-static id writeKept(void) { return MSG(id, id)(defaults(), sel("dictionaryForKey:"), string("files.write")); }
 
-static id writeKept(void);
-static id readKept(void);
-static id fileManager(void);
-
-/* PocketGod's own Downloads, in its folder in the Files app (On My iPhone > PocketGod), made when missing. */
+/* Its Downloads, made when missing: the one place agents write. */
 static id ownDownloads(void) {
-  id docs = MSG(id, unsigned long, unsigned long, id, bool, id *)(fileManager(), sel("URLForDirectory:inDomain:appropriateForURL:create:error:"), 9 /* documents */, 1 /* the user's */, (id)0, true, (id *)0);
+  id docs = ownFolder();
   if (!docs) return 0;
   id url = MSG(id, id)(docs, sel("URLByAppendingPathComponent:"), string("Downloads"));
   MSG(bool, id, bool, id, id *)(fileManager(), sel("createDirectoryAtURL:withIntermediateDirectories:attributes:error:"), url, true, (id)0, (id *)0);
   return url;
 }
 
-/* Where agents write: the Downloads kept, or else PocketGod's own ({name, own}). */
-static id writeFolder(void) {
-  id w = writeKept();
-  if (w) return w;
-  id own = dict();
-  put(own, "name", string("Downloads"));
-  put(own, "own", yes(true));
-  return own;
+/* The settings of folders let in before 0.0.20, gone with them (removing what isn't there changes nothing). */
+static void forgetOldFolders(void) {
+  MSG(void, id)(defaults(), sel("removeObjectForKey:"), string("files.read"));
+  MSG(void, id)(defaults(), sel("removeObjectForKey:"), string("files.write"));
 }
-
-/* A kept folder, opened: its URL, with access started (stopped by done()), or nothing. Its bookmark, gone stale (the
-   folder moved, say), is made again and kept. */
-static id opened(id kept) {
-  if (kept && MSG(id, id)(kept, sel("objectForKey:"), string("own"))) return ownDownloads();
-  id typed = kept ? said(kept, "path") : 0;           /* (typed: opened as it is, when iOS lets the app) */
-  if (typed) return MSG(id, id, bool)(class("NSURL"), sel("fileURLWithPath:isDirectory:"), typed, true);
-  id data = kept ? MSG(id, id)(kept, sel("objectForKey:"), string("bookmark")) : 0;
-  if (!data) return 0;
-  bool stale = false;
-  id error = 0;
-  id url = MSG(id, id, unsigned long, id, bool *, id *)(class("NSURL"), sel("URLByResolvingBookmarkData:options:relativeToURL:bookmarkDataIsStale:error:"), data, 0, (id)0, &stale, &error);
-  if (!url) return 0;
-  MSG(bool)(url, sel("startAccessingSecurityScopedResource"));
-  if (stale) {
-    id fresh = MSG(id, unsigned long, id, id, id *)(url, sel("bookmarkDataWithOptions:includingResourceValuesForKeys:relativeToURL:error:"), 0, (id)0, (id)0, &error);
-    id name = MSG(id, id)(kept, sel("objectForKey:"), string("name"));
-    if (fresh && name) {
-      id again = MSG(id)(kept, sel("mutableCopy"));
-      MSG(void, id, id)(again, sel("setObject:forKey:"), fresh, string("bookmark"));
-      id w = writeKept();
-      if (w && MSG(bool, id)(MSG(id, id)(w, sel("objectForKey:"), string("name")), sel("isEqualToString:"), name)) {
-        MSG(void, id, id)(defaults(), sel("setObject:forKey:"), again, string("files.write"));
-      } else {
-        id all = MSG(id)(readKept(), sel("mutableCopy"));
-        unsigned long n = MSG(unsigned long)(all, sel("count"));
-        for (unsigned long i = 0; i < n; i++) {
-          id k = MSG(id, unsigned long)(all, sel("objectAtIndex:"), i);
-          if (MSG(bool, id)(MSG(id, id)(k, sel("objectForKey:"), string("name")), sel("isEqualToString:"), name))
-            MSG(void, unsigned long, id)(all, sel("replaceObjectAtIndex:withObject:"), i, again);
-        }
-        MSG(void, id, id)(defaults(), sel("setObject:forKey:"), all, string("files.read"));
-        release(all);
-      }
-      release(again);
-    }
-  }
-  return url;
-}
-static void done(id url) { if (url) MSG(void)(url, sel("stopAccessingSecurityScopedResource")); }
-
-/* The kept folder a path starts with: the folder for writing when it is "Downloads"; *writable says which. */
-static id keptFor(id name, bool *writable) {
-  *writable = false;
-  id w = writeFolder();
-  if (w && MSG(bool, id)(MSG(id, id)(w, sel("objectForKey:"), string("name")), sel("isEqualToString:"), name)) {
-    *writable = true;
-    return w;
-  }
-  id all = readKept();
-  unsigned long n = MSG(unsigned long)(all, sel("count"));
-  for (unsigned long i = 0; i < n; i++) {
-    id k = MSG(id, unsigned long)(all, sel("objectAtIndex:"), i);
-    if (MSG(bool, id)(MSG(id, id)(k, sel("objectForKey:"), string("name")), sel("isEqualToString:"), name)) return k;
-  }
-  return 0;
-}
-
-static id fileManager(void) { return MSG(id)(class("NSFileManager"), sel("defaultManager")); }
 
 /* A path with its links followed (and "/private" left off the front, as iOS does for a place that exists). */
 static id followed(id url) {
@@ -1011,124 +942,20 @@ static id inside(id root, id parts, unsigned long from) {
   return url;
 }
 
+/* The two folders, as a listing: Downloads, then PocketGod. */
 static void listRoots(id ident) {
   id out = MSG(id)(class("NSMutableArray"), sel("array"));
-  id all = readKept();
-  unsigned long n = MSG(unsigned long)(all, sel("count"));
-  for (unsigned long i = 0; i < n; i++) {
+  const char *names[] = {"Downloads", "PocketGod"};
+  for (int i = 0; i < 2; i++) {
     id e = dict();
-    put(e, "name", MSG(id, id)(MSG(id, unsigned long)(all, sel("objectAtIndex:"), i), sel("objectForKey:"), string("name")));
+    put(e, "name", string(names[i]));
     put(e, "dir", yes(true));
     MSG(void, id)(out, sel("addObject:"), e);
   }
-  id e = dict();                                       /* (Downloads is always there: PocketGod's own, at least) */
-  put(e, "name", string("Downloads"));
-  put(e, "dir", yes(true));
-  MSG(void, id)(out, sel("addObject:"), e);
   id d = dict();
   put(d, "ok", yes(true));
   put(d, "entries", out);
   answer(ident, d);
-}
-
-/* Where a kept folder is, for the page to show: its path (a picked one's, from its bookmark, not opened). */
-static id whereOf(id kept) {
-  if (!kept) return 0;
-  if (MSG(id, id)(kept, sel("objectForKey:"), string("own"))) return MSG(id)(ownDownloads(), sel("path"));
-  id typed = said(kept, "path");
-  if (typed) return typed;
-  id data = MSG(id, id)(kept, sel("objectForKey:"), string("bookmark"));
-  if (!data) return 0;
-  bool stale = false;
-  id url = MSG(id, id, unsigned long, id, bool *, id *)(class("NSURL"), sel("URLByResolvingBookmarkData:options:relativeToURL:bookmarkDataIsStale:error:"), data, 0, (id)0, &stale, (id *)0);
-  return url ? MSG(id)(url, sel("path")) : 0;
-}
-
-/* Whether a typed path outside the app's own folders can open here: the app runs unsandboxed (TrollStore) when it
-   may list /var/mobile. Asked once. */
-static int paths_ = -1;
-static bool pathsOpen(void) {
-  if (paths_ < 0) paths_ = MSG(id, id, id *)(fileManager(), sel("contentsOfDirectoryAtPath:error:"), string("/var/mobile"), (id *)0) ? 1 : 0;
-  return paths_ == 1;
-}
-
-/* A folder to read, kept under a name of its own among those kept: its name, or its name with a number after it. */
-static id keepRead(id kept, id name) {
-  id all = MSG(id)(readKept(), sel("mutableCopy"));
-  id unique = name;
-  bool clash = true;
-  for (int n = 2; clash && n < 50; n++) {
-    clash = false;
-    unsigned long count_ = MSG(unsigned long)(all, sel("count"));
-    for (unsigned long i = 0; i < count_; i++) {
-      if (MSG(bool, id)(MSG(id, id)(MSG(id, unsigned long)(all, sel("objectAtIndex:"), i), sel("objectForKey:"), string("name")), sel("isEqualToString:"), unique)) clash = true;
-    }
-    if (is(unique, "Downloads")) clash = true;
-    if (clash) {
-      char tail[4] = {' ', 0, 0, 0};
-      if (n < 10) tail[1] = (char)('0' + n);
-      else tail[1] = (char)('0' + n / 10), tail[2] = (char)('0' + n % 10);
-      unique = MSG(id, id)(name, sel("stringByAppendingString:"), string(tail));
-    }
-  }
-  put(kept, "name", unique);
-  MSG(void, id)(all, sel("addObject:"), kept);
-  MSG(void, id, id)(defaults(), sel("setObject:forKey:"), all, string("files.read"));
-  release(all);
-  return unique;
-}
-
-/* A folder typed as a path: kept when it is a folder the app may open (and, for writing, one called Downloads that
-   it may write in). "~" is /var/mobile, the phone's own user's folder. */
-static void grantPath(id ident, bool write, id typed) {
-  id path = MSG(id, id)(typed, sel("stringByTrimmingCharactersInSet:"), MSG(id)(class("NSCharacterSet"), sel("whitespaceAndNewlineCharacterSet")));
-  if (is(path, "~")) path = string("/var/mobile");
-  else if (MSG(bool, id)(path, sel("hasPrefix:"), string("~/")))
-    path = MSG(id, id)(string("/var/mobile/"), sel("stringByAppendingString:"), MSG(id, unsigned long)(path, sel("substringFromIndex:"), 2));
-  if (!MSG(bool, id)(path, sel("hasPrefix:"), string("/"))) return refuse(ident, "A folder's path starts with /, like /var/mobile/Downloads.");
-  path = MSG(id)(path, sel("stringByStandardizingPath"));
-  id fm = fileManager();
-  bool dir = false;
-  bool there = MSG(bool, id, bool *)(fm, sel("fileExistsAtPath:isDirectory:"), path, &dir);
-  id listed = there && dir ? MSG(id, id, id *)(fm, sel("contentsOfDirectoryAtPath:error:"), path, (id *)0) : 0;
-  if (!listed) {
-    id d = dict();
-    put(d, "ok", yes(false));
-    put(d, "pick", yes(!pathsOpen()));                 /* (the page offers the Files picker instead) */
-    const char *why = !pathsOpen() ? "This install of PocketGod opens only folders chosen in Files: choose it there."
-                    : there && !dir ? "That's a file, not a folder: " : there ? "PocketGod may not open " : "There's no folder at ";
-    id words = string(why);
-    if (pathsOpen()) words = MSG(id, id)(MSG(id, id)(words, sel("stringByAppendingString:"), path), sel("stringByAppendingString:"), string("."));
-    put(d, "text", words);
-    return answer(ident, d);
-  }
-  id name = MSG(id)(path, sel("lastPathComponent"));
-  if (write && !is(name, "Downloads")) return refuse(ident, "That folder isn't called Downloads: agents may write only in one that is.");
-  if (write && !MSG(bool, id)(fm, sel("isWritableFileAtPath:"), path)) return refuse(ident, "PocketGod may not write in that folder: iOS keeps it from changing anything there.");
-  id kept = dict();
-  put(kept, "path", path);
-  id d = dict();
-  put(d, "ok", yes(true));
-  if (write) {
-    put(kept, "name", string("Downloads"));
-    MSG(void, id, id)(defaults(), sel("setObject:forKey:"), kept, string("files.write"));
-    put(d, "name", string("Downloads"));
-  } else {
-    put(d, "name", keepRead(kept, name));
-  }
-  answer(ident, d);
-}
-
-/* The Files app's own picker, for a folder: iOS 14's (its Open button, inside the folder), else iOS 13's. */
-static id folderPicker(void) {
-  id types = 0, ut = class("UTType");
-  id folder = ut ? MSG(id, id)(ut, sel("typeWithIdentifier:"), string("public.folder")) : 0;
-  if (folder && MSG(bool, SEL)(class("UIDocumentPickerViewController"), sel("instancesRespondToSelector:"), sel("initForOpeningContentTypes:"))) {
-    types = MSG(id, id)(class("NSArray"), sel("arrayWithObject:"), folder);
-    return MSG(id, id)(MSG(id)(class("UIDocumentPickerViewController"), sel("alloc")), sel("initForOpeningContentTypes:"), types);
-  }
-  types = MSG(id, id)(class("NSArray"), sel("arrayWithObject:"), string("public.folder"));
-  return MSG(id, id, unsigned long)(MSG(id)(class("UIDocumentPickerViewController"), sel("alloc")), sel("initWithDocumentTypes:inMode:"), types, 1 /* open */);
 }
 
 /* list, read and write, on one path. */
@@ -1143,35 +970,34 @@ static void onPath(id ident, id op, id path, id ask) {
   }
   if (!MSG(unsigned long)(parts, sel("count"))) {
     if (is(op, "list")) return listRoots(ident);
-    return refuse(ident, "Name a file in one of the folders.");
+    return refuse(ident, "Name a file in Downloads or PocketGod.");
   }
   id first = MSG(id, unsigned long)(parts, sel("objectAtIndex:"), 0);
-  bool writable = false;
-  id kept = keptFor(first, &writable);
-  if (!kept) return refuse(ident, "No such folder here: the user hasn't let agents read it.");
+  bool writable = is(first, "Downloads");
+  if (!writable && !is(first, "PocketGod")) return refuse(ident, "No such folder here: agents see Downloads and PocketGod on this phone.");
   if (is(op, "write") && !writable) return refuse(ident, "Refused: agents may write only in Downloads on this phone.");
-  id root = opened(kept);
-  if (!root) return refuse(ident, "That folder can't be opened any more: the user may pick it again in Settings.");
+  id root = writable ? ownDownloads() : ownFolder();
+  if (!root) return refuse(ident, "PocketGod's folder couldn't be opened.");
   id url = inside(root, parts, 1);
-  if (!url) {
-    done(root);
-    return refuse(ident, "Refused: that path leads outside its folder.");
-  }
+  if (!url) return refuse(ident, "Refused: that path leads outside its folder.");
   id fm = fileManager();
   id d = dict();
   id error = 0;
   if (is(op, "list")) {
     id items = MSG(id, id, id, unsigned long, id *)(fm, sel("contentsOfDirectoryAtURL:includingPropertiesForKeys:options:error:"), url, (id)0, 4 /* skip hidden */, &error);
-    if (!items) { done(root); return refuse(ident, "It couldn't be listed (not a folder, or not there)."); }
+    if (!items) return refuse(ident, "It couldn't be listed (not a folder, or not there).");
+    bool top = MSG(unsigned long)(parts, sel("count")) == 1;
     id out = MSG(id)(class("NSMutableArray"), sel("array"));
     unsigned long n = MSG(unsigned long)(items, sel("count"));
     for (unsigned long i = 0; i < n && i < 500; i++) {
       id item = MSG(id, unsigned long)(items, sel("objectAtIndex:"), i);
+      id name = MSG(id)(item, sel("lastPathComponent"));
+      if (!writable && top && is(name, "Downloads")) continue;     /* (listed on its own) */
       bool dir = false;
       MSG(bool, id, bool *)(fm, sel("fileExistsAtPath:isDirectory:"), MSG(id)(item, sel("path")), &dir);
       id attrs = MSG(id, id, id *)(fm, sel("attributesOfItemAtPath:error:"), MSG(id)(item, sel("path")), (id *)0);
       id e = dict();
-      put(e, "name", MSG(id)(item, sel("lastPathComponent")));
+      put(e, "name", name);
       put(e, "dir", yes(dir));
       put(e, "size", attrs ? MSG(id, id)(attrs, sel("objectForKey:"), string("NSFileSize")) : count(0));
       MSG(void, id)(out, sel("addObject:"), e);
@@ -1183,9 +1009,9 @@ static void onPath(id ident, id op, id path, id ask) {
     long long size = attrs ? MSG(long long)(MSG(id, id)(attrs, sel("objectForKey:"), string("NSFileSize")), sel("longLongValue")) : -1;
     id max = MSG(id, id)(ask, sel("objectForKey:"), string("max"));
     long long most = max ? MSG(long long)(max, sel("longLongValue")) : 200000;
-    if (size < 0) { done(root); return refuse(ident, "No such file."); }
+    if (size < 0) return refuse(ident, "No such file.");
     id data = MSG(id, id, unsigned long, id *)(class("NSData"), sel("dataWithContentsOfURL:options:error:"), url, 1 /* mapped if safe */, &error);
-    if (!data) { done(root); return refuse(ident, "It couldn't be read."); }
+    if (!data) return refuse(ident, "It couldn't be read.");
     unsigned long length = MSG(unsigned long)(data, sel("length"));
     if ((long long)length > most) data = MSG(id, Range)(data, sel("subdataWithRange:"), (Range){0, (unsigned long)most});
     const unsigned char *bytes = MSG(const unsigned char *)(data, sel("bytes"));
@@ -1219,119 +1045,30 @@ static void onPath(id ident, id op, id path, id ask) {
     put(d, "ok", yes(false));
     put(d, "text", string("Not something this phone does."));
   }
-  done(root);
   answer(ident, d);
 }
 
 static void filesAsked(id self, id ask) {
+  (void)self;
   id ident = said(ask, "id");
   id op = said(ask, "op");
   if (!ident || !op) return;
   if (is(op, "grants")) {
     id d = dict();
     put(d, "ok", yes(true));
-    id read = MSG(id)(class("NSMutableArray"), sel("array"));
-    id all = readKept();
-    unsigned long n = MSG(unsigned long)(all, sel("count"));
-    for (unsigned long i = 0; i < n; i++) {
-      id k = MSG(id, unsigned long)(all, sel("objectAtIndex:"), i);
-      id e = dict();
-      put(e, "name", MSG(id, id)(k, sel("objectForKey:"), string("name")));
-      put(e, "path", whereOf(k));
-      MSG(void, id)(read, sel("addObject:"), e);
-    }
-    put(d, "read", read);
-    id w = writeFolder();
-    id e = dict();
-    put(e, "name", string("Downloads"));
-    put(e, "path", whereOf(w));
-    put(e, "own", yes(MSG(id, id)(w, sel("objectForKey:"), string("own")) != 0));
-    put(d, "write", e);
-    put(d, "paths", yes(pathsOpen()));
+    id dl = dict(), folder = dict();
+    id down = ownDownloads(), docs = ownFolder();
+    put(dl, "where", string("On My iPhone \u203a PocketGod \u203a Downloads"));
+    put(dl, "path", down ? MSG(id)(down, sel("path")) : 0);
+    put(folder, "where", string("On My iPhone \u203a PocketGod"));
+    put(folder, "path", docs ? MSG(id)(docs, sel("path")) : 0);
+    put(d, "downloads", dl);
+    put(d, "folder", folder);
     return answer(ident, d);
-  }
-  if (is(op, "forget")) {
-    id name = said(ask, "name");
-    id kept = MSG(id)(class("NSMutableArray"), sel("array"));
-    id all = readKept();
-    unsigned long n = MSG(unsigned long)(all, sel("count"));
-    for (unsigned long i = 0; i < n; i++) {
-      id k = MSG(id, unsigned long)(all, sel("objectAtIndex:"), i);
-      if (!name || !MSG(bool, id)(MSG(id, id)(k, sel("objectForKey:"), string("name")), sel("isEqualToString:"), name)) MSG(void, id)(kept, sel("addObject:"), k);
-    }
-    MSG(void, id, id)(defaults(), sel("setObject:forKey:"), kept, string("files.read"));
-    id d = dict();
-    put(d, "ok", yes(true));
-    return answer(ident, d);
-  }
-  if (is(op, "grant")) {
-    bool write = is(said(ask, "kind"), "write");
-    if (write && MSG(id, id)(ask, sel("objectForKey:"), string("own"))) {      /* (back to PocketGod's own folder) */
-      MSG(void, id)(defaults(), sel("removeObjectForKey:"), string("files.write"));
-      id d = dict();
-      put(d, "ok", yes(true));
-      put(d, "name", string("Downloads"));
-      return answer(ident, d);
-    }
-    id typed = said(ask, "path");
-    if (typed) return grantPath(ident, write, typed);
-    if (pendingId_) refuse(pendingId_, "Another folder was asked for.");
-    if (pendingId_) release(pendingId_);
-    pendingId_ = MSG(id)(ident, sel("copy"));
-    pendingKind_ = write ? 1 : 0;
-    id picker = folderPicker();
-    MSG(void, id)(picker, sel("setDelegate:"), self);
-    id top = MSG(id)(window_, sel("rootViewController"));
-    MSG(void, id, bool, id)(top, sel("presentViewController:animated:completion:"), picker, true, (id)0);
-    release(picker);
-    return;
   }
   id path = said(ask, "path");
   if (!path) path = string("");
   onPath(ident, op, path, ask);
-}
-
-/* UIDocumentPickerDelegate documentPicker:didPickDocumentsAtURLs: — the folder the user picked: kept (as a bookmark). */
-static void picked(id self, SEL cmd, id picker, id urls) {
-  (void)self, (void)cmd, (void)picker;
-  id ident = pendingId_;
-  pendingId_ = 0;
-  if (!ident) return;
-  id url = MSG(id)(urls, sel("firstObject"));
-  if (!url) { refuse(ident, "Nothing was picked."); release(ident); return; }
-  id name = MSG(id)(url, sel("lastPathComponent"));
-  if (pendingKind_ == 1 && !is(name, "Downloads")) {
-    refuse(ident, "That folder isn't Downloads: agents may write only there. Pick Downloads (On My iPhone, or iCloud Drive).");
-    release(ident);
-    return;
-  }
-  MSG(bool)(url, sel("startAccessingSecurityScopedResource"));
-  id error = 0;
-  id bookmark = MSG(id, unsigned long, id, id, id *)(url, sel("bookmarkDataWithOptions:includingResourceValuesForKeys:relativeToURL:error:"), 0, (id)0, (id)0, &error);
-  MSG(void)(url, sel("stopAccessingSecurityScopedResource"));
-  if (!bookmark) { refuse(ident, "That folder can't be kept."); release(ident); return; }
-  id kept = dict();
-  put(kept, "bookmark", bookmark);
-  if (pendingKind_ == 1) {
-    put(kept, "name", string("Downloads"));
-    MSG(void, id, id)(defaults(), sel("setObject:forKey:"), kept, string("files.write"));
-  } else {
-    name = keepRead(kept, name);
-  }
-  id d = dict();
-  put(d, "ok", yes(true));
-  put(d, "name", name);
-  answer(ident, d);
-  release(ident);
-}
-
-/* UIDocumentPickerDelegate documentPickerWasCancelled: */
-static void cancelled(id self, SEL cmd, id picker) {
-  (void)self, (void)cmd, (void)picker;
-  if (!pendingId_) return;
-  refuse(pendingId_, "");
-  release(pendingId_);
-  pendingId_ = 0;
 }
 
 static void conform(Class cls, const char *name) {
@@ -1361,8 +1098,6 @@ int main(int argc, char *argv[]) {
   class_addMethod(scene, sel("frame:"), (IMP)frame, "v@:@");
   class_addMethod(scene, sel("sceneWillEnterForeground:"), (IMP)front, "v@:@");
   class_addMethod(scene, sel("sceneDidEnterBackground:"), (IMP)away, "v@:@");
-  class_addMethod(scene, sel("documentPicker:didPickDocumentsAtURLs:"), (IMP)picked, "v@:@@");
-  class_addMethod(scene, sel("documentPickerWasCancelled:"), (IMP)cancelled, "v@:@");
   class_addMethod(scene, sel("watch"), (IMP)watch, "v@:");
   class_addMethod(scene, sel("tick"), (IMP)tick, "v@:");
   class_addMethod(scene, sel("fold"), (IMP)fold, "v@:");
@@ -1378,7 +1113,6 @@ int main(int argc, char *argv[]) {
   conform(scene, "WKNavigationDelegate");
   conform(scene, "WKScriptMessageHandler");
   conform(scene, "WKUIDelegate");
-  conform(scene, "UIDocumentPickerDelegate");
   objc_registerClassPair(scene);
 
   id name = MSG(id, const char *)(MSG(id)(class("NSString"), sel("alloc")), sel("initWithUTF8String:"), "PGAppDelegate");

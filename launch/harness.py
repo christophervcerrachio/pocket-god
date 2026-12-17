@@ -63,8 +63,8 @@ TOOLS = {
     'fetch_url': ('web', 'Read a web page (http or https) as text.', {'url': 'string'}),
     'run_command': ('commands', 'Run a command on the computer (Windows: cmd). It starts in the write folder and can '
                                 'write nowhere else; it may read anything.', {'command': 'string'}),
-    'phone_list_files': ('phone', "List a folder on the user's phone: '' for the folders they let you read and "
-                                  "Downloads; then '<folder>/<sub>'.", {'path': 'string?'}),
+    'phone_list_files': ('phone', "List a folder on the user's phone: '' for its two (Downloads, PocketGod: "
+                                  "PocketGod's own folder); then '<folder>/<sub>'.", {'path': 'string?'}),
     'phone_read_file': ('phone', "Read a file on the user's phone (text; other files: their kind and size). path as "
                                  'phone_list_files gives it.', {'path': 'string'}),
     'phone_write_file': ('phone', "Write a text file on the user's phone, only in Downloads: path 'Downloads/<name>'.",
@@ -646,9 +646,9 @@ class Harness:
                     'under a lock that refuses them too. ') + 'Make files there.',
                  'To show a picture you made, name it as MEDIA:<its full path>.']
         if 'phone' in c['tools']:
-            lines.append("The user's phone: phone_list_files and phone_read_file see the folders they let you read "
-                         'there; phone_write_file writes only in its Downloads folder. The phone answers while '
-                         'PocketGod is open on it.')
+            lines.append("The user's phone: phone_list_files and phone_read_file see PocketGod's own folder there "
+                         '(PocketGod, and its Downloads); phone_write_file writes only in Downloads. The phone answers '
+                         'while PocketGod is open on it.')
         if skills:
             lines.append("The user's skills (read one with read_skill before following it): "
                          + '; '.join(f"{s['name']}: {s['description']}" for s in skills[:80]))

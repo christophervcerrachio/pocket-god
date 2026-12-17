@@ -2,6 +2,16 @@
 
 Each version: what changed for you. Installing and updating: the [README](README.md).
 
+## 0.0.20
+
+- **This phone's files: PocketGod's own folder, the same on every phone.** Agents on your computer read all of it and
+  write only in its Downloads; nothing is asked, and nothing else on the phone is shared. On an iPhone, installed by
+  TrollStore or signed with an Apple ID alike, it is On My iPhone › PocketGod in the Files app. On Android it is a
+  place called PocketGod in its Files app and in any app's file picker. Put a file there to give it to agents; find
+  what they write in its Downloads. Folders picked in the phone's folder picker, and typed paths (0.0.18), are gone,
+  with what the app kept for them; what agents wrote before in Android's Download › PocketGod stays there.
+  TrollStore's entitlements are kept for now, though nothing needs them.
+
 ## 0.0.19
 
 - **Power saving.** Settings has a Power saving switch, off at first. While it is on, the world's particles stop where
@@ -350,9 +360,10 @@ Each version: what changed for you. Installing and updating: the [README](README
   and the phone say what wasn't refused. The phone uses no agent outside the fence. Any agent with an install of its
   own is run as a separate one for the phone, inside the fence, with its own settings in the work folder. PocketGod's
   own agent runs its tools and commands there too. Settings shows the fence and everything it tried.
-- **This phone's files.** Agents on your computer can list and read the folders on your phone you let them (picked in
-  the phone's own folder picker) and write in one place only: Downloads. They ask while PocketGod is open on the
-  phone; the app does the reading and writing. Settings lists the folders, with Remove.
+- **This phone's files.** Agents on your computer read PocketGod's own folder on your phone and write in one place
+  only: its Downloads (0.0.20). On an iPhone it is On My iPhone › PocketGod in the Files app; on Android, the place
+  called PocketGod in its Files app and file picker. They ask while PocketGod is open on the phone; the app does the
+  reading and writing.
 - **Files with a message.** The paperclip adds photos, as before, or text files: their text goes with the message.
 - **Colors.** Seventeen palettes in Settings, from Gilded (the gold ring at dusk) to Glacier, Abyss, Synthwave, Noir
   and Contour (drawn as its lines alone).
