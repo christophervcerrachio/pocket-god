@@ -416,14 +416,14 @@ class Win:
         err = self.ct.get_last_error()
         if err == 2:                                                    # (ERROR_FILE_NOT_FOUND: no such drive)
             return ''
-        raise OSError(f'Windows would not say what {letter} is ({self.drive_why(err)})')
+        raise OSError(f'Windows would not say what it is now ({self.drive_why(err)})')
 
     def make_drive(self, letter, folder):
         """letter made a drive for folder, as subst makes one (DefineDosDeviceW): for this sign-in, seen by your
         programs and the fence's alike (the fence's token keeps your sign-in), gone when you sign out. No
         administrator needed."""
         if not self.k32.DefineDosDeviceW(0, letter, folder):
-            raise OSError(f'Windows would not make {letter} a drive for {folder} '
+            raise OSError(f'Windows would not make it a drive for {folder} '
                           f'({self.drive_why(self.ct.get_last_error())})')
 
     @staticmethod
@@ -1511,7 +1511,8 @@ class Fence:
         it (docs/fence.md, "Programs that stop as they start"). A letter that is a drive for that folder already is
         left as it is; one that is anything else is left as it is too, and that agent still starts: said why. Not a
         folder that is, or holds, a path agents never read, or PocketGod's own folder. The window says each when it
-        changes; /status has them all (state()["drives"])."""
+        changes, naming the letter once ("<agent>: L: not made: <why>", 0.0.23); /status has them all
+        (state()["drives"]), each why without its letter."""
         lim = self.limits(self.c)
         for letter, folder in (spec.get('drives') or {}).items():
             was = self.drives.get(letter) or {}
@@ -1533,7 +1534,7 @@ class Fence:
                         d['state'] = was.get('state') if was.get('folder') == folder and was.get('state') in (
                             'made', 'there') else 'there'
                     else:
-                        off = f'{letter} is already {self.drive_shown(now)} on this computer (left as it is)'
+                        off = f'it is already {self.drive_shown(now)} on this computer (left as it is)'
                 except OSError as e:
                     off = str(e)
             if off:

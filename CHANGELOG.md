@@ -2,6 +2,12 @@
 
 Each version: what changed for you. Installing and updating: the [README](README.md).
 
+## 0.0.23
+
+- **A drive letter PocketGod could not make is named once in its window, with why**: "L: not made: it is already a
+  drive for <another folder> on this computer (left as it is)", and the same for a folder that isn't there or a
+  refusal from Windows, which named the letter twice in 0.0.22. `/status` gives each why without its letter.
+
 ## 0.0.22
 
 - **Programs that stopped as they started in the fence run there.** LLVM's tools (clang, ld64.lld and the rest) ask

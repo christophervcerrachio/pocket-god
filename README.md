@@ -29,14 +29,15 @@ install) that is your phone's only way in. It works with any model server that s
 servers do, and with any agent that keeps chats and runs. Nothing in it is tied to one model or one agent.
 
 > [!NOTE]
-> PocketGod is young (version 0.0.22): built first for one person's computer and phones, then shared. Expect rough
+> PocketGod is young (version 0.0.23): built first for one person's computer and phones, then shared. Expect rough
 > edges, and say what you find in an issue.
 
-### 🆕 New in 0.0.22
+### 🆕 New in 0.0.23
 
-- **Compilers run in the fence**: LLVM's clang and ld64.lld, which stopped as they started there with "permission
-  denied", run from a drive letter PocketGod makes for their folder before it starts the agents that use them
-  (`"drives"` in their settings). No permission changes. [How](docs/fence.md#programs-that-stop-as-they-start-a-drive-letter)
+- **Compilers run in the fence** (0.0.22): LLVM's clang and ld64.lld, which stopped as they started there with
+  "permission denied", run from a drive letter PocketGod makes for their folder before it starts the agents that use
+  them (`"drives"` in their settings). No permission changes. [How](docs/fence.md#programs-that-stop-as-they-start-a-drive-letter)
+- **Its words in the window** (0.0.23): a drive letter it could not make is named once, with why.
 
 New in 0.0.21: the iPhone app starts when TrollStore installs it, one `.ipa` for TrollStore and Sideloadly alike, with
 no entitlements, the app in its sandbox.
@@ -74,8 +75,8 @@ for your phone's model and its iOS or Android version.
 
 | For | What you make | How |
 | --- | --- | --- |
-| iPhone, iOS 16 or newer | `dist/PocketGod-0.0.22.ipa`, for your iPhone and its iOS | [Name it in `devices.json`](#-built-for-your-phone), then `npm run build` and `npm run ipa` (LLVM 15 or newer; no Mac, no Xcode). Then [sideload it](#iphone) |
-| Android 10 or newer | `dist/PocketGod-0.0.22.apk`, for your phone and its Android | Name it in `devices.json`, then `npm run build` and `npm run apk` (the Android SDK's build tools and a JDK; no Android Studio). Then [install it](#android) |
+| iPhone, iOS 16 or newer | `dist/PocketGod-0.0.23.ipa`, for your iPhone and its iOS | [Name it in `devices.json`](#-built-for-your-phone), then `npm run build` and `npm run ipa` (LLVM 15 or newer; no Mac, no Xcode). Then [sideload it](#iphone) |
+| Android 10 or newer | `dist/PocketGod-0.0.23.apk`, for your phone and its Android | Name it in `devices.json`, then `npm run build` and `npm run apk` (the Android SDK's build tools and a JDK; no Android Studio). Then [install it](#android) |
 | Your computer: Windows, macOS or Linux | This repository ([zip](https://github.com/christophervcerrachio/pocket-god/archive/refs/heads/main.zip), or `git clone`) | Python 3.10 or newer; nothing to install |
 
 How, step by step: [Building from source](#-building-from-source) and [docs/building.md](docs/building.md).
@@ -158,7 +159,7 @@ It is the same `.ipa` either way: it asks for no entitlements, and runs in its s
 
 ### Android
 
-1. Copy the `.apk` you built (`dist/PocketGod-0.0.22.apk`) to the phone (a cable, a cloud drive, or the phone's
+1. Copy the `.apk` you built (`dist/PocketGod-0.0.23.apk`) to the phone (a cable, a cloud drive, or the phone's
    browser).
 2. Open it. Android asks once to let that app (Files, or the browser) install apps: allow it.
 3. Install, and open **PocketGod**.
