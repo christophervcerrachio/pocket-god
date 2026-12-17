@@ -29,17 +29,16 @@ install) that is your phone's only way in. It works with any model server that s
 servers do, and with any agent that keeps chats and runs. Nothing in it is tied to one model or one agent.
 
 > [!NOTE]
-> PocketGod is young (version 0.0.20): built first for one person's computer and phones, then shared. Expect rough
+> PocketGod is young (version 0.0.21): built first for one person's computer and phones, then shared. Expect rough
 > edges, and say what you find in an issue.
 
-### 🆕 New in 0.0.20
+### 🆕 New in 0.0.21
 
-- **Your phone's files, the same on every phone**: agents read PocketGod's own folder and write only in its
-  Downloads. Nothing to set up and nothing else shared: on an iPhone it's On My iPhone › PocketGod in the Files app,
-  on Android a place called PocketGod in its Files app and file picker. Put a file there to hand it to your agents.
+- **The iPhone app starts when TrollStore installs it**: one `.ipa` for TrollStore and Sideloadly alike, with no
+  entitlements, the app in its sandbox. The TrollStore build of 0.0.18 to 0.0.20 stopped once its page had loaded.
 
-New in 0.0.19: a power saving switch, your chats kept through updates, and changing the model mid-chat, each checked
-before every release.
+New in 0.0.20: your phone's files, the same on every phone. Agents read PocketGod's own folder and write only in its
+Downloads: On My iPhone › PocketGod on an iPhone, a place called PocketGod in Android's Files app and file picker.
 
 Seventeen worlds behind the app, each its own sky, floor, ring and particles. [See them](#-make-it-yours)
 
@@ -74,8 +73,8 @@ for your phone's model and its iOS or Android version.
 
 | For | What you make | How |
 | --- | --- | --- |
-| iPhone, iOS 16 or newer | `dist/PocketGod-0.0.20.ipa`, for your iPhone and its iOS | [Name it in `devices.json`](#-built-for-your-phone), then `npm run build` and `npm run ipa` (LLVM 15 or newer; no Mac, no Xcode). Then [sideload it](#iphone) |
-| Android 10 or newer | `dist/PocketGod-0.0.20.apk`, for your phone and its Android | Name it in `devices.json`, then `npm run build` and `npm run apk` (the Android SDK's build tools and a JDK; no Android Studio). Then [install it](#android) |
+| iPhone, iOS 16 or newer | `dist/PocketGod-0.0.21.ipa`, for your iPhone and its iOS | [Name it in `devices.json`](#-built-for-your-phone), then `npm run build` and `npm run ipa` (LLVM 15 or newer; no Mac, no Xcode). Then [sideload it](#iphone) |
+| Android 10 or newer | `dist/PocketGod-0.0.21.apk`, for your phone and its Android | Name it in `devices.json`, then `npm run build` and `npm run apk` (the Android SDK's build tools and a JDK; no Android Studio). Then [install it](#android) |
 | Your computer: Windows, macOS or Linux | This repository ([zip](https://github.com/christophervcerrachio/pocket-god/archive/refs/heads/main.zip), or `git clone`) | Python 3.10 or newer; nothing to install |
 
 How, step by step: [Building from source](#-building-from-source) and [docs/building.md](docs/building.md).
@@ -152,12 +151,13 @@ The `.ipa` you built (`dist/`) is unsigned, for sideloading, and installs on the
 [`devices.json`](#-built-for-your-phone) names and newer. Either:
 
 - install it with a tool that signs it with your own Apple ID as it installs it (Sideloadly, AltStore and the like), or
-- open it in TrollStore. (`"trollstore": true` in `devices.json` signs it with TrollStore's unsandboxing
-  entitlements, by rcodesign: [docs/building.md](docs/building.md). The app needs none since 0.0.20.)
+- open it in TrollStore.
+
+It is the same `.ipa` either way: it asks for no entitlements, and runs in its sandbox like an app from the App Store.
 
 ### Android
 
-1. Copy the `.apk` you built (`dist/PocketGod-0.0.20.apk`) to the phone (a cable, a cloud drive, or the phone's
+1. Copy the `.apk` you built (`dist/PocketGod-0.0.21.apk`) to the phone (a cable, a cloud drive, or the phone's
    browser).
 2. Open it. Android asks once to let that app (Files, or the browser) install apps: allow it.
 3. Install, and open **PocketGod**.

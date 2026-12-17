@@ -839,8 +839,8 @@ static void fold(id self, SEL cmd) {
 
 /*
  * The page asks, for agents on the computer, {files: {id, op, ...}}; the answer goes back to it as pgFiles(id, answer).
- * Agents see PocketGod's own folder alone (0.0.20), whether the app runs sandboxed (signed with an Apple ID) or not
- * (installed by TrollStore): its Documents, which the Files app shows as On My iPhone > PocketGod (Info.plist's
+ * Agents see PocketGod's own folder alone (0.0.20), on every iPhone (installed by TrollStore or signed with an Apple
+ * ID, sandboxed alike: 0.0.21): its Documents, which the Files app shows as On My iPhone > PocketGod (Info.plist's
  * UIFileSharingEnabled and LSSupportsOpeningDocumentsInPlace), read in full; and its Downloads in it (made when
  * missing), the one place they may write. Paths are "<folder>/<path in it>": "Downloads/..." or "PocketGod/..."; the
  * PocketGod folder's own listing leaves out its Downloads, listed on its own. Nothing else is opened: no folder picked

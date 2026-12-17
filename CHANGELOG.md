@@ -2,6 +2,15 @@
 
 Each version: what changed for you. Installing and updating: the [README](README.md).
 
+## 0.0.21
+
+- **The iPhone app starts when TrollStore installs it.** From 0.0.18 to 0.0.20, the app for an iPhone with TrollStore
+  was signed with TrollStore's unsandboxing entitlements. Out of its sandbox, its page stopped as soon as it had
+  loaded, so the app showed its own notice in its place, and it looked for its settings outside its own folder, so it
+  asked for the computer's address again. It asks for no entitlements now, as before 0.0.18: TrollStore installs the
+  same .ipa as Sideloadly and the like, and the app runs in its sandbox on every iPhone, its settings where it keeps
+  them. `devices.json`'s `"trollstore"` is no longer read, and the iPhone app is built with LLVM alone (no rcodesign).
+
 ## 0.0.20
 
 - **This phone's files: PocketGod's own folder, the same on every phone.** Agents on your computer read all of it and

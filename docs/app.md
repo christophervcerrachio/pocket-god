@@ -32,8 +32,10 @@ the computer's address. Everything it asks for goes to that address: PocketGod's
 - Every address has its own storage: after a change of address, the phone key and the chats kept on the phone
   are asked for or started afresh.
 - This phone's files (0.0.6): the page asks `postMessage({files: {id, op, ...}})` and the app answers
-  `pgFiles(id, answer)`: folders picked in the Files app's own picker, kept as bookmarks, read; the Downloads folder
-  picked the same way, the one place agents write (`phone-files.md`).
+  `pgFiles(id, answer)`: since 0.0.20, PocketGod's own folder (its Documents, On My iPhone › PocketGod), read in
+  full, and its Downloads, the one place agents write (`phone-files.md`).
+- In its sandbox, however it is installed (0.0.21): the app asks for no entitlements (`build.md`), so its settings
+  (`address`, `safe`) and its folder are its own on every iPhone.
 - What it was built for (0.0.7): before the page runs, the app gives it `window.PG_DEVICE` = {model, system, tier},
   from its `Info.plist` (`PGModel`, `PGSystem`, `PGTier`: `devices.json`, at the build; `build.md`).
 - The start, watched (0.0.7). The page posts `{started: true}` once it has started (`guard.js`: app.js done, then two
@@ -181,6 +183,16 @@ own notice, and with no crash or memory report on the phone. Nothing the page us
 - **The paperclip** (0.0.6): a photo (4 at most) or a text file (6 at most, 300 kB each, UTF-8) with a message; a
   file went in the message as `[File: <name>]` and its text in a fenced block. 0.0.17: any kind, size and number
   (below, "What goes with a message").
+
+## In 0.0.21
+
+- **The iPhone app starts when TrollStore installs it.** From 0.0.18 to 0.0.20, the app for an iPhone with TrollStore
+  was signed with TrollStore's unsandboxing entitlements. On an iPhone 12 with iOS 16.6.1, 0.0.20 so signed ran
+  its page's start ("the page has run its start; drawing", the 3D scene's first frame) and then heard nothing more
+  from it once it had loaded, without its 3D scene too, so the app's own notice came up (the start, watched: above);
+  and it found none of its settings (the computer's address), read out of its sandbox from the phone's own
+  preferences. 0.0.21's app is 0.0.20's, byte for byte, as the linker signs it, with no entitlements: the same .ipa
+  for TrollStore and Sideloadly, the app in its sandbox on both (`build.md`).
 
 ## In 0.0.20
 

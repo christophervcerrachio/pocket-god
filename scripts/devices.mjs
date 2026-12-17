@@ -3,7 +3,7 @@
  * floor), build-ipa.mjs and build-apk.mjs (what each app asks of its phone, and what it tells the page).
  *
  *   {
- *     "iphone": { "model": "iPhone 12", "ios": "16.6.1", "trollstore": false },
+ *     "iphone": { "model": "iPhone 12", "ios": "16.6.1" },
  *     "android": { "model": "", "android": "10", "webview": "" }
  *   }
  *
@@ -11,10 +11,9 @@
  *                 its code is built for), and the page may use only what that version's Safari has.
  * iphone.model    the iPhone, as Settings, General, About names it: shown in the app, and how hard the 3D scene starts
  *                 (older chips start it smaller; it adjusts to the phone either way).
- * iphone.trollstore  true when TrollStore installs the app (0.0.18): the .ipa is then signed with TrollStore's
- *                 unsandboxing entitlements (ios/trollstore.entitlements, by rcodesign), kept for now: since 0.0.20 the
- *                 app opens only its own folder on every iPhone, so nothing needs them. false or left out: the plain
- *                 .ipa, for Sideloadly, AltStore and the like, which sign it with an Apple ID.
+ * iphone.trollstore  no longer read (0.0.21): TrollStore installs the same .ipa as Sideloadly, AltStore and the like.
+ *                 From 0.0.18 to 0.0.20, true had the app signed with TrollStore's unsandboxing entitlements, which
+ *                 stopped its page on an iPhone (build-ipa.mjs).
  * android.android the Android version: the app installs on that version and newer (minSdkVersion).
  * android.model   the phone, shown in the app.
  * android.webview the Chrome version of its Android System WebView (Settings, Apps, Android System WebView), if known:
@@ -69,10 +68,9 @@ export function devices(root) {
   const ios = parts(ip.ios || OLDEST.ios, 'iphone.ios');
   if (older(ios, parts(OLDEST.ios, 'oldest'))) fail(`PocketGod's iPhone app needs iOS ${OLDEST.ios} or newer, not ${ip.ios}.`);
   const model = plain(ip.model, 'iphone.model');
-  if (ip.trollstore !== undefined && typeof ip.trollstore !== 'boolean') fail('iphone.trollstore is true or false.');
   out.iphone = {
     model: model || 'iPhone', ios: ios.join('.').replace(/\.0$/, ''), min: `${ios[0]}.${ios[1]}`,
-    safari: ios[0] * 100 + ios[1], tier: tier(model || 'iPhone'), trollstore: ip.trollstore === true,
+    safari: ios[0] * 100 + ios[1], tier: tier(model || 'iPhone'),
   };
   const an = given.android || {};
   const version = String(an.android || OLDEST.android).trim();

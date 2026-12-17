@@ -62,12 +62,11 @@ goes back to whichever agent asked.
   `UIFileSharingEnabled` and `LSSupportsOpeningDocumentsInPlace`). Agents read all of it; its Downloads (made when
   missing) is the one place they write. You put files in it with the Files app (move, copy, or save from another
   app), and find there what agents wrote.
-- The same however the app is installed: signed with an Apple ID (Sideloadly, AltStore and the like), which opens
-  nothing outside its own folders unless the user picks one in Files, or by TrollStore, which could open more. The app
-  opens no other folder: no Files picker, no typed path. (0.0.18 to 0.0.19 let agents read folders picked in Files or,
-  with TrollStore, typed as paths, and let Downloads be another folder; the settings kept for them, `files.read` and
-  `files.write`, are removed as the app starts. TrollStore's entitlements are still signed in for now:
-  `build.md`.)
+- The same however the app is installed, by TrollStore or signed with an Apple ID (Sideloadly, AltStore and the like):
+  the same .ipa, which asks for no entitlements, so the app runs in its sandbox on every iPhone (0.0.21: `build.md`).
+  The app opens no other folder: no Files picker, no typed path. (0.0.18 to 0.0.19 let agents read folders picked in
+  Files or, with TrollStore, typed as paths, and let Downloads be another folder; the settings kept for them,
+  `files.read` and `files.write`, are removed as the app starts.)
 - A path is put together from its parts and must still be inside its folder once its links are followed (the nearest
   part of it that exists is the folder or inside it). Writing replaces a file whole (written beside it first).
 - Listing leaves out hidden files, 500 things at most.
