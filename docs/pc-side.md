@@ -174,7 +174,7 @@ Every part may be left out; a part it can't use is named in the window and skipp
 | `skills` | A folder of skills, `<name>/SKILL.md` each |
 | `pictures` | The folders whose pictures the phone may be shown |
 | `harness` | Its own agent (`harness.md`): `model` (an endpoint's id; when left out, the first model's server), `read`, `write`, `tools`, `ask`, `steps`, `rules`, `refuses`, `wait` |
-| `fence` | The fence (`fence.md`): `write`, `read` (its first: the top folder), `see` (which of its folders agents see; all when left out), `off_limits` (paths agents never read: labelled, never opened), `required`, `agents` (each with what its own programs need beyond the work folder: `links`, `reads`, `writes`; its `files`, each `text` or `copy`, with `append` after; its `settings`, what the phone may change of it, 0.0.18: below; a `strict` from 0.0.11 is passed over) |
+| `fence` | The fence (`fence.md`): `write`, `read` (its first: the top folder), `see` (which of its folders agents see; all when left out), `off_limits` (paths agents never read: labelled, never opened), `required`, `agents` (each with what its own programs need beyond the work folder: `links`, `reads`, `writes`, `drives` (0.0.22); its `files`, each `text` or `copy`, with `append` after; its `settings`, what the phone may change of it, 0.0.18: below; a `strict` from 0.0.11 is passed over) |
 | `setup` | What the setup keeps for its next run (`setup.md`): `home` (where it puts what it fetches), `engine` (the model server it found or installed), `recipes` (more folders of agents' recipes) |
 
 ## What each agent may do (0.0.18)

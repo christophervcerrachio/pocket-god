@@ -29,16 +29,17 @@ install) that is your phone's only way in. It works with any model server that s
 servers do, and with any agent that keeps chats and runs. Nothing in it is tied to one model or one agent.
 
 > [!NOTE]
-> PocketGod is young (version 0.0.21): built first for one person's computer and phones, then shared. Expect rough
+> PocketGod is young (version 0.0.22): built first for one person's computer and phones, then shared. Expect rough
 > edges, and say what you find in an issue.
 
-### 🆕 New in 0.0.21
+### 🆕 New in 0.0.22
 
-- **The iPhone app starts when TrollStore installs it**: one `.ipa` for TrollStore and Sideloadly alike, with no
-  entitlements, the app in its sandbox. The TrollStore build of 0.0.18 to 0.0.20 stopped once its page had loaded.
+- **Compilers run in the fence**: LLVM's clang and ld64.lld, which stopped as they started there with "permission
+  denied", run from a drive letter PocketGod makes for their folder before it starts the agents that use them
+  (`"drives"` in their settings). No permission changes. [How](docs/fence.md#programs-that-stop-as-they-start-a-drive-letter)
 
-New in 0.0.20: your phone's files, the same on every phone. Agents read PocketGod's own folder and write only in its
-Downloads: On My iPhone › PocketGod on an iPhone, a place called PocketGod in Android's Files app and file picker.
+New in 0.0.21: the iPhone app starts when TrollStore installs it, one `.ipa` for TrollStore and Sideloadly alike, with
+no entitlements, the app in its sandbox.
 
 Seventeen worlds behind the app, each its own sky, floor, ring and particles. [See them](#-make-it-yours)
 
@@ -73,8 +74,8 @@ for your phone's model and its iOS or Android version.
 
 | For | What you make | How |
 | --- | --- | --- |
-| iPhone, iOS 16 or newer | `dist/PocketGod-0.0.21.ipa`, for your iPhone and its iOS | [Name it in `devices.json`](#-built-for-your-phone), then `npm run build` and `npm run ipa` (LLVM 15 or newer; no Mac, no Xcode). Then [sideload it](#iphone) |
-| Android 10 or newer | `dist/PocketGod-0.0.21.apk`, for your phone and its Android | Name it in `devices.json`, then `npm run build` and `npm run apk` (the Android SDK's build tools and a JDK; no Android Studio). Then [install it](#android) |
+| iPhone, iOS 16 or newer | `dist/PocketGod-0.0.22.ipa`, for your iPhone and its iOS | [Name it in `devices.json`](#-built-for-your-phone), then `npm run build` and `npm run ipa` (LLVM 15 or newer; no Mac, no Xcode). Then [sideload it](#iphone) |
+| Android 10 or newer | `dist/PocketGod-0.0.22.apk`, for your phone and its Android | Name it in `devices.json`, then `npm run build` and `npm run apk` (the Android SDK's build tools and a JDK; no Android Studio). Then [install it](#android) |
 | Your computer: Windows, macOS or Linux | This repository ([zip](https://github.com/christophervcerrachio/pocket-god/archive/refs/heads/main.zip), or `git clone`) | Python 3.10 or newer; nothing to install |
 
 How, step by step: [Building from source](#-building-from-source) and [docs/building.md](docs/building.md).
@@ -157,7 +158,7 @@ It is the same `.ipa` either way: it asks for no entitlements, and runs in its s
 
 ### Android
 
-1. Copy the `.apk` you built (`dist/PocketGod-0.0.21.apk`) to the phone (a cable, a cloud drive, or the phone's
+1. Copy the `.apk` you built (`dist/PocketGod-0.0.22.apk`) to the phone (a cable, a cloud drive, or the phone's
    browser).
 2. Open it. Android asks once to let that app (Files, or the browser) install apps: allow it.
 3. Install, and open **PocketGod**.
@@ -210,10 +211,11 @@ read PocketGod's keys.
   and the phone say what wasn't refused, and what the fence can't do.
 - **The phone uses only fenced agents.** Any agent outside the fence shows as **Not fenced** and can't be picked.
 - **What each agent needs beyond it, named.** One whose own programs must read the folders they run from (a
-  Python of its own that its installer made private), find their packages beside its data, or take a lock in its
-  install says so in its settings (`links`, `reads`, `writes`). PocketGod does exactly that before it starts, the
-  window lists every path the fence may then change outside the work folder, and the phone's fence sheet says how
-  many. ([More](docs/fence.md))
+  Python of its own that its installer made private), find their packages beside its data, take a lock in its
+  install, or be started from a drive letter (LLVM's compilers, which stop as they start in the fence when started
+  by their long path) says so in its settings (`links`, `reads`, `writes`, `drives`). PocketGod does exactly that
+  before it starts, the window lists every path the fence may then change outside the work folder, and the phone's
+  fence sheet says how many. ([More](docs/fence.md))
 - **On the phone**, the fence's sheet puts its status first, then the one folder agents can change, then every try
   from inside, in groups.
 - **What agents never read.** Paths you name (keys, signing files, recovery codes) are labelled so nothing at low

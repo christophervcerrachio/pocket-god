@@ -898,8 +898,9 @@ class Setup:
     def bring_up(self, entry, r, values):
         """One agent already in the fence, brought up to its recipe: the files the recipe gives it that its entry
         lacks, added; those the recipe keeps current ("refresh": true), made the recipe's again, keeping what the setup
-        added to one (its folders line); what the phone may change of it (its "settings", agents.py), the recipe's.
-        Finding only (--check): what is behind, said. Returns it for the report."""
+        added to one (its folders line); what the phone may change of it (its "settings", agents.py), and the drive
+        letters for its programs ("drives", fence.py), the recipe's. Finding only (--check): what is behind, said.
+        Returns it for the report."""
         files = entry.setdefault('files', {})
         new, changed = [], []
         for rel, how in ((r.get('fence') or {}).get('files') or {}).items():
@@ -922,6 +923,11 @@ class Setup:
             (changed if 'settings' in entry else new).append('its settings for the phone')
             if self.mode != 'check':
                 entry['settings'] = json.loads(json.dumps(sets))
+        drives = (r.get('fence') or {}).get('drives')
+        if isinstance(drives, dict) and entry.get('drives') != self.fill(drives, values):   # (its drive letters: the
+            (changed if 'drives' in entry else new).append('its drive letters')        # recipe's, 0.0.22)
+            if self.mode != 'check':
+                entry['drives'] = self.fill(drives, values)
         env = entry.get('env') if isinstance(entry.get('env'), dict) else {}
         for k, v in ((r.get('fence') or {}).get('env') or {}).items():
             v = self.fill(v, values)

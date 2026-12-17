@@ -32,11 +32,14 @@ Its settings (pocket-god.json, "fence"):
                  "env": {"NAME": "value"}, "files": {"<file in its home>": {"text": "..."} or {"copy": "<a file>"}},
                  "ready": "/api/sessions?limit=1", "wait": 240,
                  "links": {"<a path in the work folder>": "<a folder>"}, "reads": ["<a folder it runs from>", ...],
-                 "writes": ["<a path outside the work folder, * and ? as patterns>", ...]}]}
+                 "writes": ["<a path outside the work folder, * and ? as patterns>", ...],
+                 "drives": {"<a drive letter>:": "<a folder>"}}]}
 read: the folders agents are meant to read (the proof checks it can; PocketGod's own agent reads only these).
-Each agent's links, reads and writes: what its own programs need beyond the work folder, done before it starts
-(Fence.room): links made in the work folder; the folders it runs from that Python made private given your read and
-run rights; the few paths it must change let in to the fence's SID and labelled low.
+Each agent's links, reads, writes and drives: what its own programs need beyond the work folder, done before it
+starts (Fence.room): links made in the work folder; the folders it runs from that Python made private given your read
+and run rights; the few paths it must change let in to the fence's SID and labelled low; drive letters for folders its
+programs are started from, as subst makes them (some programs stop as they start in the fence when started from below a
+folder it can't list: LLVM's ask Windows for their own path's long form, which takes listing every folder on it).
 In each agent's start, env and files' text, <<port>> <<key>> <<home>> <<write>> <<skills>> <<python>> <<fenced>>
 <<door>> <<tools_key>> <<folders>> are filled in (fenced.py fills them inside the fence, where it picks the port); a
 file may be {"copy": "<a file>", "append": "<text>"}; any line naming a path agents never read is left out.
@@ -274,7 +277,9 @@ class Win:
                 (k32, 'GetExitCodeProcess', [H, ctypes.POINTER(D)], B),
                 (k32, 'CloseHandle', [H], B),
                 (k32, 'LocalFree', [P], P),
-                (k32, 'SetErrorMode', [ctypes.c_uint], ctypes.c_uint)):
+                (k32, 'SetErrorMode', [ctypes.c_uint], ctypes.c_uint),
+                (k32, 'QueryDosDeviceW', [w.LPCWSTR, w.LPWSTR, D], D),
+                (k32, 'DefineDosDeviceW', [D, w.LPCWSTR, w.LPCWSTR], B)):
             f = getattr(dll, name)
             f.argtypes, f.restype = args, res
         self.keep = []                   # (SIDs and security descriptors Windows made for it: kept while it runs)
@@ -401,6 +406,31 @@ class Win:
         code, said = run(['cmd', '/d', '/c', 'mklink', '/J', link, target])
         if code:
             raise OSError(f'Windows would not make the link {link} to {target}: {said}')
+
+    def drive(self, letter):
+        """What a drive letter is for this sign-in, as Windows says (QueryDosDeviceW), or '' when it is none: a folder
+        made a drive (\\??\\C:\\...: subst's), a disk (\\Device\\HarddiskVolume3), a network share."""
+        buf = self.ct.create_unicode_buffer(32768)
+        if self.k32.QueryDosDeviceW(letter, buf, len(buf)):
+            return buf.value
+        err = self.ct.get_last_error()
+        if err == 2:                                                    # (ERROR_FILE_NOT_FOUND: no such drive)
+            return ''
+        raise OSError(f'Windows would not say what {letter} is ({self.drive_why(err)})')
+
+    def make_drive(self, letter, folder):
+        """letter made a drive for folder, as subst makes one (DefineDosDeviceW): for this sign-in, seen by your
+        programs and the fence's alike (the fence's token keeps your sign-in), gone when you sign out. No
+        administrator needed."""
+        if not self.k32.DefineDosDeviceW(0, letter, folder):
+            raise OSError(f'Windows would not make {letter} a drive for {folder} '
+                          f'({self.drive_why(self.ct.get_last_error())})')
+
+    @staticmethod
+    def drive_why(err):
+        """Windows' error code for a drive letter, with what it means there (WHY's words are about permissions)."""
+        return f'error {err}' + {5: ': access is denied', 87: ': Windows does not take that letter or folder',
+                                 123: ': that is no folder Windows takes'}.get(err, '')
 
     def grant(self, path, sid, mask=MODIFY, inherit=3):
         """Lets sid into a folder (mask: icacls' M, by default), inherited by all in it (3: objects and containers),
@@ -576,6 +606,7 @@ class StandIn:
         self.labels = {}
         self.dacls = {}                          # (permissions a check gives a folder: shown by sddl, reset by inherit)
         self.inherited = []
+        self.drives = {}                         # (drive letters, as QueryDosDeviceW would say them: made by make_drive)
 
     def old_sid(self):
         return 'S-1-15-2-1111-2222'
@@ -585,6 +616,12 @@ class StandIn:
 
     def junction(self, link, target):
         os.symlink(target, link, target_is_directory=True)
+
+    def drive(self, letter):
+        return self.drives.get(letter, '')
+
+    def make_drive(self, letter, folder):
+        self.drives[letter] = '\\??\\' + folder
 
     def grant(self, path, sid, mask=MODIFY, inherit=3):
         pass
@@ -649,6 +686,7 @@ class Fence:
         self.how = {'console': HIDDEN}           # (how programs start in it: Fence.ways, the first that does)
         self.memory = os.path.join(folder, 'fence.json')
         self.roomed = {}                         # (agent id -> what room() did for it, once per setup of the fence)
+        self.drives = {}                         # (letter -> what give_drives found or did for it, for this run)
 
     # ---- what it is now
 
@@ -664,6 +702,8 @@ class Fence:
         if self.c:
             s.update(write=self.c['write'], read=self.c['read'], required=self.c['required'])
         s['writes'] = sorted({p for r in self.roomed.values() for p in r['writes']})   # (the settings' own holes)
+        s['drives'] = [{k: d.get(k, '') for k in ('letter', 'folder', 'agent', 'state', 'why')}
+                       for _, d in sorted(self.drives.items())]
         return s
 
     def required(self):
@@ -1018,10 +1058,26 @@ class Fence:
 
     def told(self, c):
         """What agents are told about the folders they may read (limits.told): the names at the top of the top
-        folder, listed here at your own trust, less what they never read."""
+        folder, listed here at your own trust, less what they never read; then the drive letters given for their
+        programs (give_drives)."""
         if not c.get('top'):
-            return f"The folders you may read: {'; '.join(c['read']) or 'none'}.\nYou can write only in the work folder: {c['write']}."
-        return limits.told(c['top'], c.get('see'), c['read'], c['write'], self.limits(c))
+            text = f"The folders you may read: {'; '.join(c['read']) or 'none'}.\nYou can write only in the work folder: {c['write']}."
+        else:
+            text = limits.told(c['top'], c.get('see'), c['read'], c['write'], self.limits(c))
+        return '\n'.join([text] + self.drive_lines(c))
+
+    def drive_lines(self, c):
+        """The drive letters there are for programs in the fence (give_drives), as agents are told them: those of the
+        agents in the settings, and only those that are drives for their folders now."""
+        ids = {a['id'] for a in c.get('agents') or []}
+        ok = [d for _, d in sorted(self.drives.items()) if d.get('state') in ('made', 'there') and d.get('agent') in ids]
+        if not ok:
+            return []
+        return ['Drive letters for your programs (PocketGod makes them before it starts you): '
+                + '; '.join(f'{d["letter"]} is {d["folder"]}' for d in ok) + '. Start a program kept in one of those '
+                f'folders from its letter ({ok[0]["letter"]}\\<its path in that folder>), never by its long path: inside '
+                'the fence some programs, LLVM\'s among them, stop as they start when started from below a folder the '
+                'fence can\'t list.']
 
     def write_folders(self, c, told=None):
         """FOLDERS.md in the work folder (where agents start): what they are told about the folders they may read,
@@ -1397,6 +1453,7 @@ class Fence:
                 raise OSError(f'its link {rel} would lead to {target}, which is not there')
             os.makedirs(os.path.dirname(link), exist_ok=True)
             self.os.junction(link, target)
+        self.give_drives(spec)
         done, refused, _ = self.private_opened(c)
         if done:
             names = [os.path.relpath(d, c['write']) for d in done]
@@ -1445,6 +1502,73 @@ class Fence:
         for r in out['refused']:
             self.say(f'  {spec["name"]}: not done: {r}')
         return out
+
+    def give_drives(self, spec):
+        """Before each agent starts: its drive letters (drives), each made a drive for its folder as subst makes one
+        (Win.make_drive: for this sign-in, no administrator), so a program started from the letter has a path whose
+        every folder the fence may list. Inside the fence some programs stop as they start when started from below a
+        folder it can't list: LLVM's ask Windows for their own path's long form, which takes listing each folder on
+        it (docs/fence.md, "Programs that stop as they start"). A letter that is a drive for that folder already is
+        left as it is; one that is anything else is left as it is too, and that agent still starts: said why. Not a
+        folder that is, or holds, a path agents never read, or PocketGod's own folder. The window says each when it
+        changes; /status has them all (state()["drives"])."""
+        lim = self.limits(self.c)
+        for letter, folder in (spec.get('drives') or {}).items():
+            was = self.drives.get(letter) or {}
+            d = {'letter': letter, 'folder': folder, 'agent': spec['id'], 'name': spec['name']}
+            off = ''
+            if lim.off(folder) or lim.holds(folder):
+                off = f'{folder} is, or holds, a path agents never read'
+            elif inside(self.folder, folder) or inside(folder, self.folder):
+                off = f'{folder} is, or holds, PocketGod\'s own folder'
+            elif not os.path.isdir(folder):
+                off = f'{folder} is not there'
+            else:
+                try:
+                    now = self.os.drive(letter)
+                    if not now:
+                        self.os.make_drive(letter, folder)
+                        d['state'] = 'made'
+                    elif self.drive_for(now, folder):
+                        d['state'] = was.get('state') if was.get('folder') == folder and was.get('state') in (
+                            'made', 'there') else 'there'
+                    else:
+                        off = f'{letter} is already {self.drive_shown(now)} on this computer (left as it is)'
+                except OSError as e:
+                    off = str(e)
+            if off:
+                d.update(state='off', why=off)
+            self.drives[letter] = d
+            if d == was:
+                continue
+            if d['state'] == 'made':
+                self.say(f'  {spec["name"]}: {letter} is now a drive for {folder}, until you sign out (programs '
+                         'started from it run in the fence; by their long path some stop as they start).')
+            elif d['state'] == 'there':
+                self.say(f'  {spec["name"]}: {letter} is a drive for {folder} already: kept.')
+            else:
+                self.say(f'  {spec["name"]}: {letter} not made: {off}.')
+
+    @staticmethod
+    def drive_for(now, folder):
+        """Whether a drive letter that is now (QueryDosDeviceW's words) is a drive for folder."""
+        if not now.startswith('\\??\\'):
+            return False
+        try:
+            return os.path.normcase(os.path.realpath(now[4:])) == os.path.normcase(os.path.realpath(folder))
+        except OSError:
+            return False
+
+    @staticmethod
+    def drive_shown(now):
+        """A drive letter's target, in words: a folder's path, or what kind of drive it is."""
+        if now.startswith('\\??\\'):
+            return f'a drive for {now[4:]}'
+        if now.startswith(('\\Device\\LanmanRedirector', '\\Device\\Mup', '\\Device\\WebDav')):
+            return 'a network drive'
+        if now.startswith(('\\Device\\HarddiskVolume', '\\Device\\CdRom', '\\Device\\Floppy')):
+            return 'a disk'
+        return now
 
     def private_opened(self, c, most=20000):
         """The work folder's folders that Python made private there, given the work folder's permissions again (each

@@ -174,6 +174,40 @@ Windows doesn't know that account; 1336 and 1338, its permissions are broken). A
 so too, naming the sandbox entry on the folder now and whose it is (the old fence's, PocketGod 0.0.6 to 0.0.12, or
 another app's).
 
+### Programs that stop as they start: a drive letter
+
+Some programs ask Windows, as they start, for the long form of their own path (`GetModuleFileNameW`, then
+`GetLongPathNameW`). Every program built on LLVM's start-up code does: clang, ld64.lld and most of LLVM's tools
+(clang-check and clang-repl don't). Windows finds the long form folder by folder, looking each one up in the folder
+above it, which takes listing that folder. Inside the fence a folder with another app's sandbox entry can't be listed
+(above), so for a program anywhere below one Windows refuses (error 5), and the program stops at once, in its own
+words: `<its path>: permission denied`, exit code 1. Its files are not refused, and nothing in their permissions is at
+fault: started outside the fence, it runs.
+
+The way around changes no permission: a drive letter for the program's folder. Started as `L:\bin\clang.exe`, the
+program's path holds only folders the fence may list, so Windows answers and it runs; the files it reads and writes,
+in the work folder or anywhere else, open as before.
+
+PocketGod makes the letter itself (0.0.22), from each agent's `drives` (below, "What agents need beyond the work
+folder"): before it starts that agent, each letter is made a drive for its folder as `subst` makes one
+(`DefineDosDeviceW`), for your sign-in, with no administrator; it lasts until you sign out, and programs in the fence
+see it as soon as it is made, the fence's token keeping your sign-in. Agents are told the letters with their folders
+(below, "What agents are told about their folders"), and to start the programs kept there from the letter, never by
+the long path. A program started by name is found on the `PATH`, so a `PATH` set inside the fence puts the letter's
+folder (`L:\bin`) before any other that holds it.
+
+For a program no agent's settings name, the same letter by hand, at your own trust level, not as administrator (a
+letter made as administrator is seen only by programs run as administrator):
+
+```
+subst L: "<LLVM's folder>"
+```
+
+On the PC it was built on (17 Dec 2026), at the fence's trust level: Windows refused the long form from `Downloads`
+down (the home folder can't be listed there); clang and ld64.lld, started by their own path, stopped with "permission
+denied"; from a drive letter for LLVM's folder both started, and compiled and linked a small program for an iPhone in
+the work folder's temp folder.
+
 ## What agents never read (off limits)
 
 `fence.off_limits` (the setup asks for them: `setup.md`): paths agents never read. At each start each is labelled as
@@ -207,6 +241,18 @@ You can write only in the work folder: C:\Users\me\agents\pocket-god-work.
 With `fence.see` (the names of its folders agents see), the folders instead: "The folders you may read: ...". The text
 is in `FOLDERS.md` in the work folder, in PocketGod's own agent's instructions, and wherever the settings of one of them put
 `<<folders>>` (in its `files`: the setup appends it to the file its recipe names, as `append`, once).
+
+When agents' `drives` gave drive letters (0.0.22, below), a line after, naming each letter that is a drive for its
+folder now (those of the agents in the settings; none, no line):
+
+```
+Drive letters for your programs (PocketGod makes them before it starts you): L: is C:\Users\me\agents\apps\llvm.
+Start a program kept in one of those folders from its letter (L:\<its path in that folder>), never by its long path:
+inside the fence some programs, LLVM's among them, stop as they start when started from below a folder the fence
+can't list.
+```
+
+(One line, wrapped here.)
 
 ## How it was found
 
@@ -283,7 +329,7 @@ one: its home in the work folder, its own settings written there, its own key.
 | `ready` | The path that answers (with its key) once it is up |
 | `wait` | Seconds it may take to come up (5 to 1800; 240) |
 | `allow` | The paths passed on (all, when left out) |
-| `links`, `reads`, `writes` | What its own programs need beyond the work folder (below) |
+| `links`, `reads`, `writes`, `drives` | What its own programs need beyond the work folder (below) |
 | `settings` | What the phone may change of it (0.0.18), as its recipe declares it (`agents.py`) |
 
 In `start`, `env` and the files' text, these are filled in inside the fence: `<<port>>` (a free port, picked there),
@@ -326,17 +372,19 @@ itself (as its settings say: command `<<python>>`, arguments `[<<fenced>>, "mcp"
 
 Some agents' own programs need a few things outside the work folder that the fence alone doesn't give them: to read
 the folders they run from, to find their packages where they look for them, and to change a lock or two in their
-install. Three settings of each agent's say what, and PocketGod does it before that agent starts (`Fence.room`):
+install, and to be started from a path the fence may list. Four settings of each agent's say what, and PocketGod does
+it before that agent starts (`Fence.room`):
 
 | Field | What PocketGod does |
 | --- | --- |
 | `links` | `{"<a path in the work folder>": "<a folder>"}`: a junction there to that folder (`mklink /J`, no administrator needed), made at each start when it isn't there. Programs inside read through it as they read the folder itself, and change nothing there that `writes` doesn't name. A place that holds something else, or a folder that isn't there, keeps it off, said why |
 | `reads` | `["<a folder it runs from>", ...]`: each folder there (it too, down to 3 levels, links not followed) whose permissions are its own and name no one a fenced program reads as is given your own read and run rights, `icacls "<folder>" /grant *<your SID>:(OI)(CI)RX`. You could read it already, as its owner: no one new gets anything |
 | `writes` | `["<a full path>", ...]`, with `*` and `?` as patterns: each path they match is let in to the fence's SID (modify: a folder with what is in it, a file alone) and labelled low. PocketGod's folder, and any folder holding it or the work folder, are refused, said so; a path in the work folder needs nothing. The window lists them, `/status` has them (`fence.writes`), and the phone's fence sheet says how many |
+| `drives` | `{"<a drive letter>:": "<a folder>"}` (0.0.22): each letter made a drive for that folder as `subst` makes one (`DefineDosDeviceW`, for your sign-in, no administrator; gone when you sign out), so programs started from it have a path whose every folder the fence may list ("Programs that stop as they start", above). A letter that is a drive for that folder already is kept; one that is anything else (a disk, a network drive, a drive for another folder) is left as it is, and that agent still starts. Not a folder that is, or holds, a path agents never read, or PocketGod's own folder. The window says each once, when it changes; `/status` has them all (`fence.drives`); agents are told them |
 
-The links are made at each start; the reads and writes once for each setup of the fence (each start of PocketGod, and
-`fence` typed in its window), so what appeared since (a new tool's folder, a new lease folder after an update) is
-found at the next.
+The links and drive letters are made at each start; the reads and writes once for each setup of the fence (each
+start of PocketGod, and `fence` typed in its window), so what appeared since (a new tool's folder, a new lease folder
+after an update) is found at the next.
 
 **Why `reads`: Python's private folders.** Python 3.13 and newer, on Windows, make each folder made with mode `0o700`
 private (`tempfile.mkdtemp` makes every one so, and so do some installers): its permissions are its own, naming SYSTEM,
@@ -391,8 +439,9 @@ fenced" and can't be picked for a new chat. Models (endpoints of the `chat` kind
 `unsupported`, away from Windows; `stand-in`, for the checks), `why`, `required`, `how` (the way that holds), the tests
 (each place, file, folder and key, its path, its result), the commands that run inside, the ports reached, `limits`
 (what it can't list or read, and that it could end a program), `unlisted` (the folders it can't list, each with
-another app's sandbox entry when that is why), `listed` (those you let it list) and `writes` (the paths outside the
-work folder the agents' settings let it change); while an administrator is needed,
+another app's sandbox entry when that is why), `listed` (those you let it list), `writes` (the paths outside the
+work folder the agents' settings let it change) and `drives` (0.0.22: each drive letter the agents' settings name, with
+its `folder`, its `agent`, its `state`, `made`, `there` or `off`, and `why` when off); while an administrator is needed,
 `script` (the path of `fence-admin.cmd`) and `folders`, with `state` `failed`. Each endpoint row has `fenced`. On the
 phone: Settings, Your computer, the fence's row ("Fenced", "The fence didn't hold", "The fence needs you once"), and
 its sheet (reworked in 0.0.14):

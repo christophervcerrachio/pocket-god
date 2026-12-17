@@ -2,6 +2,16 @@
 
 Each version: what changed for you. Installing and updating: the [README](README.md).
 
+## 0.0.22
+
+- **Programs that stopped as they started in the fence run there.** LLVM's tools (clang, ld64.lld and the rest) ask
+  Windows for the long form of their own path as they start. In the fence Windows can't answer for a path below a
+  folder the fence may not list (another app's sandbox entry on it), so they stopped at once with
+  `<their path>: permission denied`. Each agent's settings may now name drive letters for the folders its programs
+  are started from (`"drives": {"L:": "<a folder>"}`, from its recipe): PocketGod makes each one before it starts
+  that agent, as `subst` makes them, and tells it to start those programs from the letter (`L:\bin\clang.exe`),
+  never by the long path. No permission changes; a letter already in use is left as it is, and the window says so.
+
 ## 0.0.21
 
 - **The iPhone app starts when TrollStore installs it.** From 0.0.18 to 0.0.20, the app for an iPhone with TrollStore

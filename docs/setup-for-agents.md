@@ -145,8 +145,9 @@ start; the phone then uses no agent outside it:
 
 Each agent there must serve the chats-and-runs API (`endpoints.md`, "Agents with chats and runs") on the port it is
 given, asking for the key it is given. One whose own programs need more than the work folder (to read a Python of its
-own that its installer made private, to find its packages beside its data, to take a lock in its install) says so in
-its `links`, `reads` and `writes` (`fence.md`, "What agents need beyond the work folder"). Agents inside reach this
+own that its installer made private, to find its packages beside its data, to take a lock in its install, to start
+programs that stop as they start in the fence from a drive letter) says so in its `links`, `reads`, `writes` and
+`drives` (`fence.md`, "What agents need beyond the work folder"). Agents inside reach this
 computer's own addresses (the model server, PocketGod's door) as any program does; nothing is needed as
 administrator. Where a computer ran PocketGod 0.0.12 or before, the first start takes the old fence's entry off what
 it was let into, and may ask once for `fence-admin.cmd` to be double-clicked (the window says so). A folder in `read`
@@ -188,3 +189,5 @@ PocketGod and shown in the window:
 | The phone shows "Not fenced" | It runs outside the fence: start it inside (`fence.agents`), or set `"required": false` |
 | The window: "<name> (in the fence) didn't start", its last lines saying a file or folder was refused (`[WinError 5]`, `Access is denied`, a module not found) | Its own programs need something outside the work folder: the folders it runs from (`reads`), its packages where it looks for them (`links`), a lock or lease in its install (`writes`). Add what its lines name to its settings (`fence.md`, "What agents need beyond the work folder"); the window lists what was done |
 | The window: "<name> (in the fence) would not start: ... is there, and is not a link to ..." | Something else is at the place one of its `links` names: move it away, or name another place |
+| A program run inside stops at once with `<its path>: permission denied`, exit code 1 (clang, ld64.lld: LLVM's tools), though it starts outside | It asks Windows for its own path's long form, which the fence can't give below a folder it may not list. Give its folder a drive letter in that agent's `drives` (0.0.22, from its recipe) and start it from the letter (`L:\bin\clang.exe`): `fence.md`, "Programs that stop as they start" |
+| The window: "<name>: L: not made: ..." | That letter is already something else on this computer (left as it is), or its folder isn't there: name another letter, or free it (`subst L: /d` for one made with `subst`) |

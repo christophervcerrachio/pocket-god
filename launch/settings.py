@@ -227,8 +227,8 @@ class Settings:
         """The fence (fence.py), or None: {write, read [folders], required, agents [{id, name, start [program and
         arguments], home (a folder in the work folder), env, files, ready, wait, allow, links {a path in the work
         folder: a folder it links to}, reads [folders its programs run from], writes [paths outside the work folder
-        its programs must change: patterns]}]}. (A "strict" left from 0.0.11 is passed over: the app sandbox it
-        chose is gone.)"""
+        its programs must change: patterns], drives {a drive letter: a folder its programs are started from}]}. (A
+        "strict" left from 0.0.11 is passed over: the app sandbox it chose is gone.)"""
         self.fresh()
         f = self.data.get('fence')
         if not isinstance(f, dict):
@@ -272,6 +272,15 @@ class Settings:
                     self.note(f'fence.agents[{i}].writes: "{x}" is not a full path: left out.')
                     continue
                 writes.append(os.path.normpath(os.path.expandvars(os.path.expanduser(x))))
+            drives = {}
+            for letter, target in (a.get('drives') or {}).items() if isinstance(a.get('drives'), dict) else []:
+                d = str(letter).strip().upper().rstrip('\\/')
+                d += '' if d.endswith(':') else ':'
+                if not re.fullmatch(r'[A-Z]:', d) or not isinstance(target, str) or not os.path.isabs(
+                        os.path.expandvars(os.path.expanduser(target))):
+                    self.note(f'fence.agents[{i}].drives: "{letter}" is not a drive letter for a full path: left out.')
+                    continue
+                drives[d] = full(target)
             sets = agents.declared(a.get('settings'), self.note, f'fence.agents[{i}].settings')
             for x in sorted(set(re.findall(r'<<setting:([^<>]*)>>', json.dumps([start, env, files]))) - set(sets)):
                 self.note(f'fence.agents[{i}] ({name}) has <<setting:{x}>> in its files, but no such setting in its '
@@ -279,7 +288,8 @@ class Settings:
             found.append({'id': ident, 'name': name, 'start': list(start), 'home': home, 'env': env, 'files': files,
                           'ready': _text(a.get('ready')) or '/api/sessions?limit=1', 'wait': wait,
                           'allow': _list(a.get('allow')), 'links': links,
-                          'reads': [full(x) for x in _list(a.get('reads'))], 'writes': writes, 'settings': sets})
+                          'reads': [full(x) for x in _list(a.get('reads'))], 'writes': writes, 'drives': drives,
+                          'settings': sets})
         off = [limits.norm(x) for x in _list(f.get('off_limits'))]      # (by their words: never opened, no link followed)
         tops = [full(x) for x in _list(f.get('read'))]
         top = tops[0] if tops else ''

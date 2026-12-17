@@ -104,7 +104,9 @@ Closing the window ends both (on Windows the engine is in a job that ends with t
   found where its recipe says, installed by its installer on your yes; one with no entry in the fence yet gets its
   recipe's. One already in the fence is brought up to its recipe (0.0.16): a file it lacks added, a file the recipe
   keeps current (`"refresh": true`) made the recipe's again, an env name it lacks added, what the phone may change of
-  it (its recipe's `settings`, 0.0.18) made the recipe's, and the report says which; `--check` says what is behind. Agents whose files don't tell them their folders yet get `<<folders>>` appended to
+  it (its recipe's `settings`, 0.0.18) and the drive letters for its programs (its recipe's `drives`, 0.0.22:
+  `fence.md`, "What agents need beyond the work folder") made the recipe's, and the report says which; `--check` says
+  what is behind. Agents whose files don't tell them their folders yet get `<<folders>>` appended to
   the file their recipe names (`told_in`). Agents in the fence with no recipe are named, with whether their program is
   there.
 - **Tailscale and Serve**: found where its installers put it, signed in (its name on the tailnet), and whether Serve
@@ -156,7 +158,9 @@ a tool's, where it is and how to install it (a command, or one file fetched and 
 `recipes/README.md`. Read from `recipes/` beside `setup.cmd`, from `recipes/` in PocketGod's folder, and from the
 folders the answers (or `setup.recipes`) name. A recipe's file name is its id. Each agent's recipe may declare what
 the phone may change of it (0.0.18: its `fence.settings`, `agents.py` says how), its files taking each as
-`<<setting:ID>>` (`pc-side.md`, What each agent may do). A recipe also says where its agent keeps the skills it makes:
+`<<setting:ID>>` (`pc-side.md`, What each agent may do), and drive letters for the folders its programs are started
+from (0.0.22: its `fence.drives`, `{"L:": "<a folder>"}`, which PocketGod makes before it starts that agent: `fence.md`,
+"Programs that stop as they start"). A recipe also says where its agent keeps the skills it makes:
 in the work folder's own skills folder, `<<write>>/.agents/skills`, read there alone, with the global skills
 (`<<skills>>`) read-only to it, its files telling it so (`fence.md`, Skills made in the fence). One already in the
 fence gets this, as any change to its recipe, at the next setup.
