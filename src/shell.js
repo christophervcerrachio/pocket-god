@@ -3250,15 +3250,17 @@
     if (r.heading) line('compass', `${fixed(r.heading.magnetic, 0)}\u00b0 magnetic${r.heading.true >= 0 ? `, ${fixed(r.heading.true, 0)}\u00b0 true` : ''}`);
     if (r.pressure) line('pressure', `${fixed(r.pressure.kPa, 2)} kPa${r.pressure.relativeAltitude != null ? `, height ${r.pressure.relativeAltitude >= 0 ? '+' : ''}${fixed(r.pressure.relativeAltitude, 1)} m` : ''}`);
     if (r.steps) {
-      line('steps', `${r.steps.steps}${r.steps.since === 'midnight' || !r.steps.since ? ' today' : ''}${r.steps.meters != null ? `, ${fixed(r.steps.meters / 1000, 2)} km` : ''}${r.steps.floors != null ? `, ${r.steps.floors} floors` : ''}`);
+      line('steps', `${r.steps.steps}${r.steps.since === 'midnight' || !r.steps.since ? ' today' : ''}`);
       if (r.steps.since && r.steps.since !== 'midnight') line('', `(since ${r.steps.since})`);
     }
-    if (r.activity) line('doing', r.activity);
     if (r.light) line('light', `${fixed(r.light.lux, 0)} lux`);
     if (r.proximity) line('proximity', r.proximity.near ? 'near' : 'far');
     if (r.battery) line('battery', `${r.battery.level >= 0 ? Math.round(r.battery.level * 100) + '%' : '?'} ${r.battery.state || ''}${r.battery.lowPower ? ', Low Power' : ''}`);
     if (r.storage) line('storage', `${size(Number(r.storage.free) || 0, true)} free of ${size(Number(r.storage.total) || 0, true)}`);
-    if (r.memory) line('memory', `${size(Number(r.memory.total) || 0, true)}${r.memory.free != null ? `, ${size(Number(r.memory.free) || 0, true)} free` : ''}${r.memory.app != null ? `, ${size(Number(r.memory.app) || 0, true)} for PocketGod` : ''}`);
+    if (r.memory) {
+      line('memory', `${size(Number(r.memory.total) || 0, true)}${r.memory.free != null ? `, ${size(Number(r.memory.free) || 0, true)} free` : ''}`);
+      if (r.memory.app != null) line('', `${size(Number(r.memory.app) || 0, true)} for PocketGod`);
+    }
     if (r.thermal) line('heat', r.thermal);
     if (r.device) line('phone', [r.device.model, r.device.system].filter(Boolean).join(', '));
     if (r.missing && r.missing.length) line('not here', r.missing.join(', '));
@@ -3280,7 +3282,7 @@
     }
     const u = r.active;
     if (u) {
-      c.say(`in use: ${u.kind}${u.interface ? ` (${u.interface})` : ''}${u.metered ? ', metered' : ''}${u.down > 0 ? `, ~${Math.round(u.down / 1000)}/${Math.round((u.up || 0) / 1000)} Mbit/s` : ''}\n`);
+      c.say(`in use: ${u.kind}${u.interface ? ` (${u.interface})` : ''}${u.metered ? ', metered' : ''}\n`);
       if (u.dns && u.dns.length) c.say(`dns: ${u.dns.join(' ')}\n`);
     }
     const w = r.wifi || {};
@@ -3311,7 +3313,7 @@
     if (r.nearby && r.nearby.length) {
       c.say(`\naround it, strongest first:\n`);
       for (const n of r.nearby.slice().sort((x, y) => y.rssi - x.rssi)) {
-        c.say(`${n.ssid || '(hidden)'}  ${n.rssi} dBm${n.security ? '  ' + n.security : ''}\n  ${n.bssid || ''}  ${n.frequency || '?'} MHz${n.age > 30 ? `  ${n.age} s ago` : ''}\n`);
+        c.say(`${n.ssid || '(hidden)'}  ${n.rssi} dBm${n.security ? '  ' + n.security : ''}\n  ${n.bssid || ''}  ${n.frequency || '?'} MHz\n`);
       }
     } else if (r.nearbyWhy) c.say(`around it: ${r.nearbyWhy}\n`);
   });
@@ -3332,7 +3334,7 @@
     const { o } = opts(c.args, '');
     const r = await phoneAsk(c, 'nfc', 'You hold a tag to the phone', 'nfc', { why: 'A command in the Terminal reads a tag' }, 90);
     if (o.j) { c.say(json(r)); return 0; }
-    c.say(`${r.kind || 'tag'}${r.id ? '  ' + r.id : ''}${r.techs && r.techs.length ? '  (' + r.techs.join(' ') + ')' : ''}\n`);
+    c.say(`${r.kind || 'tag'}\n`);
     for (const x of r.records || []) c.say(`  ${x.type || 'record'}: ${x.text != null ? x.text : x.uri || x.data || ''}\n`);
   });
   cmd('notify', 'notify title [text...]: a notification on the phone', async (c) => {

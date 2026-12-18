@@ -44,7 +44,8 @@
     android:allowBackup="false"
     android:hardwareAccelerated="true"
     android:usesCleartextTraffic="true"
-    android:supportsRtl="true">
+    android:supportsRtl="true"
+    android:largeHeap="true">
     <activity
       android:name=".PocketGod"
       android:exported="true"
@@ -68,6 +69,8 @@
          on the computer read, writing only in its Downloads (java/app/pocketgod/Folder.java, Files.java). -->
     <!-- A notification one of your agents set for later (Phone.java), shown when its alarm comes. -->
     <receiver android:name=".Phone$Reminder" android:exported="false" />
+    <!-- (0.0.27) The step counter's reading at midnight, so the steps are counted from midnight, as on an iPhone. -->
+    <receiver android:name=".Phone$StepsAtMidnight" android:exported="false" />
     <provider
       android:name=".Folder"
       android:authorities="app.pocketgod.folder"

@@ -66,23 +66,23 @@ TOOL_INFO = {
         'GPS and networks. The phone may ask the user first.', {}),
     'phone_sensors': (
         "The user's phone's sensors now: how it is held and moving (tilt, turning, acceleration), its compass heading, "
-        'air pressure and relative altitude (barometer), steps (an iPhone: steps, distance and floors since midnight, '
-        'and whether it is still, walking, running, cycling or in a vehicle; Android: steps since it started), battery '
-        'level and charging, light and proximity where the phone has them, its free storage and memory, how warm it '
-        'runs, and which phone it is.', {}),
+        'air pressure and relative altitude (barometer), steps since midnight, battery level and charging, light and '
+        'proximity, its free storage and memory (the phone\'s, and what PocketGod may still use), how warm it runs, and '
+        'which phone it is. The same on an iPhone and on Android.', {}),
     'phone_network': (
         "The user's phone's network now: each connection it has (Wi-Fi, mobile data, a VPN such as Tailscale) with its "
-        'addresses; the Wi-Fi it is on (name, the access point, signal) where the phone lets an app see it; its mobile '
-        "network (operator, kind: LTE, 5G...); and, on Android, the connection in use (metered or not, its speed and DNS "
-        'servers) and the Wi-Fi networks around it. The phone may ask the user first.', {}),
+        'addresses; the connection in use (its kind, metered or not, its DNS servers); the Wi-Fi it is on (name, the '
+        'access point, signal, frequency); its mobile network (operator, kind: LTE, 5G...); and the Wi-Fi networks '
+        'around it (name, access point, signal, frequency, security). The same on an iPhone and on Android. The phone '
+        'may ask the user first.', {}),
     'phone_bluetooth': (
         "The Bluetooth Low Energy devices around the user's phone: each one's name, identifier, signal strength (RSSI), "
         "the services it offers and its maker's data, as heard over seconds (1 to 30; 8 when left out). The phone may "
         'ask the user first.', {'seconds': 'integer?'}),
     'phone_nfc': (
         "Read an NFC tag with the user's phone: the phone shows why (one line: an iPhone in its own sheet, Android in a "
-        'note) and the user holds a tag to it within a minute; its records (text, links, data) come back, with its '
-        "identifier and kinds on Android. On an iPhone this needs PocketGod's TrollStore build.", {'why': 'string?'}),
+        'note) and the user holds a tag to it within a minute; its records (text, links, data) come back. The same on an '
+        'iPhone and on Android.', {'why': 'string?'}),
     'phone_fetch': (
         "A web request made from the user's phone (its own Wi-Fi or mobile data, so it reaches the phone's local "
         'network too): url (http or https); method (GET when left out); headers (an object); body (text); save: '

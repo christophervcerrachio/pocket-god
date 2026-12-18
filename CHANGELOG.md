@@ -2,6 +2,20 @@
 
 Each version: what changed for you. Installing and updating: the [README](README.md).
 
+## 0.0.27
+
+- **The same phone on an iPhone and on Android.** Your agents and the terminal get the same readings from both, field
+  for field. An iPhone now gives the Wi-Fi networks around it (name, access point, signal, frequency, security), the
+  connection in use (its kind, whether it is metered, its DNS servers), the Wi-Fi's signal and frequency, the light
+  sensor, proximity, and the phone's free memory beside what PocketGod may still use. Android now counts steps from
+  midnight, as an iPhone does (it keeps the step counter's reading at midnight), and has more memory for the app.
+  What only one phone could give is left out on both: distance, floors and "what it is doing" (an iPhone's), link
+  speed, a scan's age and a tag's identifier and kinds (Android's).
+- **One iPhone app, for TrollStore.** `PocketGod-0.0.27.ipa` is signed with the entitlements that give it all this:
+  the Wi-Fi's name and the networks around it, NFC tags, the light sensor and more memory, still in its sandbox (never
+  0.0.20's entitlements). A tool that signs with an Apple ID (Sideloadly, AltStore) can't give these, so it is no
+  longer served.
+
 ## 0.0.26
 
 - **The terminal is a whole shell now, still inside PocketGod's own folder.** Functions, arrays (`a=(x y)`,

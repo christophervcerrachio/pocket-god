@@ -4340,8 +4340,7 @@ function sensesText(a) {
   if (a.battery) lines.push(`Battery: ${a.battery.level >= 0 ? Math.round(a.battery.level * 100) + '%' : 'unknown'}, ${a.battery.state || 'unknown'}` + (a.battery.lowPower != null ? `; Low Power Mode ${a.battery.lowPower ? 'on' : 'off'}.` : '.'));
   if (a.light) lines.push(`Light: ${Math.round(a.light.lux)} lux.`);
   if (a.proximity) lines.push(`Proximity: ${a.proximity.near ? 'something near the screen' : 'nothing near the screen'}.`);
-  if (a.steps) lines.push(`Steps since ${a.steps.since || 'midnight'}: ${a.steps.steps}` + (a.steps.meters != null ? `, ${(a.steps.meters / 1000).toFixed(2)} km` : '') + (a.steps.floors != null ? `, ${a.steps.floors} floors up` : '') + '.');
-  if (a.activity) lines.push(`Moving now: ${a.activity}.`);
+  if (a.steps) lines.push(`Steps since ${a.steps.since || 'midnight'}: ${a.steps.steps}.`);
   if (a.storage) lines.push(`Storage: ${sizeText(a.storage.free)} free of ${sizeText(a.storage.total)}.`);
   if (a.memory) lines.push(`Memory: ${sizeText(a.memory.total)} in the phone` + (a.memory.free != null ? `, ${sizeText(a.memory.free)} free` : '') + (a.memory.app != null ? `; PocketGod may use ${sizeText(a.memory.app)} more.` : '.'));
   if (a.device) lines.push(`Phone: ${[a.device.model, a.device.system].filter(Boolean).join(', ')}` + (a.thermal ? `; heat ${a.thermal}.` : '.'));
@@ -4357,17 +4356,17 @@ function networkText(a) {
   }
   const u = a.active;
   if (u) lines.push(`In use now: ${u.kind}${u.interface ? ` (${u.interface})` : ''}${u.metered === false ? ', not metered' : u.metered ? ', metered' : ''}`
-    + (u.down > 0 ? `, about ${Math.round(u.down / 1000)} Mbit/s down and ${Math.round((u.up || 0) / 1000)} up` : '') + (u.dns && u.dns.length ? `; DNS ${u.dns.join(', ')}` : '') + '.');
+    + (u.dns && u.dns.length ? `; DNS ${u.dns.join(', ')}` : '') + '.');
   const w = a.wifi;
   if (w) {
-    if (w.ssid || w.bssid) lines.push(`Wi-Fi: ${w.ssid ? `\u201c${w.ssid}\u201d` : 'a network'}${w.bssid ? `, access point ${w.bssid}` : ''}${w.rssi != null ? `, signal ${w.rssi} dBm` : ''}${w.frequency ? `, ${w.frequency} MHz` : ''}${w.speed ? `, ${w.speed} Mbit/s` : ''}.`);
+    if (w.ssid || w.bssid) lines.push(`Wi-Fi: ${w.ssid ? `\u201c${w.ssid}\u201d` : 'a network'}${w.bssid ? `, access point ${w.bssid}` : ''}${w.rssi != null ? `, signal ${w.rssi} dBm` : ''}${w.frequency ? `, ${w.frequency} MHz` : ''}.`);
     else if (w.why) lines.push(`Wi-Fi: ${w.why}`);
   }
   const m = a.mobile;
   if (m) lines.push(`Mobile network: ${[m.operator, (m.kinds || []).join(' and '), m.country].filter(Boolean).join(', ') || 'none seen'}.`);
   if (a.nearby && a.nearby.length) {
     lines.push(`Wi-Fi networks around it (${a.nearby.length}):`);
-    for (const n of a.nearby.slice().sort((x, y) => y.rssi - x.rssi).slice(0, 60)) lines.push(`  ${n.ssid ? `\u201c${n.ssid}\u201d` : '(hidden)'} ${n.bssid || ''}, ${n.rssi} dBm, ${n.frequency} MHz${n.security ? ', ' + n.security : ''}${n.age > 30 ? `, heard ${n.age} s ago` : ''}`);
+    for (const n of a.nearby.slice().sort((x, y) => y.rssi - x.rssi).slice(0, 60)) lines.push(`  ${n.ssid ? `\u201c${n.ssid}\u201d` : '(hidden)'} ${n.bssid || ''}, ${n.rssi} dBm, ${n.frequency} MHz${n.security ? ', ' + n.security : ''}`);
   } else if (a.nearbyWhy) lines.push(`Wi-Fi networks around it: ${a.nearbyWhy}`);
   if (a.missing && a.missing.length) lines.push(`Not readable here: ${a.missing.join('; ')}.`);
   return lines.join('\n') || 'The phone said nothing of its network.';
@@ -4387,7 +4386,7 @@ function bluetoothText(a, seconds) {
   return lines.join('\n');
 }
 function nfcText(a) {
-  const lines = [`A tag: ${[a.kind, a.id ? `identifier ${a.id}` : '', a.techs && a.techs.length ? `kinds ${a.techs.join(' ')}` : ''].filter(Boolean).join(', ') || 'read'}.`];
+  const lines = [`A tag: ${a.kind || 'read'}.`];
   for (const r of a.records || []) lines.push(`  ${r.type || 'a record'}: ${r.text != null ? r.text : r.uri || r.data || ''}`);
   if (!(a.records || []).length) lines.push('  No records on it (an empty tag, or one this phone reads only by its identifier).');
   return lines.join('\n');

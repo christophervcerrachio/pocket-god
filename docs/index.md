@@ -14,7 +14,7 @@ over your private [Tailscale](https://tailscale.com) network. No cloud, no accou
 - **Any model server that speaks OpenAI's API**, as most local model servers do, and any agent that keeps chats and
   runs. Nothing in it is tied to one model or one agent.
 - **iPhone (iOS 16 and newer) and Android (10 and newer)**: each app built from the source for your phone's model and
-  its iOS or Android version, the iPhone's without Xcode (sideloaded), the Android's without Android Studio.
+  its iOS or Android version, the iPhone's without Xcode (installed with TrollStore), the Android's without Android Studio.
 - **Your computer: Windows, macOS or Linux**, with Python 3.10 or newer and nothing to install.
 - **The fence** (Windows): every agent the phone uses runs at low trust with a write-restricted token, changing
   nothing outside one work folder, proven at each start.
@@ -38,7 +38,7 @@ over your private [Tailscale](https://tailscale.com) network. No cloud, no accou
   "description": "A phone app for the local LLMs and AI agents on your own computer, private over Tailscale.",
   "applicationCategory": "UtilitiesApplication",
   "operatingSystem": "iOS 16, Android 10",
-  "softwareVersion": "0.0.26",
+  "softwareVersion": "0.0.27",
   "license": "https://opensource.org/licenses/MIT",
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
   "codeRepository": "https://github.com/christophervcerrachio/pocket-god",

@@ -29,10 +29,22 @@ install) that is your phone's only way in. It works with any model server that s
 servers do, and with any agent that keeps chats and runs. Nothing in it is tied to one model or one agent.
 
 > [!NOTE]
-> PocketGod is young (version 0.0.26): built first for one person's computer and phones, then shared. Expect rough
+> PocketGod is young (version 0.0.27): built first for one person's computer and phones, then shared. Expect rough
 > edges, and say what you find in an issue.
 
-### 🆕 New in 0.0.26
+### 🆕 New in 0.0.27
+
+- **The same phone on an iPhone and on Android**: your agents and the terminal get the same readings from both, field
+  for field. The iPhone now gives the Wi-Fi networks around it, the connection in use with its DNS, light, proximity
+  and free memory; Android counts steps from midnight. What only one phone could give is left out on both.
+  [How](docs/phone-files.md#what-each-agent-may-use-0025)
+- **One iPhone app, for TrollStore**, signed with the entitlements that give it all this, still in its sandbox.
+  Sideloading with an Apple ID can't give them, so it is no longer served. [How](#iphone)
+
+New in 0.0.26: the phone's terminal is a whole shell (bash's language, 152 commands); every sensor of the phone for
+your agents (its network, the Bluetooth devices around it, NFC tags, steps, memory); a web request gives every header.
+
+<details><summary>0.0.26 in full</summary>
 
 - **The phone's terminal is a whole shell**, still inside PocketGod's own folder: functions, arrays, `case`, `[[ ]]`,
   `for ((...))`, jobs, traps, `set -euo pipefail`, every `${...}` form, and 152 commands, `bc`, `dig`, `join`, `split`
@@ -41,7 +53,9 @@ servers do, and with any agent that keeps chats and runs. Nothing in it is tied 
   (connections and addresses, the Wi-Fi it is on; on Android the Wi-Fi around it), the Bluetooth devices around it,
   an NFC tag you hold to it, its steps and memory. [How](docs/phone-files.md#what-each-agent-may-use-0025)
 - **Two iPhone apps**: the one you know, and one for TrollStore with three entitlements only TrollStore can give
-  (the Wi-Fi's name, NFC tags, more memory), still in its sandbox. [How](#iphone)
+  (the Wi-Fi's name, NFC tags, more memory), still in its sandbox.
+
+</details>
 
 New in 0.0.25: a terminal on your phone; your phone for your agents, as far as you let each one (where it is, its
 sensors, a web request from it, a photo you take, a recording, a notification, opening a link or a file); an app to
@@ -84,8 +98,8 @@ for your phone's model and its iOS or Android version.
 
 | For | What you make | How |
 | --- | --- | --- |
-| iPhone, iOS 16 or newer | `dist/PocketGod-0.0.26.ipa`, for your iPhone and its iOS | [Name it in `devices.json`](#-built-for-your-phone), then `npm run build` and `npm run ipa` (LLVM 15 or newer; no Mac, no Xcode). Then [sideload it](#iphone) |
-| Android 10 or newer | `dist/PocketGod-0.0.26.apk`, for your phone and its Android | Name it in `devices.json`, then `npm run build` and `npm run apk` (the Android SDK's build tools and a JDK; no Android Studio). Then [install it](#android) |
+| iPhone, iOS 16 or newer | `dist/PocketGod-0.0.27.ipa`, for your iPhone and its iOS | [Name it in `devices.json`](#-built-for-your-phone), then `npm run build` and `npm run ipa` (LLVM 15 or newer; no Mac, no Xcode). Then [sideload it](#iphone) |
+| Android 10 or newer | `dist/PocketGod-0.0.27.apk`, for your phone and its Android | Name it in `devices.json`, then `npm run build` and `npm run apk` (the Android SDK's build tools and a JDK; no Android Studio). Then [install it](#android) |
 | Your computer: Windows, macOS or Linux | This repository ([zip](https://github.com/christophervcerrachio/pocket-god/archive/refs/heads/main.zip), or `git clone`) | Python 3.10 or newer; nothing to install |
 
 How, step by step: [Building from source](#-building-from-source) and [docs/building.md](docs/building.md).
@@ -158,22 +172,16 @@ and ask me before anything that needs an administrator or installs something.
 
 ### iPhone
 
-The `.ipa` you built (`dist/`) is unsigned, for sideloading, and installs on the iOS your
-[`devices.json`](#-built-for-your-phone) names and newer. Either:
-
-- install it with a tool that signs it with your own Apple ID as it installs it (Sideloadly, AltStore and the like), or
-- open it in TrollStore.
-
-It is the same `.ipa` either way: it asks for no entitlements, and runs in its sandbox like an app from the App Store.
-
-With TrollStore you may install `PocketGod-0.0.26-TrollStore.ipa` instead (made where rcodesign is: see
-[building](docs/building.md)): the same app with three entitlements only TrollStore can give it, so it can tell your
-agents the Wi-Fi's name and read NFC tags, and has more memory for large files. It still runs in its sandbox, so
-either one installs over the other, settings and chats kept.
+The `.ipa` you built (`dist/`) installs on the iOS your [`devices.json`](#-built-for-your-phone) names and newer,
+with [TrollStore](https://github.com/opa334/TrollStore): open it there. It is signed with entitlements only TrollStore
+keeps (the Wi-Fi's name and the networks around it, NFC tags, the light sensor, more memory), so your iPhone gives your
+agents what an Android phone does. It runs in its sandbox, like an app from the App Store, so a new version installs
+over the old one with your settings and chats kept. A tool that signs with an Apple ID (Sideloadly, AltStore) can't
+give those entitlements, so PocketGod no longer serves one.
 
 ### Android
 
-1. Copy the `.apk` you built (`dist/PocketGod-0.0.26.apk`) to the phone (a cable, a cloud drive, or the phone's
+1. Copy the `.apk` you built (`dist/PocketGod-0.0.27.apk`) to the phone (a cable, a cloud drive, or the phone's
    browser).
 2. Open it. Android asks once to let that app (Files, or the browser) install apps: allow it.
 3. Install, and open **PocketGod**.
@@ -393,8 +401,7 @@ endpoints its settings name.
 model servers do. PocketGod finds the ones running on the usual ports by itself.
 
 **Do I need a Mac, Xcode or an Apple developer account?** No. The iPhone app is built without Xcode, with LLVM alone,
-and comes unsigned: sideload it with a tool that signs it with your own Apple ID, or open it on an iPhone that installs
-unsigned apps.
+and signed by rcodesign for TrollStore, which installs it on your iPhone.
 
 **Does it work away from home?** Yes: wherever your phone and your computer are both on your tailnet, and your computer
 is awake with PocketGod's window open.

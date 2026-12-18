@@ -1,22 +1,16 @@
 /**
- * The app for an iPhone, as two .ipa files beside the page they carry: dist/PocketGod-<version>.ipa, to sideload or
- * install with TrollStore, and (0.0.26) dist/PocketGod-<version>-TrollStore.ipa, the same app signed with three
- * entitlements only TrollStore can give it (ios/trollstore-build.entitlements): the Wi-Fi's name, NFC tags, and a
- * higher memory limit for the app itself (large files read or kept: the page's own memory is WebKit's).
+ * The app for an iPhone, one .ipa beside the page it carries: dist/PocketGod-<version>.ipa, for TrollStore (0.0.27:
+ * Sideloadly and the like are no longer served; an Apple ID's signing can't give what TrollStore does). It is signed,
+ * ad hoc, by rcodesign (on the PATH, or named by RCODESIGN) with the entitlements in ios/trollstore-build.entitlements,
+ * which TrollStore keeps: the Wi-Fi's name and the networks around it, NFC tags, the light sensor, and a higher memory
+ * limit for the app itself. They keep its sandbox: never 0.0.20's (no-sandbox, platform-application,
+ * AppDataContainers), with which the app read its settings from outside its container and its page stopped once it had
+ * loaded. So the phone does with it what Android's app does (docs/app.md, In 0.0.27).
  *
  *   npm run build && npm run ipa
  *
- * The .ipa is unsigned (the linker's own ad hoc signature, with no entitlements), for an iPhone that installs unsigned
- * .ipa files (iOS 16.4 or newer), TrollStore among them, or for a tool that signs as it installs (Sideloadly, AltStore
- * and the like) with the Apple ID it's given. The same .ipa for each: the app runs in its sandbox, as an app from the
- * App Store does. (From 0.0.18 to 0.0.20 an iPhone with TrollStore had its app signed by rcodesign with TrollStore's
- * unsandboxing entitlements; without its sandbox the app read its settings from outside its container, and its page
- * stopped once it had loaded: 0.0.21 signs none in.) The TrollStore one (0.0.26) keeps its sandbox: its three
- * entitlements only let iOS tell it the Wi-Fi's name, read NFC tags and give it more memory, signed in ad hoc by
- * rcodesign (on the PATH, or named by RCODESIGN), which TrollStore keeps; a tool that signs with an Apple ID can't give
- * them. In it is a small iPhone app that
- * shows the page full screen (ios/app.c), the page itself, and the app's icon at the two sizes an iPhone shows it
- * (ios/AppIcon60x60 at 2x and 3x).
+ * In it is a small iPhone app that shows the page full screen (ios/app.c), the page itself, and the app's icon at the
+ * two sizes an iPhone shows it (ios/AppIcon60x60 at 2x and 3x).
  *
  * The app is built by an open-source compiler and linker, LLVM's clang and ld64.lld (version 15 or newer: on the PATH,
  * or named by CLANG and LD64), against the few parts of iOS it uses, declared by hand (ios/system.h and the stubs in
@@ -25,8 +19,8 @@
  * Where LLVM isn't installed (a computer without it: the build there runs this step too), the .ipa made elsewhere is
  * kept, but only if it was made from these same files
  * (dist/PocketGod-<version>.ipa.inputs, written beside it, holds their fingerprint) and carries this very page;
- * otherwise it stops and says what differs. The TrollStore one likewise; where rcodesign alone is missing, the plain
- * .ipa is made, and the TrollStore one kept if it was made elsewhere from these files, else not made (said so).
+ * otherwise it stops and says what differs. Where rcodesign alone is missing, the same: kept if made elsewhere from
+ * these files, else it stops and says how to get rcodesign.
  *
  * Made as the author's earlier iPhone app is made, less what was that app's own and the Xcode route for App Store
  * Connect, which this app never goes to.
@@ -63,7 +57,6 @@ try {
 }
 
 const out = join(root, 'dist', `${NAME}-${version}.ipa`);
-const outTroll = join(root, 'dist', `${NAME}-${version}-TrollStore.ipa`);
 const inputsFile = `${out}.inputs`;
 const ENTITLEMENTS = join(root, 'ios', 'trollstore-build.entitlements');
 
@@ -95,8 +88,7 @@ function here(tool) {
   }
 }
 
-/** The tools it is made with: LLVM's compiler and linker; and rcodesign, which signs the TrollStore one's entitlements
- *  in (without it, the plain .ipa alone is made: it installs with TrollStore too). */
+/** The tools it is made with: LLVM's compiler and linker; and rcodesign, which signs its entitlements in. */
 const CLANG = process.env.CLANG ?? 'clang';
 const LD64 = process.env.LD64 ?? 'ld64.lld';
 const RCODESIGN = process.env.RCODESIGN ?? 'rcodesign';
@@ -110,18 +102,10 @@ function madeElsewhere(file) {
   const carried = unzipEntry(readFileSync(file), `Payload/${NAME}.app/index.html`);
   return !!carried && carried.equals(page);
 }
-const trollKept = !hasSigner && madeElsewhere(outTroll);
-/** What becomes of the TrollStore .ipa where rcodesign isn't. */
-const trollSaid = () => (trollKept ? `dist/${NAME}-${version}-TrollStore.ipa, made elsewhere from these same files and carrying this page, is kept.`
-  : existsSync(outTroll) ? `dist/${NAME}-${version}-TrollStore.ipa was made from other files or another page, and was left as it is: don't install it. ${RCODESIGN_HELP}`
-    : `rcodesign isn't on this computer: dist/${NAME}-${version}-TrollStore.ipa (its Wi-Fi name, NFC and memory entitlements) isn't made; the plain .ipa installs with TrollStore too. ${RCODESIGN_HELP}`);
-
-if (!hasLlvm) {
-  const what = 'LLVM\'s clang and ld64.lld aren\'t on this computer';
+if (!hasLlvm || !hasSigner) {
+  const what = !hasLlvm ? 'LLVM\'s clang and ld64.lld aren\'t on this computer' : 'rcodesign isn\'t on this computer';
   if (madeElsewhere(out)) {
     console.log(`${what}: dist/${NAME}-${version}.ipa, made elsewhere from these same files and carrying this page, is kept.`);
-    if (madeElsewhere(outTroll)) console.log(`So is dist/${NAME}-${version}-TrollStore.ipa.`);
-    else console.log(trollSaid());
     process.exit(0);
   }
   const made = existsSync(out) ? readFileSync(out) : null;
@@ -129,7 +113,7 @@ if (!hasLlvm) {
   console.error(`${what}, and dist/${NAME}-${version}.ipa can't be kept: `
     + (!made ? 'there is none.' : !carried || !carried.equals(page) ? 'it carries another page than dist/index.html.'
       : 'it was made from other files than these, or for another iPhone (devices.json).')
-    + ` ${LLVM_HELP}`);
+    + ` ${!hasLlvm ? LLVM_HELP : RCODESIGN_HELP}`);
   process.exit(1);
 }
 
@@ -154,21 +138,17 @@ const work = mkdtempSync(join(tmpdir(), 'pocket-god-ipa-'));
 const object = join(work, 'app.o');
 const executable = join(work, NAME);
 const signed = join(work, `${NAME}-signed`);
-let program, programTroll;
+let program;
 try {
   run(CLANG, ['-target', `arm64-apple-ios${OLDEST}`, '-O2', '-ffreestanding', '-nostdlibinc', '-fno-stack-protector', '-Wall', '-Wextra', '-Werror', '-c', join(root, 'ios', 'app.c'), '-o', object], LLVM_HELP);
   const stubs = ['libSystem', 'libobjc', 'UIKit', 'WebKit', 'CoreMotion', 'CoreLocation', 'UserNotifications'].map((name) => join(root, 'ios', 'sdk', `${name}.tbd`));
-  // Signed for no one, and asking nothing (no entitlements): the phone's sideloading tool signs it again, or the phone
-  // takes it as it is.
+  // Linked with the linker's own ad hoc signature, then signed again with the entitlements (below).
   run(LD64, ['-arch', 'arm64', '-platform_version', 'ios', OLDEST, OLDEST, '-dead_strip', '-adhoc_codesign', '-o', executable, object, ...stubs], LLVM_HELP);
-  program = readFileSync(executable);
-  // For TrollStore (0.0.26): the same program signed again, ad hoc, with its three entitlements (as XML and as DER, as
-  // iOS reads them). "@main:" says they are the app's own, so a Windows path's drive letter can't be read as where they
-  // go (rcodesign reads what comes before the first colon so); its help's "main:" signs them into nothing.
-  if (hasSigner) {
-    run(RCODESIGN, ['sign', '--binary-identifier', BUNDLE, '--entitlements-xml-file', `@main:${ENTITLEMENTS}`, executable, signed], RCODESIGN_HELP, true);
-    programTroll = readFileSync(signed);
-  }
+  // For TrollStore: the program signed again, ad hoc, with its entitlements (as XML and as DER, as iOS reads them).
+  // "@main:" says they are the app's own, so a Windows path's drive letter can't be read as where they go (rcodesign
+  // reads what comes before the first colon so); its help's "main:" signs them into nothing.
+  run(RCODESIGN, ['sign', '--binary-identifier', BUNDLE, '--entitlements-xml-file', `@main:${ENTITLEMENTS}`, executable, signed], RCODESIGN_HELP, true);
+  program = readFileSync(signed);
 } finally {
   rmSync(work, { recursive: true, force: true });
 }
@@ -228,6 +208,7 @@ const info = plist({
   NSLocalNetworkUsageDescription: 'PocketGod reaches devices on your network only for a web request one of your agents makes, when you let it.',
   // (0.0.26) The Bluetooth devices around the phone, and an NFC tag held to it, when one of your agents asks and you let it.
   NSBluetoothAlwaysUsageDescription: 'PocketGod looks for the Bluetooth devices around you only when you let one of your agents ask.',
+  // (0.0.27) The light sensor and the networks around it are read without a question (TrollStore's entitlements).
   NFCReaderUsageDescription: 'PocketGod reads a tag you hold to the phone, for one of your agents, only when you let it.',
   // A web request your agents make from the phone may be to a plain http address (a device on your network, say).
   NSAppTransportSecurity: { NSAllowsArbitraryLoads: true },
@@ -252,11 +233,6 @@ const files = (exe) => [
   ...ICONS.map((name) => ({ name: `${app}${name}`, data: readFileSync(join(root, 'ios', name)), mode: 0o100644 })),
 ];
 writeFileSync(out, zip([{ name: 'Payload/' }, { name: app }, ...files(program)]));
-if (programTroll) writeFileSync(outTroll, zip([{ name: 'Payload/' }, { name: app }, ...files(programTroll)]));
 writeFileSync(inputsFile, `${fingerprint()}\nThe fingerprint of the files ${NAME} ${version}'s app was made from (scripts/build-ipa.mjs).\n`);
 console.log(`dist/${NAME}-${version}.ipa  ${(statSync(out).size / 1024).toFixed(0)} kB: for ${phone.model}, iOS ${OLDEST} or newer, `
-  + 'unsigned, for sideloading or TrollStore');
-if (programTroll) {
-  console.log(`dist/${NAME}-${version}-TrollStore.ipa  ${(statSync(outTroll).size / 1024).toFixed(0)} kB: the same, signed with the Wi-Fi's `
-    + 'name, NFC tags and more memory, for TrollStore');
-} else console.log(trollSaid());
+  + 'for TrollStore, signed with its entitlements (ios/trollstore-build.entitlements)');

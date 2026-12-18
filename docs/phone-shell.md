@@ -75,11 +75,11 @@ item (below); `-j` prints the app's whole answer as JSON, for `jq`.
 | Command | Item | What it prints |
 | --- | --- | --- |
 | `location` | Location | latitude, longitude, how close, altitude, speed (km/h), heading |
-| `sensors` | Sensors and battery | gravity, acceleration, rotation, compass, air pressure, steps (an iPhone: since midnight, with km and floors; Android: since the phone started), what an iPhone is doing (still, walking, running, cycling, in a vehicle), light and proximity (Android), battery, storage, memory, heat, which phone, and what it can't read now |
+| `sensors` | Sensors and battery | gravity, acceleration, rotation, compass, air pressure, steps since midnight, light and proximity, battery, storage, memory (the phone's total and free, and what PocketGod may still use, on its own line), the same on both phones since 0.0.27, heat, which phone, and what it can't read now |
 | `battery` | Sensors and battery | how full, charging or not, Low Power Mode |
-| `network` | Network and Wi-Fi | each connection (Wi-Fi, mobile data, VPN, hotspot...) and its addresses; on Android the one in use (metered or not, its speed, its DNS servers); the Wi-Fi it is on; its mobile network |
+| `network` | Network and Wi-Fi | each connection (Wi-Fi, mobile data, VPN, hotspot...) and its addresses; the one in use and its DNS servers; the Wi-Fi it is on, with its signal; its mobile network |
 | `ifconfig [name]`, `ip a` | Network and Wi-Fi | the connections as those commands print them (`inet ... netmask 0xffffff00`, `inet6 ... prefixlen 64`; `inet 192.168.1.23/24`) |
-| `wifi` | Network and Wi-Fi | the Wi-Fi it is on (name, access point, signal, band); on Android the networks around it too, strongest first (an iPhone lets no app list them: it says so) |
+| `wifi` | Network and Wi-Fi | the Wi-Fi it is on (name, access point, signal, band); the networks around it too, strongest first, on both phones since 0.0.27 (an iPhone through MobileWiFi's scan, which TrollStore's entitlement opens) |
 | `bluetooth [seconds]` | Bluetooth | the Bluetooth Low Energy devices heard, strongest first: signal (dBm), identifier (an iPhone gives each its own; Android the address), name, services, maker's data |
 | `nfc` | NFC tags | one tag held to the phone within a minute (an iPhone shows its sheet, Android a note): its records (links, text, data); on Android its identifier and kinds too. An iPhone needs PocketGod's TrollStore build (`app.md`) |
 | `notify title [text]` | Notifications | a notification now |

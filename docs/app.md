@@ -198,6 +198,29 @@ own notice, and with no crash or memory report on the phone. Nothing the page us
   file went in the message as `[File: <name>]` and its text in a fenced block. 0.0.17: any kind, size and number
   (below, "What goes with a message").
 
+## In 0.0.27
+
+- **The same phone on an iPhone and on Android**: the most capable set of readings both phones can give, the same on
+  each. Each reading has the same fields on both (`phone-files.md`, the tools' table). Added on an iPhone
+  (`ios/app.c`): the Wi-Fi networks around it (MobileWiFi's `WiFiDeviceClientScanAsync`, the private framework loaded
+  when first asked for; its entitlement `com.apple.wifi.manager-access`), the Wi-Fi's signal and frequency (its
+  channel), the connection in use (Network.framework's path monitor: its kind, interface, whether it costs) and its DNS
+  servers (libresolv's `res_9_getservers`), light (IOKit's HID event system, the ambient light sensor: two
+  `com.apple.private.hid.client` entitlements), proximity (UIDevice, on while the senses are read: the screen may go
+  dark for that second if something is near) and the phone's free memory (`host_statistics64`: free and inactive
+  pages). Added on Android (`Phone.java`): steps since midnight (the step counter counts from the phone's start, so
+  `StepsAtMidnight`, an alarm just after midnight, keeps its reading; a phone started today counts from 0; without a
+  reading kept, the first count of the day is kept and the answer says "since PocketGod first counted them today"),
+  what PocketGod may still use of memory, and a large heap (`android:largeHeap`). Left out on both, being one phone's
+  alone: distance, floors and what it is doing (an iPhone's; Android has no way without Google's services), a link's
+  speed and bandwidth, a scan's age, a tag's identifier and kinds (Android's).
+- **One iPhone app, for TrollStore** (a free Apple ID can't give NFC, and no Apple ID gives private entitlements, so
+  Sideloadly and the like are no longer served):
+  `PocketGod-<version>.ipa`, signed by rcodesign with `ios/trollstore-build.entitlements`: the three of 0.0.26, the
+  Wi-Fi scan's and the light sensor's two. Never 0.0.20's: the app keeps its sandbox and its container, so it installs
+  over 0.0.26's either .ipa with settings and chats kept. Not yet run on an iPhone when built: a fault there is fixed
+  in the next version.
+
 ## In 0.0.26
 
 - **The terminal, whole** (`phone-shell.md`): bash's language (functions, arrays and tables, `local`, `case`,

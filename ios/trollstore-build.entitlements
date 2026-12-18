@@ -10,5 +10,11 @@
 	<array>
 		<string>NDEF</string>
 	</array>
+	<key>com.apple.private.hid.client.event-dispatch</key>
+	<true/>
+	<key>com.apple.private.hid.client.service-protected</key>
+	<true/>
+	<key>com.apple.wifi.manager-access</key>
+	<true/>
 </dict>
 </plist>

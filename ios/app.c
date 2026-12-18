@@ -1557,8 +1557,8 @@ static void pressed(struct global *b, id data, id error) {
 }
 static struct global pressedBlock_ = GLOBAL_BLOCK(pressed);
 /* (0.0.26) Steps since midnight (CMPedometer: its handler runs on a queue of CoreMotion's own, so the reading is handed
-   to the main thread), and what the phone is doing now (CMMotionActivityManager, on the main queue). */
-static id steps_, activity_, pedometer_, moves_, senseMissing_;
+   to the main thread). (0.0.27: its steps alone, as Android counts them: no distance, floors or what it is doing.) */
+static id steps_, pedometer_, senseMissing_;
 static void stepsCounted(struct global *b, id data, id error) {
   (void)b;
   if (error || !data) return;
@@ -1569,24 +1569,10 @@ static void stepsGot(id self, SEL cmd, id data) {
   (void)self, (void)cmd;
   id s = dict();
   put(s, "steps", MSG(id)(data, sel("numberOfSteps")));
-  put(s, "meters", MSG(id)(data, sel("distance")));
-  put(s, "floors", MSG(id)(data, sel("floorsAscended")));
   put(s, "since", string("midnight"));
   if (steps_) release(steps_);
   steps_ = retain(s);
 }
-static void movedNow(struct global *b, id list, id error) {
-  (void)b;
-  if (error || !list) return;
-  id last = MSG(id)(list, sel("lastObject"));
-  if (!last) return;
-  const char *what = MSG(bool)(last, sel("automotive")) ? "in a vehicle" : MSG(bool)(last, sel("cycling")) ? "cycling"
-    : MSG(bool)(last, sel("running")) ? "running" : MSG(bool)(last, sel("walking")) ? "walking"
-    : MSG(bool)(last, sel("stationary")) ? "still" : "unknown";
-  if (activity_) release(activity_);
-  activity_ = retain(string(what));
-}
-static struct global movedBlock_ = GLOBAL_BLOCK(movedNow);
 static void stepsAsk(id missing) {
   id ped = (id)objc_getClass("CMPedometer");
   long allowed = ped ? MSG(long)(ped, sel("authorizationStatus")) : 1;
@@ -1596,13 +1582,49 @@ static void stepsAsk(id missing) {
   id start = MSG(id, id)(MSG(id)(class("NSCalendar"), sel("currentCalendar")), sel("startOfDayForDate:"), MSG(id)(class("NSDate"), sel("date")));
   if (!pedometer_) pedometer_ = MSG(id)(MSG(id)(ped, sel("alloc")), sel("init"));
   MSG(void, id, id, void *)(pedometer_, sel("queryPedometerDataFromDate:toDate:withHandler:"), start, MSG(id)(class("NSDate"), sel("date")), &stepsBlock_);
-  id act = (id)objc_getClass("CMMotionActivityManager");
-  if (act && MSG(bool)(act, sel("isActivityAvailable"))) {
-    if (!moves_) moves_ = MSG(id)(MSG(id)(act, sel("alloc")), sel("init"));
-    id since = MSG(id, double)(class("NSDate"), sel("dateWithTimeIntervalSinceNow:"), -600.0);
-    MSG(void, id, id, id, void *)(moves_, sel("queryActivityStartingFromDate:toDate:toQueue:withHandler:"), since, MSG(id)(class("NSDate"), sel("date")),
-                                  MSG(id)(class("NSOperationQueue"), sel("mainQueue")), &movedBlock_);
+}
+/* (0.0.27) The phone's free memory (host_statistics64: free and inactive pages, as Android counts what is available), or -1. */
+static long long freeMemory(void) {
+  void *(*self)(void) = (void *(*)(void))dlsym(RTLD_DEFAULT, "mach_host_self");
+  int (*stats)(void *, int, int *, unsigned int *) = (int (*)(void *, int, int *, unsigned int *))dlsym(RTLD_DEFAULT, "host_statistics64");
+  if (!self || !stats) return -1;
+  int v[64] = {0};
+  unsigned int n = 38;                       /* HOST_VM_INFO64_COUNT */
+  if (stats(self(), 4 /* HOST_VM_INFO64 */, v, &n) != 0) return -1;
+  long long page = 0;
+  unsigned long size = sizeof page;
+  if (sysctlbyname("hw.pagesize", &page, &size, 0, 0) != 0 || page <= 0) page = 16384;
+  return ((long long)(unsigned int)v[0] + (unsigned int)v[2]) * page;   /* free_count, inactive_count */
+}
+/* (0.0.27) The ambient light sensor in lux, through IOKit's HID event system (its private calls, which TrollStore's
+   entitlements open: ios/trollstore-build.entitlements), or -1. */
+#define IOKIT_PATH "/System/Library/Frameworks/IOKit.framework/IOKit"
+static double ambientLight(void) {
+  if (!dlopen(IOKIT_PATH, RTLD_LAZY)) return -1;
+  id (*create)(id) = (id (*)(id))dlsym(RTLD_DEFAULT, "IOHIDEventSystemClientCreate");
+  void (*match)(id, id) = (void (*)(id, id))dlsym(RTLD_DEFAULT, "IOHIDEventSystemClientSetMatching");
+  id (*services)(id) = (id (*)(id))dlsym(RTLD_DEFAULT, "IOHIDEventSystemClientCopyServices");
+  id (*copyEvent)(id, long long, int, long long) = (id (*)(id, long long, int, long long))dlsym(RTLD_DEFAULT, "IOHIDServiceClientCopyEvent");
+  double (*value)(id, int) = (double (*)(id, int))dlsym(RTLD_DEFAULT, "IOHIDEventGetFloatValue");
+  if (!create || !match || !services || !copyEvent || !value) return -1;
+  id client = create(0);
+  if (!client) return -1;
+  id m = dict();
+  put(m, "PrimaryUsagePage", count(0xff00));
+  put(m, "PrimaryUsage", count(4));
+  match(client, m);
+  id list = services(client);
+  double lux = -1;
+  unsigned long n = list ? MSG(unsigned long)(list, sel("count")) : 0;
+  for (unsigned long i = 0; i < n && lux < 0; i++) {
+    id e = copyEvent(MSG(id, unsigned long)(list, sel("objectAtIndex:"), i), 12 /* ambient light */, 0, 0);
+    if (!e) continue;
+    lux = value(e, 12 << 16);
+    release(e);
   }
+  if (list) release(list);
+  release(client);
+  return lux;
 }
 static void sense(id ident) {
   if (senseAsk_) return refuse(ident, "The phone is already reading its sensors: ask again in a moment.");
@@ -1612,11 +1634,11 @@ static void sense(id ident) {
   heading_ = pressure_ = 0;
   if (senseMissing_) release(senseMissing_);
   if (steps_) release(steps_);
-  if (activity_) release(activity_);
-  steps_ = activity_ = 0;
+  steps_ = 0;
   senseMissing_ = retain(MSG(id)(class("NSMutableArray"), sel("array")));
   stepsAsk(senseMissing_);
   MSG(void, bool)(MSG(id)(class("UIDevice"), sel("currentDevice")), sel("setBatteryMonitoringEnabled:"), true);
+  MSG(void, bool)(MSG(id)(class("UIDevice"), sel("currentDevice")), sel("setProximityMonitoringEnabled:"), true);
   if (MSG(bool)((id)&OBJC_CLASS_$_CLLocationManager, sel("headingAvailable"))) MSG(void)(places(), sel("startUpdatingHeading"));
   id altimeter = (id)&OBJC_CLASS_$_CMAltimeter;
   if (MSG(bool)(altimeter, sel("isRelativeAltitudeAvailable"))) {
@@ -1641,7 +1663,6 @@ static void sensed(id self, SEL cmd) {
   put(d, "ok", yes(true));
   if (senseMissing_) MSG(void, id)(missing, sel("addObjectsFromArray:"), senseMissing_);
   if (steps_) put(d, "steps", steps_);
-  if (activity_) put(d, "activity", activity_);
   id reading = motion_ ? MSG(id)(motion_, sel("deviceMotion")) : 0;
   if (reading) {
     id m = dict();
@@ -1678,13 +1699,26 @@ static void sensed(id self, SEL cmd) {
   put(d, "device", dev);
   id memory = dict();
   put(memory, "total", count((long long)MSG(unsigned long long)(process, sel("physicalMemory"))));
+  long long free = freeMemory();
+  if (free >= 0) put(memory, "free", count(free));
   unsigned long (*avail)(void) = (unsigned long (*)(void))dlsym(RTLD_DEFAULT, "os_proc_available_memory");
   if (avail) put(memory, "app", count((long long)avail()));
   put(d, "memory", memory);
+  /* (0.0.27) proximity (UIDevice: on since the senses were asked for), and light (IOKit's ambient light sensor) */
+  if (MSG(bool)(device, sel("isProximityMonitoringEnabled"))) {
+    id near = dict();
+    put(near, "near", yes(MSG(bool)(device, sel("proximityState"))));
+    put(d, "proximity", near);
+    MSG(void, bool)(device, sel("setProximityMonitoringEnabled:"), false);
+  } else MSG(void, id)(missing, sel("addObject:"), string("proximity (no proximity sensor)"));
+  double lux = ambientLight();
+  if (lux >= 0) {
+    id l = dict();
+    put(l, "lux", real(lux));
+    put(d, "light", l);
+  } else MSG(void, id)(missing, sel("addObject:"), string("light (the light sensor didn't answer PocketGod)"));
   long heat = MSG(long)(process, sel("thermalState"));
   put(d, "thermal", string(heat == 1 ? "fair" : heat == 2 ? "serious" : heat == 3 ? "critical" : "nominal"));
-  MSG(void, id)(missing, sel("addObject:"), string("light (iOS doesn't let apps read it)"));
-  MSG(void, id)(missing, sel("addObject:"), string("proximity (only by turning the screen off)"));
   put(d, "missing", missing);
   answerOnce(&senseAsk_, d);
 }
@@ -1762,9 +1796,150 @@ static id item(id d, const char *key) { return d ? MSG(id, id)(d, sel("objectFor
 #define BT_PATH "/System/Library/Frameworks/CoreBluetooth.framework/CoreBluetooth"
 #define NFC_PATH "/System/Library/Frameworks/CoreNFC.framework/CoreNFC"
 
-/* Each connection and its addresses (getifaddrs), the Wi-Fi it is on (CNCopyCurrentNetworkInfo: only with the TrollStore
-   build's Wi-Fi entitlement and Location allowed), and the mobile network (CTTelephonyNetworkInfo). */
+/* (0.0.27) What Android also says: the connection in use (Network.framework's path: its kind, its interface, whether
+   it costs; the DNS servers, libresolv), the Wi-Fi it is on with its signal and channel, and the Wi-Fi networks around it
+   (MobileWiFi, iOS's own: a scan, which TrollStore's entitlement com.apple.wifi.manager-access opens). */
+#define NW_PATH "/System/Library/Frameworks/Network.framework/Network"
+#define WIFI_PATH "/System/Library/PrivateFrameworks/MobileWiFi.framework/MobileWiFi"
+#define RESOLV_PATH "/usr/lib/libresolv.9.dylib"
+static id netAsk_, nearby_, path_, wifiManager_, wifiDevice_;
+static bool scanning_;
+static id ifName_;
+static bool nameOne(struct global *b, id interface) {
+  (void)b;
+  const char *(*name)(id) = (const char *(*)(id))dlsym(RTLD_DEFAULT, "nw_interface_get_name");
+  if (name && interface && !ifName_) ifName_ = retain(string(name(interface)));
+  return false;                               /* (the first, the one in use) */
+}
+static struct global nameBlock_ = GLOBAL_BLOCK(nameOne);
+static void pathNow(struct global *b, id path) {
+  (void)b;
+  int (*status)(id) = (int (*)(id))dlsym(RTLD_DEFAULT, "nw_path_get_status");
+  bool (*costs)(id) = (bool (*)(id))dlsym(RTLD_DEFAULT, "nw_path_is_expensive");
+  bool (*uses)(id, int) = (bool (*)(id, int))dlsym(RTLD_DEFAULT, "nw_path_uses_interface_type");
+  void (*each)(id, void *) = (void (*)(id, void *))dlsym(RTLD_DEFAULT, "nw_path_enumerate_interfaces");
+  if (!status || !costs || !uses || !each) return;
+  id a = dict();
+  if (status(path) != 1 /* satisfied */) put(a, "kind", string("none"));
+  else {
+    if (ifName_) release(ifName_);
+    ifName_ = 0;
+    each(path, &nameBlock_);
+    bool vpn = ifName_ && (starts(MSG(const char *)(ifName_, sel("UTF8String")), "utun") || starts(MSG(const char *)(ifName_, sel("UTF8String")), "ipsec"));
+    put(a, "kind", string(vpn ? "VPN" : uses(path, 1) ? "Wi-Fi" : uses(path, 2) ? "mobile data" : uses(path, 3) ? "wired" : "other"));
+    if (ifName_) put(a, "interface", ifName_);
+    put(a, "metered", yes(costs(path)));
+  }
+  if (path_) release(path_);
+  path_ = retain(a);
+}
+static struct global pathBlock_ = GLOBAL_BLOCK(pathNow);
+static void watchPath(void) {
+  static id monitor;
+  if (monitor || !dlopen(NW_PATH, RTLD_LAZY)) return;
+  id (*create)(void) = (id (*)(void))dlsym(RTLD_DEFAULT, "nw_path_monitor_create");
+  void (*handler)(id, void *) = (void (*)(id, void *))dlsym(RTLD_DEFAULT, "nw_path_monitor_set_update_handler");
+  void (*queue)(id, void *) = (void (*)(id, void *))dlsym(RTLD_DEFAULT, "nw_path_monitor_set_queue");
+  void (*start)(id) = (void (*)(id))dlsym(RTLD_DEFAULT, "nw_path_monitor_start");
+  void *mainQueue = dlsym(RTLD_DEFAULT, "_dispatch_main_q");
+  if (!create || !handler || !queue || !start || !mainQueue) return;
+  monitor = create();
+  handler(monitor, &pathBlock_);
+  queue(monitor, mainQueue);
+  start(monitor);
+}
+static id dnsServers(void) {
+  id list = MSG(id)(class("NSMutableArray"), sel("array"));
+  if (!dlopen(RESOLV_PATH, RTLD_LAZY)) return list;
+  int (*init)(void *) = (int (*)(void *))dlsym(RTLD_DEFAULT, "res_9_ninit");
+  int (*servers)(void *, void *, int) = (int (*)(void *, void *, int))dlsym(RTLD_DEFAULT, "res_9_getservers");
+  void (*done)(void *) = (void (*)(void *))dlsym(RTLD_DEFAULT, "res_9_ndestroy");
+  static uint8_t state[8192];
+  static uint8_t got[8][128];
+  if (!init || !servers || !done) return list;
+  for (unsigned long i = 0; i < sizeof state; i++) state[i] = 0;
+  if (init(state) != 0) return list;
+  int n = servers(state, got, 8);
+  for (int i = 0; i < n && i < 8; i++) {
+    int family = got[i][1];
+    char shown[64] = {0};
+    bool local;
+    if ((family == 2 || family == 30) && shownAddress(family, got[i] + (family == 2 ? 4 : 8), shown, sizeof shown, &local))
+      MSG(void, id)(list, sel("addObject:"), string(shown));
+  }
+  done(state);
+  return list;
+}
+static long frequencyOf(long channel) { return channel <= 0 ? 0 : channel <= 14 ? (channel == 14 ? 2484 : 2407 + 5 * channel) : 5000 + 5 * channel; }
+static id wifiNet(id net, bool around) {
+  id (*ssid)(id) = (id (*)(id))dlsym(RTLD_DEFAULT, "WiFiNetworkGetSSID");
+  id (*prop)(id, id) = (id (*)(id, id))dlsym(RTLD_DEFAULT, "WiFiNetworkGetProperty");
+  bool (*wep)(id) = (bool (*)(id))dlsym(RTLD_DEFAULT, "WiFiNetworkIsWEP");
+  bool (*wpa)(id) = (bool (*)(id))dlsym(RTLD_DEFAULT, "WiFiNetworkIsWPA");
+  bool (*eap)(id) = (bool (*)(id))dlsym(RTLD_DEFAULT, "WiFiNetworkIsEAP");
+  if (!net || !ssid || !prop) return 0;
+  id x = dict();
+  id name = ssid(net);
+  put(x, "ssid", name ? name : string(""));
+  id bssid = prop(net, string("BSSID"));
+  if (bssid) put(x, "bssid", bssid);
+  id rssi = prop(net, string("RSSI"));
+  if (rssi) put(x, "rssi", count(MSG(long)(rssi, sel("longValue"))));
+  id channel = prop(net, string("CHANNEL"));
+  long f = channel ? frequencyOf(MSG(long)(channel, sel("longValue"))) : 0;
+  if (f) put(x, "frequency", count(f));
+  if (around) put(x, "security", string(eap && eap(net) ? "WPA Enterprise" : wpa && wpa(net) ? "WPA" : wep && wep(net) ? "WEP" : "open"));
+  return x;
+}
+static void scanned(id device, id networks, int error, void *context) {
+  (void)device, (void)context;
+  scanning_ = false;
+  if (nearby_) release(nearby_);
+  nearby_ = 0;
+  if (!error && networks) {
+    id list = MSG(id)(class("NSMutableArray"), sel("array"));
+    unsigned long n = MSG(unsigned long)(networks, sel("count"));
+    for (unsigned long i = 0; i < n; i++) {
+      id x = wifiNet(MSG(id, unsigned long)(networks, sel("objectAtIndex:"), i), true);
+      if (x) MSG(void, id)(list, sel("addObject:"), x);
+    }
+    nearby_ = retain(list);
+  }
+  if (netAsk_) {
+    notLater("networkDone");
+    later("networkDone", 0.05);
+  }
+}
+static bool wifiReady(void) {
+  if (wifiDevice_) return true;
+  if (!dlopen(WIFI_PATH, RTLD_LAZY)) return false;
+  id (*create)(id, int) = (id (*)(id, int))dlsym(RTLD_DEFAULT, "WiFiManagerClientCreate");
+  id (*devices)(id) = (id (*)(id))dlsym(RTLD_DEFAULT, "WiFiManagerClientCopyDevices");
+  void (*schedule)(id, id, id) = (void (*)(id, id, id))dlsym(RTLD_DEFAULT, "WiFiManagerClientScheduleWithRunLoop");
+  id (*mainLoop)(void) = (id (*)(void))dlsym(RTLD_DEFAULT, "CFRunLoopGetMain");
+  id *mode = (id *)dlsym(RTLD_DEFAULT, "kCFRunLoopDefaultMode");
+  if (!create || !devices || !schedule || !mainLoop || !mode) return false;
+  wifiManager_ = create(0, 0);
+  if (!wifiManager_) return false;
+  schedule(wifiManager_, mainLoop(), *mode);
+  id list = devices(wifiManager_);
+  if (list && MSG(unsigned long)(list, sel("count"))) wifiDevice_ = retain(MSG(id, unsigned long)(list, sel("objectAtIndex:"), 0));
+  if (list) release(list);
+  return wifiDevice_ != 0;
+}
 static void network(id ident) {
+  if (netAsk_) return refuse(ident, "The phone is already reading its network: ask again in a moment.");
+  waiting(&netAsk_, ident);
+  watchPath();
+  int (*scan)(id, id, void (*)(id, id, int, void *), void *) = (int (*)(id, id, void (*)(id, id, int, void *), void *))dlsym(RTLD_DEFAULT, "WiFiDeviceClientScanAsync");
+  if (nearby_) release(nearby_);
+  nearby_ = 0;
+  if (!scanning_ && wifiReady() && scan && scan(wifiDevice_, dict(), scanned, 0) == 0) scanning_ = true;
+  later("networkDone", scanning_ ? 6.0 : 0.6);   /* (a scan takes a few seconds; the path's first answer, a moment) */
+}
+static void networkDone(id self, SEL cmd) {
+  (void)self, (void)cmd;
+  if (!netAsk_) return;
   id d = dict(), order = MSG(id)(class("NSMutableArray"), sel("array")), byName = dict(), missing = MSG(id)(class("NSMutableArray"), sel("array"));
   put(d, "ok", yes(true));
   struct ifaddrs *list = 0;
@@ -1817,9 +1992,22 @@ static void network(id ident) {
   if (!named) {
     int status = MSG(int)(places(), sel("authorizationStatus"));
     put(wifi, "why", string(status == 3 || status == 4
-      ? "iOS shows an app the Wi-Fi's name only with PocketGod's TrollStore build (its Wi-Fi entitlement), or the phone isn't on Wi-Fi"
-      : "iOS shows an app the Wi-Fi's name only with Location allowed for it (and PocketGod's TrollStore build)"));
+      ? "the phone isn't on Wi-Fi, or iOS didn't say its name"
+      : "iOS shows an app the Wi-Fi's name only with Location allowed for it"));
   }
+  id (*current)(id) = (id (*)(id))dlsym(RTLD_DEFAULT, "WiFiDeviceClientCopyCurrentNetwork");
+  id now = wifiDevice_ && current ? current(wifiDevice_) : 0;
+  id here = now ? wifiNet(now, false) : 0;
+  if (here) {
+    if (!named) {
+      put(wifi, "ssid", item(here, "ssid"));
+      if (item(here, "bssid")) put(wifi, "bssid", item(here, "bssid"));
+      MSG(void, id)(wifi, sel("removeObjectForKey:"), string("why"));
+    }
+    if (item(here, "rssi")) put(wifi, "rssi", item(here, "rssi"));
+    if (item(here, "frequency")) put(wifi, "frequency", item(here, "frequency"));
+  }
+  if (now) release(now);
   put(d, "wifi", wifi);
   if (framework(CT_PATH) && objc_getClass("CTTelephonyNetworkInfo")) {
     id info = MSG(id)(MSG(id)((id)objc_getClass("CTTelephonyNetworkInfo"), sel("alloc")), sel("init"));
@@ -1845,9 +2033,17 @@ static void network(id ident) {
     put(d, "mobile", mobile);
     release(info);
   }
-  put(d, "nearbyWhy", string("iOS lets no app list the Wi-Fi networks around it (Android does)"));
+  if (path_) {
+    id a = MSG(id)(path_, sel("mutableCopy"));
+    put(a, "dns", dnsServers());
+    put(d, "active", a);
+    release(a);
+  } else MSG(void, id)(missing, sel("addObject:"), string("the connection in use"));
+  if (nearby_ && MSG(unsigned long)(nearby_, sel("count"))) put(d, "nearby", nearby_);
+  else put(d, "nearbyWhy", string(!wifiDevice_ ? "the phone's Wi-Fi didn't answer PocketGod (is Wi-Fi on?)"
+                                  : scanning_ ? "the phone's look around didn't finish in time: ask again" : "none heard"));
   put(d, "missing", missing);
-  answer(ident, d);
+  answerOnce(&netAsk_, d);
 }
 
 /* The Bluetooth Low Energy devices around the phone (CBCentralManager), heard for a few seconds; iOS asks the user the
@@ -1929,9 +2125,9 @@ static void bluetooth(id ident, id ask) {
   later("bleLate", bleFor_ + 20);
 }
 
-/* One NFC tag's records (NFCNDEFReaderSession: iOS's own sheet; only with the TrollStore build's NFC entitlement). */
+/* One NFC tag's records (NFCNDEFReaderSession: iOS's own sheet; its NFC entitlement, which TrollStore keeps). */
 static id nfcAsk_, nfcSession_;
-#define NFC_NONE "This iPhone can't read NFC tags in this PocketGod: its TrollStore build (with the NFC entitlement) can."
+#define NFC_NONE "This iPhone can't read NFC tags for PocketGod (was it installed with TrollStore, which keeps its NFC entitlement?)."
 static const char *URI_START[] = {"", "http://www.", "https://www.", "http://", "https://", "tel:", "mailto:", "ftp://anonymous:anonymous@",
   "ftp://ftp.", "ftps://", "sftp://", "smb://", "nfs://", "ftp://", "dav://", "news:", "telnet://", "imap:", "rtsp://", "urn:",
   "pop:", "sip:", "sips:", "tftp:", "btspp://", "btl2cap://", "btgoep://", "tcpobex://", "irdaobex://", "file://", "urn:epc:id:",
@@ -2323,6 +2519,7 @@ int main(int argc, char *argv[]) {
   class_addMethod(scene, sel("centralManagerDidUpdateState:"), (IMP)bleState, "v@:@");
   class_addMethod(scene, sel("centralManager:didDiscoverPeripheral:advertisementData:RSSI:"), (IMP)bleFound, "v@:@@@@");
   class_addMethod(scene, sel("bleDone"), (IMP)bleDone, "v@:");
+  class_addMethod(scene, sel("networkDone"), (IMP)networkDone, "v@:");
   class_addMethod(scene, sel("bleLate"), (IMP)bleLate, "v@:");
   class_addMethod(scene, sel("readerSession:didDetectNDEFs:"), (IMP)nfcRead, "v@:@@");
   class_addMethod(scene, sel("readerSession:didInvalidateWithError:"), (IMP)nfcGone, "v@:@@");

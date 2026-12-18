@@ -388,9 +388,11 @@ final class Phone {
     } else missing.put("proximity");
     if (got[8] != null) {
       JSONObject st = new JSONObject();
-      Files.put(st, "steps", (long) got[8][0]);
-      Files.put(st, "since", "the phone started");
+      long since = stepsSinceMidnight(app, (long) got[8][0]);
+      Files.put(st, "steps", since >= 0 ? since : (long) got[8][0]);
+      Files.put(st, "since", since >= 0 ? "midnight" : "PocketGod first counted them today");
       Files.put(o, "steps", st);
+      atMidnight(app);
     } else if (app.checkSelfPermission(STEPS) == PackageManager.PERMISSION_GRANTED) missing.put("steps (no step counter heard)");
     Intent b = app.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
     JSONObject battery = new JSONObject();
@@ -415,6 +417,8 @@ final class Phone {
     JSONObject mem = new JSONObject();
     Files.put(mem, "total", mi.totalMem);
     Files.put(mem, "free", mi.availMem);
+    Runtime rt = Runtime.getRuntime();
+    Files.put(mem, "app", rt.maxMemory() - (rt.totalMemory() - rt.freeMemory()));   // (0.0.27: what PocketGod may still use, as on an iPhone)
     Files.put(o, "memory", mem);
     JSONObject d = new JSONObject();
     Files.put(d, "model", Build.MANUFACTURER + " " + Build.MODEL);
@@ -563,8 +567,6 @@ final class Phone {
       LinkProperties lp = cm.getLinkProperties(n);
       if (lp != null && lp.getInterfaceName() != null) Files.put(act, "interface", lp.getInterfaceName());
       Files.put(act, "metered", !nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED));
-      Files.put(act, "down", nc.getLinkDownstreamBandwidthKbps());
-      Files.put(act, "up", nc.getLinkUpstreamBandwidthKbps());
       if (lp != null) {
         JSONArray dns = new JSONArray();
         for (InetAddress d : lp.getDnsServers()) dns.put(address(d));
@@ -587,7 +589,6 @@ final class Phone {
         if (bssid != null && !"02:00:00:00:00:00".equals(bssid)) Files.put(wifi, "bssid", bssid);
         Files.put(wifi, "rssi", w.getRssi());
         Files.put(wifi, "frequency", w.getFrequency());
-        Files.put(wifi, "speed", w.getLinkSpeed());
         if (!wifi.has("ssid") && !sees) Files.put(wifi, "why", WIFI_WHY);
       }
     }
@@ -608,7 +609,6 @@ final class Phone {
     }
     if (wm != null && wm.isWifiEnabled() && sees) {
       Map<String, JSONObject> byBssid = new LinkedHashMap<String, JSONObject>();
-      long now = SystemClock.elapsedRealtime() * 1000;
       for (android.net.wifi.ScanResult r : wm.getScanResults()) {
         JSONObject x = new JSONObject();
         Files.put(x, "ssid", r.SSID == null ? "" : r.SSID);
@@ -616,7 +616,6 @@ final class Phone {
         Files.put(x, "rssi", r.level);
         Files.put(x, "frequency", r.frequency);
         Files.put(x, "security", security(r.capabilities));
-        Files.put(x, "age", Math.max(0, (now - r.timestamp) / 1000000));
         byBssid.put(String.valueOf(r.BSSID), x);
       }
       JSONArray near = new JSONArray();
@@ -864,15 +863,10 @@ final class Phone {
 
   static JSONObject tagRead(Tag tag) {
     JSONObject o = Files.answer(true);
-    Files.put(o, "id", hex(tag.getId(), 32, ":"));
-    JSONArray techs = new JSONArray();
-    for (String t : tag.getTechList()) techs.put(t.substring(t.lastIndexOf('.') + 1));
-    Files.put(o, "techs", techs);
+    // (0.0.27) What an iPhone reads too: the tag's NDEF records (its identifier and kinds, which an iPhone's NDEF
+    // reading doesn't give, are left out).
     Ndef ndef = Ndef.get(tag);
-    String type = ndef == null ? null : ndef.getType();
-    Files.put(o, "kind", type == null ? (techs.length() > 0 ? techs.optString(0) : "a tag")
-        : type.startsWith("org.nfcforum.ndef.type") ? "NFC Forum Type " + type.substring(type.length() - 1)
-        : type.contains("mifareclassic") ? "MIFARE Classic" : type);
+    Files.put(o, "kind", "NDEF");
     JSONArray records = new JSONArray();
     NdefMessage m = ndef == null ? null : ndef.getCachedNdefMessage();
     if (m != null) for (NdefRecord r : m.getRecords()) records.put(recordOf(r));
@@ -1080,6 +1074,86 @@ final class Phone {
   }
 
   /* A notification set for later: shown when its alarm comes, whether PocketGod is open then or not. */
+  /* -- (0.0.27) steps since midnight, as an iPhone counts them: Android's step counter counts from when the phone
+     started, so the count at midnight is kept (an alarm at midnight reads it: StepsAtMidnight), and today's steps are
+     the count now less that one. The phone started today: its count is today's. Neither: the first count PocketGod
+     reads today is kept, and the answer says so. */
+
+  static final String STEPS_KEPT = "steps";
+
+  static String today() {
+    java.util.Calendar c = java.util.Calendar.getInstance();
+    return c.get(java.util.Calendar.YEAR) + "-" + c.get(java.util.Calendar.DAY_OF_YEAR);
+  }
+
+  static long midnight(int daysOn) {
+    java.util.Calendar c = java.util.Calendar.getInstance();
+    c.set(java.util.Calendar.HOUR_OF_DAY, 0);
+    c.set(java.util.Calendar.MINUTE, 0);
+    c.set(java.util.Calendar.SECOND, 0);
+    c.set(java.util.Calendar.MILLISECOND, 0);
+    c.add(java.util.Calendar.DAY_OF_YEAR, daysOn);
+    return c.getTimeInMillis();
+  }
+
+  /** Today's steps from the counter's reading now, or -1 when today's start isn't known (the first count is kept then). */
+  static long stepsSinceMidnight(Context c, long count) {
+    android.content.SharedPreferences kept = c.getSharedPreferences(STEPS_KEPT, Context.MODE_PRIVATE);
+    String day = today();
+    boolean startedToday = System.currentTimeMillis() - SystemClock.elapsedRealtime() >= midnight(0);
+    if (startedToday) return count;
+    if (day.equals(kept.getString("day", "")) && kept.getLong("base", -1) >= 0) {
+      long base = kept.getLong("base", 0);
+      if (count >= base) return count - base;
+      return count;                                  // (the counter began again: the phone restarted since)
+    }
+    kept.edit().putString("day", day).putLong("base", count).putBoolean("exact", false).apply();
+    return -1;
+  }
+
+  static void atMidnight(Context c) {
+    AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+    if (am == null) return;
+    PendingIntent pi = PendingIntent.getBroadcast(c, 77, new Intent(c, StepsAtMidnight.class), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, midnight(1) + 5000, pi);
+  }
+
+  /** At midnight: the step counter's reading, kept as the new day's start. */
+  public static final class StepsAtMidnight extends BroadcastReceiver {
+    @Override
+    public void onReceive(final Context c, Intent i) {
+      final PendingResult done = goAsync();
+      final SensorManager sm = (SensorManager) c.getSystemService(Context.SENSOR_SERVICE);
+      Sensor counter = sm == null ? null : sm.getDefaultSensor(Sensor.TYPE_STEP_COUNTER);
+      if (counter == null || c.checkSelfPermission(STEPS) != PackageManager.PERMISSION_GRANTED) {
+        done.finish();
+        return;
+      }
+      final Handler h = new Handler(Looper.getMainLooper());
+      final SensorEventListener[] listen = new SensorEventListener[1];
+      final Runnable stop = new Runnable() {
+        public void run() {
+          sm.unregisterListener(listen[0]);
+          done.finish();
+        }
+      };
+      listen[0] = new SensorEventListener() {
+        public void onSensorChanged(SensorEvent e) {
+          c.getSharedPreferences(STEPS_KEPT, Context.MODE_PRIVATE).edit().putString("day", today()).putLong("base", (long) e.values[0])
+              .putBoolean("exact", true).apply();
+          h.removeCallbacks(stop);
+          stop.run();
+        }
+
+        public void onAccuracyChanged(Sensor s, int accuracy) {
+        }
+      };
+      sm.registerListener(listen[0], counter, SensorManager.SENSOR_DELAY_NORMAL);
+      h.postDelayed(stop, 8000);
+      atMidnight(c);
+    }
+  }
+
   public static final class Reminder extends BroadcastReceiver {
     @Override
     public void onReceive(Context c, Intent i) {
