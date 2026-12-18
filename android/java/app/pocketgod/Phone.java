@@ -117,7 +117,7 @@ import java.util.concurrent.Executors;
  */
 final class Phone {
   static final Set<String> OPS = new HashSet<String>(Arrays.asList("locate", "sense", "network", "bluetooth", "nfc", "fetch",
-      "notify", "open"));
+      "notify", "open", "crashes"));
   static final int ASK_PLACE = 31, ASK_NOTES = 32, ASK_STEPS = 33, ASK_BLE = 34;
   static final String STEPS = "android.permission.ACTIVITY_RECOGNITION", BLE_SCAN = "android.permission.BLUETOOTH_SCAN";
   static final long FETCH_MOST = 100L * 1024 * 1024;
@@ -161,6 +161,94 @@ final class Phone {
     else if ("fetch".equals(op)) fetch(id, a);
     else if ("notify".equals(op)) notify(id, a);
     else if ("open".equals(op)) open(id, a);
+    else if ("crashes".equals(op)) crashes(id, a);
+  }
+
+  /* -- (0.0.28) the phone's crash reports, for agents ------------------------------------------------------------------
+     Android keeps every app's crashes in its log's crash buffer, which an app reads only with READ_LOGS: a permission a
+     computer grants it, once, over USB (adb shell pm grant app.pocketgod android.permission.READ_LOGS; the repo page's
+     Android steps). With no name: each crash, newest first ({name, app, at, size}); with a name, its text. */
+  static final String READ_LOGS = "android.permission.READ_LOGS";
+  static final String CRASH_NONE = "PocketGod may not read the phone's crash reports yet: a computer grants it once, over USB, "
+      + "with adb shell pm grant app.pocketgod android.permission.READ_LOGS (the repo page's Android steps).";
+
+  void crashes(final String id, final JSONObject a) {
+    if (app.checkSelfPermission(READ_LOGS) != PackageManager.PERMISSION_GRANTED) {
+      answer(id, refused(CRASH_NONE));
+      return;
+    }
+    web.execute(new Runnable() {
+      public void run() {
+        try {
+          Process p = new ProcessBuilder("logcat", "-d", "-b", "crash", "-v", "year").redirectErrorStream(true).start();
+          java.io.BufferedReader in = new java.io.BufferedReader(new java.io.InputStreamReader(p.getInputStream(), "UTF-8"));
+          java.util.List<StringBuilder> texts = new java.util.ArrayList<StringBuilder>();
+          java.util.List<String> heads = new java.util.ArrayList<String>(), apps = new java.util.ArrayList<String>();
+          String line, lastPid = null;
+          while ((line = in.readLine()) != null) {
+            if (line.startsWith("---------")) continue;
+            String[] f = line.trim().split("\\s+", 7);
+            String pid = f.length > 3 ? f[2] : "";
+            if (line.contains("FATAL EXCEPTION") || line.contains("*** *** ***") || !pid.equals(lastPid) && texts.isEmpty()) {
+              texts.add(new StringBuilder());
+              heads.add(f.length > 1 ? f[0] + " " + f[1] : "");
+              apps.add("");
+            }
+            if (texts.isEmpty()) continue;
+            lastPid = pid;
+            int at = line.indexOf("Process: ");
+            if (at >= 0 && apps.get(apps.size() - 1).isEmpty()) apps.set(apps.size() - 1, line.substring(at + 9).split(",")[0].trim());
+            at = line.indexOf(">>> ");
+            if (at >= 0 && apps.get(apps.size() - 1).isEmpty()) apps.set(apps.size() - 1, line.substring(at + 4).split(" ")[0].trim());
+            texts.get(texts.size() - 1).append(line).append('\n');
+          }
+          p.waitFor();
+          String name = a.optString("name", ""), only = a.optString("app", "").toLowerCase(java.util.Locale.ROOT);
+          JSONArray list = new JSONArray();
+          for (int i = texts.size() - 1; i >= 0; i--) {
+            String n = "crash-" + (i + 1) + "-" + (apps.get(i).isEmpty() ? "app" : apps.get(i)) + ".txt";
+            String text = texts.get(i).toString();
+            if (!name.isEmpty()) {
+              if (!n.equals(name)) continue;
+              JSONObject o = new JSONObject();
+              Files.put(o, "ok", true);
+              Files.put(o, "name", n);
+              Files.put(o, "text", text.length() > 200000 ? text.substring(0, 200000) : text);
+              Files.put(o, "cut", text.length() > 200000);
+              answer(id, o);
+              return;
+            }
+            if (!only.isEmpty() && !n.toLowerCase(java.util.Locale.ROOT).contains(only)) continue;
+            JSONObject x = new JSONObject();
+            Files.put(x, "name", n);
+            Files.put(x, "app", apps.get(i));
+            Files.put(x, "size", text.length());
+            Files.put(x, "at", whenOf(heads.get(i)));
+            list.put(x);
+          }
+          if (!name.isEmpty()) {
+            answer(id, refused("No such report: crashes lists them."));
+            return;
+          }
+          JSONObject o = new JSONObject();
+          Files.put(o, "ok", true);
+          Files.put(o, "entries", list);
+          answer(id, o);
+        } catch (Exception e) {
+          answer(id, refused("The phone's crash reports couldn't be read: " + e.getMessage()));
+        }
+      }
+    });
+  }
+
+  /* A log line's "2026-12-18 12:20:05.123" as milliseconds, or 0. */
+  static long whenOf(String head) {
+    try {
+      java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", java.util.Locale.ROOT);
+      return f.parse(head).getTime();
+    } catch (Exception e) {
+      return 0;
+    }
   }
 
   /* -- where the phone is ------------------------------------------------------------------------------------------ */

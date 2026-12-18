@@ -2,6 +2,22 @@
 
 Each version: what changed for you. Installing and updating: the [README](README.md).
 
+## 0.0.28
+
+- **Crash reports for your agents.** When an app on your phone won't open, your agent reads why: `phone_crashes`
+  lists the phone's crash reports and reads one, and `crashes` does the same in the terminal (Settings > Agents > On
+  this phone > Crash reports, Ask at first). The iPhone app reads iOS's crash folder through a read-only exception for
+  that folder alone. Android needs a computer's step once (`adb shell pm grant app.pocketgod
+  android.permission.READ_LOGS`, the repo page's steps): the one thing the two phones do differently.
+- **What's still working, at a glance.** A badge over every screen while anything works: a helper your agent started,
+  a command run with `&` in the terminal, a request on the phone, an answer in another chat. Tap it for the list, how
+  long each has run, and Stop.
+- **Backgrounds that save battery.** Settings > Background: the 3D world, or a picture of it, a gradient, a plain
+  color or a soft glow, in the palette's colors. A still one isn't drawn frame by frame, the 3D scene isn't made, and
+  the phone's motion isn't read.
+- **No endless "thinking".** When an answer's connection dies without a word (the phone locked while it asked you
+  something), the app notices within 30 s, looks the answer up and shows it.
+
 ## 0.0.27
 
 - **The same phone on an iPhone and on Android.** Your agents and the terminal get the same readings from both, field
@@ -25,7 +41,7 @@ Each version: what changed for you. Installing and updating: the [README](README
   `//`, `^^` and `,,`, `@Q`, defaults, `${!name}`), and arithmetic with assignments, `++`, `?:` and bases. New
   commands: `bc` (exact, `-l` for its math), `factor`, `shuf`, `yes`, `nproc`, `fold`, `fmt`, `expand`, `unexpand`,
   `comm`, `join`, `split`, `cal`, `mktemp`, `dd`, and `dig`, `host` and `nslookup` (the phone asks DNS over HTTPS):
-  152 in all. 187 of 189 test scripts print what bash prints (the two others: `fmt` fills lines its own way, and bash
+  153 in all since 0.0.28 (`crashes`). 187 of 189 test scripts print what bash prints (the two others: `fmt` fills lines its own way, and bash
   has no `cal`).
 - **Every sensor of the phone, for your agents and in the terminal.** Three more tools and commands, each with its
   own level in each agent's **On this phone** (Ask at first): the phone's network (`phone_network`, `network`,

@@ -66,6 +66,27 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 #scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 html.no-scene body { background: var(--sky); }
 html.no-scene #scene { display: none; }
+/* (0.0.28) A still background (BACK): the world's own picture, its colours as a gradient or one colour, or a soft glow
+   that breathes on the compositor alone (opacity, eight seconds a breath): no 3D, nothing drawn frame by frame. */
+#still { position: fixed; inset: 0; display: none; background: var(--still-b, var(--bg)); }
+html.still-back #scene { display: none; }
+html.still-back #still { display: block; }
+#still[data-kind="picture"] { background: var(--still-pic, none) center / cover no-repeat, var(--still-c); }
+#still[data-kind="gradient"] { background: linear-gradient(180deg, var(--still-a), var(--still-b) 58%, var(--still-c)); }
+#still[data-kind="plain"] { background: var(--still-b); }
+#still[data-kind="glow"] { background: linear-gradient(180deg, var(--still-a), var(--still-b)); }
+#still[data-kind="glow"]::after { content: ''; position: absolute; inset: 0;
+  background: radial-gradient(60% 40% at 50% 42%, var(--still-h) 0%, transparent 70%); opacity: .55;
+  animation: still-breathe 8s ease-in-out infinite; will-change: opacity; }
+@keyframes still-breathe { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { #still[data-kind="glow"]::after { animation: none; } }
+.back-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 8px 16px; }
+.back-row + .back-row { border-top: .5px solid var(--sep, rgb(128 128 128 / .3)); }
+.back-row .back-art { width: 34px; height: 34px; border-radius: 8px; flex: none; background: var(--fill2); background-size: cover; background-position: center; }
+.back-row .back-text { flex: 1; display: flex; flex-direction: column; }
+.back-row .back-line { font-size: .78rem; color: var(--label2); }
+.back-row .back-tick { opacity: 0; color: var(--accent, #0a84ff); font-weight: 700; }
+.back-row[aria-checked="true"] .back-tick { opacity: 1; }
 button, input, textarea, select { font: inherit; color: inherit; }
 button { background: none; border: 0; padding: 0; margin: 0; cursor: pointer; text-align: inherit; }
 button:disabled { opacity: .35; cursor: default; }
@@ -134,6 +155,19 @@ svg .solid { fill: currentColor; stroke: none; }
 .lede { margin: 0 32px 6px 16px; color: var(--label2); }
 #setup .scroll { padding-top: calc(var(--safe-t) + 40px); }
 .field.full input { text-align: left; }
+.working-pill { position: fixed; z-index: 9; top: calc(var(--safe-t) + 58px); right: 12px; display: flex; align-items: center; gap: 7px;
+  padding: 6px 12px 6px 10px; border: 0; border-radius: 999px; background: var(--fill2); color: var(--label); font: inherit;
+  font-size: .8rem; font-weight: 600; -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px);
+  box-shadow: 0 2px 10px rgb(0 0 0 / .25); }
+.working-pill[hidden] { display: none; }
+.working-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent, #0a84ff); animation: working-beat 1.6s ease-in-out infinite; }
+@keyframes working-beat { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .working-dot { animation: none; } }
+.work-row { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 10px; padding: 10px 16px; }
+.work-row + .work-row { border-top: .5px solid var(--sep, rgb(128 128 128 / .3)); }
+.work-row .work-what { font-weight: 600; overflow-wrap: anywhere; }
+.work-row .work-sub { grid-column: 1; color: var(--label2); font-size: .8rem; overflow-wrap: anywhere; }
+.work-row .text-button { grid-row: 1 / span 2; grid-column: 2; }
 .foot { margin: 6px 32px 0; font-size: .765rem; color: var(--label2); line-height: 1.35; overflow-wrap: anywhere; }
 .foot:empty { display: none; }
 .foot.bad { color: var(--red); }

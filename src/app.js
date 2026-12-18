@@ -209,7 +209,9 @@ function powerChanged() {
   if (POWER.apply) POWER.apply(saving());
 }
 tellSaving();
-const scene = (() => {
+// (0.0.28) The scene is made only while it is the background (BACK): behind a still one, no WebGL, no frames, no motion.
+let SCENE_HELD = false;
+function makeScene() { return (() => {
   const none = { state() {}, wake() {}, palette() {}, look() { return {}; } };
   const off = (why) => { document.documentElement.classList.add('no-scene'); say(`3D scene off${why ? ': ' + why : ''}`); if (why) BOOT.errors.push(why); return none; };
   if (SAFE) return off();
@@ -400,7 +402,7 @@ const scene = (() => {
     const particlesMove = () => particlesOn() && !saver;
     function frame(now) {
       asked = false;
-      if (broken || document.visibilityState !== 'visible') return;
+      if (broken || SCENE_HELD || document.visibilityState !== 'visible') return;
       // (at most DRAW.fps a second: on a screen that asks for more, every other one is let go by)
       if (last && now - last < 1000 / DRAW.fps - 2) { asked = true; requestAnimationFrame(frame); return; }
       const dt = last ? Math.min(0.1, (now - last) / 1000) : 0;
@@ -440,6 +442,7 @@ const scene = (() => {
     if (MOTION.latest) took();
     go();
     return {
+      resume() { last = 0; dirty = true; go(); },
       state(m) { if (m !== mood) { mood = m; go(); } },
       wake() { if (!reduced.matches && !saver) { wake = 1; go(); } },
       palette(next) {                               // (a palette chosen: its world grows over the old one, or comes at once)
@@ -463,7 +466,76 @@ const scene = (() => {
   } catch (e) {
     return off(`The 3D scene couldn't start: ${(e && e.message) || e}`);
   }
-})();
+})(); }
+let realScene = null, moodNow = null;
+const scene = {
+  state(m) { moodNow = m; if (realScene) realScene.state(m); },
+  wake() { if (realScene && !SCENE_HELD) realScene.wake(); },
+  palette(id) { if (realScene) realScene.palette(id); },
+  look() { return realScene ? Object.assign(realScene.look(), { held: SCENE_HELD }) : { built: false, held: true, drawn: 0 }; },
+};
+// (0.0.28) The chat's background: the 3D world, as before, or a still one that saves battery. Kept on the phone. With a still one, the scene
+// isn't made (or rests, chosen while it ran), the apps stop reading the phone's motion ({motion: false}), and the
+// palette still colours it all.
+const BACKS = [
+  { id: '3d', name: '3D world', line: 'Moves with the phone: the most battery' },
+  { id: 'picture', name: 'Picture of the world', line: 'Still: the palette\'s world, as its swatch shows it' },
+  { id: 'gradient', name: 'Gradient', line: 'Still: the palette\'s sky, fading to its horizon' },
+  { id: 'plain', name: 'Plain color', line: 'Still: the least of all' },
+  { id: 'glow', name: 'Soft glow', line: 'A slow light, drawn by the screen itself, not the app' },
+];
+let BACK = BACKS.some((b) => b.id === store.get('back', '3d')) ? store.get('back', '3d') : '3d';
+function backColours() {
+  const c = PAL.list.length ? PAL.swatch(PAL.current()) : null;
+  const st = $('still');
+  if (!st) return;
+  st.dataset.kind = BACK;
+  if (!c) return;
+  st.style.setProperty('--still-a', c.top);
+  st.style.setProperty('--still-b', c.mid);
+  st.style.setProperty('--still-c', c.hor);
+  st.style.setProperty('--still-h', c.heart);
+  st.style.setProperty('--still-pic', c.pic ? `url("${c.pic}")` : 'none');
+}
+function tellMotion() { if (native) { try { native.postMessage({ motion: BACK === '3d' }); } catch { /* not there */ } } }
+function applyBack() {
+  const still = BACK !== '3d';
+  document.documentElement.classList.toggle('still-back', still);
+  backColours();
+  sceneShown(!still);
+  tellMotion();
+  say(`background: ${BACK}`);
+}
+function drawBacks() {
+  const box = $('backs');
+  if (!box) return;
+  if (!box.children.length) {
+    for (const b of BACKS) {
+      const row = el('button', 'back-row', `<span class="back-art" data-back="${b.id}"></span><span class="back-text"><span>${esc(b.name)}</span><span class="back-line">${esc(b.line)}</span></span><span class="back-tick" aria-hidden="true">\u2713</span>`);
+      row.type = 'button';
+      row.dataset.id = b.id;
+      row.setAttribute('role', 'radio');
+      row.onclick = () => { if (BACK === b.id) return; buzz('select'); BACK = b.id; store.set('back', BACK); applyBack(); drawBacks(); drawPower(); };
+      box.append(row);
+    }
+  }
+  const c = PAL.list.length ? PAL.swatch(PAL.current()) : null;
+  for (const row of box.children) {
+    row.setAttribute('aria-checked', String(row.dataset.id === BACK));
+    const art = row.querySelector('.back-art');
+    if (c) art.style.background = { '3d': c.pic ? `center / cover url("${c.pic}")` : c.mid, picture: c.pic ? `center / cover url("${c.pic}")` : c.mid,
+      gradient: `linear-gradient(180deg, ${c.top}, ${c.mid}, ${c.hor})`, plain: c.mid, glow: `radial-gradient(circle at 50% 45%, ${c.heart}, ${c.mid} 70%)` }[row.dataset.id];
+  }
+  $('backs-foot').textContent = BACK === '3d' ? 'The 3D world is drawn live and turns with the phone. A still background draws nothing frame by frame and reads no motion, to save battery.'
+    : 'Still: nothing is drawn frame by frame and the phone\'s motion isn\'t read. The palette below colours it.';
+}
+function sceneShown(on) {                           // (the 3D background chosen, or a still one)
+  SCENE_HELD = !on;
+  if (!on) return;
+  if (!realScene) { realScene = makeScene(); if (moodNow) realScene.state(moodNow); }
+  if (realScene.resume) realScene.resume();
+}
+applyBack();                                        // (as the page starts: the scene made only for the 3D one)
 
 // ---- the endpoints
 
@@ -951,6 +1023,13 @@ for (const s of document.querySelectorAll('.sheet')) {
 }
 $('shade').onclick = () => closeSheet();
 for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => closeSheet();
+$('working').onclick = () => {                      // (0.0.28; never over a question being asked: that would say no)
+  if (sheet === 'ask-sheet') return;
+  buzz('select');
+  $('working-list').dataset.key = '';
+  openSheet('working-sheet');
+  drawWorking();
+};
 for (const s of document.querySelectorAll('.sheet')) {
   let y0 = null;
   const grip = [s.querySelector('.grabber'), s.querySelector('.sheet-bar')].filter(Boolean);   // (an ask has no bar)
@@ -2450,7 +2529,7 @@ async function sendAgent(msg, bubble) {
   mark(w, 'sent');
   drawn++;
   lastNote = null;
-  live = { ep: ep.id, chat: cur.chat, run: r.data.run_id, seq: -1 };
+  live = { ep: ep.id, chat: cur.chat, run: r.data.run_id, seq: -1, at: Date.now() };
   store.set('live', live);
   turn = newTurn();
   typing(turn, true);
@@ -2470,8 +2549,8 @@ function onEvent(e) {
     case 'message.interim': if (!e.already_streamed && e.text) addNote(t, e.text); break;
     case 'tool.started': if (t.split) addSaid(t, '', true); t.split = null; addTool(t, e.tool, e.preview, e.tool_call_id, true); typing(t, true); break;
     case 'tool.completed': finishTool((e.tool_call_id && t.tools[e.tool_call_id]) || t.lastTool, !!e.error, e.preview, e.duration); break;
-    case 'subagent.start': addNote(t, `A helper started: ${e.goal || ''}`.trim()); break;
-    case 'subagent.complete': addNote(t, `The helper ${e.status || 'finished'}${e.summary ? ': ' + e.summary : '.'}`); break;
+    case 'subagent.start': addNote(t, `A helper started: ${e.goal || ''}`.trim()); helperStarted(e); break;
+    case 'subagent.complete': addNote(t, `The helper ${e.status || 'finished'}${e.summary ? ': ' + e.summary : '.'}`); helperDone(e); break;
     case 'approval.request': if (ep) addApproval(t, e, ep); break;
     case 'run.completed': if (t.split) addSaid(t, '', true); if (!t.shown && e.output) addText(t, splitThought(e.output).text || e.output); return finish(null);
     case 'run.cancelled': return finish('Stopped.');
@@ -2495,6 +2574,7 @@ function finish(note, bad) {
   lastNote = note && chat ? { chat, text: note, bad } : null;
   live = null;
   store.set('live', null);
+  helpers.length = 0;                                // (its helpers end with it)
   setRunning(false);
   if (chat && cur && chat === cur.chat) setTimeout(() => { if (!running && cur && chat === cur.chat) loadAgentChat(chat); }, 1200);
   if (chat && ep) setTimeout(() => nameOf(ep, chat), 2500);
@@ -2511,6 +2591,7 @@ async function attach() {
   setRunning(true);
   if (!turn) { turn = newTurn(); typing(turn, true); }
   let ended = false;
+  heardAt = Date.now();
   try {
     const r = await fetch(`${ep.base}/v1/runs/${live.run}/events?last_seq=${live.seq}`, {
       headers: headersFor(ep, { Accept: 'text/event-stream' }), cache: 'no-store', signal: mineStream.signal });
@@ -2537,6 +2618,7 @@ async function readEvents(r, see) {
   for (;;) {
     const { value, done } = await reader.read();
     if (done) return;
+    heardAt = Date.now();                           // (anything, a keepalive too: the stream is alive)
     buf += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
     let cut;
     while ((cut = buf.indexOf('\n\n')) >= 0) {
@@ -2546,6 +2628,20 @@ async function readEvents(r, see) {
       if (data && see(data)) { try { reader.cancel(); } catch { /* gone */ } return; }
     }
   }
+}
+/* (0.0.28) A run's stream that has gone quiet: PocketGod's agent writes a keepalive every 10 s, so 30 s of nothing means
+   the connection died without saying so (the phone locked while it asked you something, the network changed). It is let
+   go and the run looked up: an answer that ended meanwhile ends here too, and one still going is followed again.
+   Before, a turn whose stream died so showed its agent still thinking long after it had answered. */
+let heardAt = 0;
+const QUIET = 30000;
+function streamQuiet() {
+  if (!live || !stream || Date.now() - heardAt < QUIET) return;
+  say('the answer\'s stream went quiet: looking at the run');
+  const s = stream;
+  stream = null;
+  s.abort();
+  checkRun();
 }
 /* After the phone was away, or the events ended without an end: where is the run? */
 async function checkRun() {
@@ -3197,6 +3293,7 @@ function drawSettings() {
   $('key').value = key;
   keyChanged();
   drawSettingsStates();
+  drawBacks();
   drawPalettes();
   drawScene();
   drawPower();
@@ -3223,7 +3320,7 @@ function drawScene() {
 
 /* Power saving (POWER, at the scene): one switch, as the agents' are. Not shown without the scene. */
 function drawPower() {
-  const none = document.documentElement.classList.contains('no-scene');
+  const none = document.documentElement.classList.contains('no-scene') || BACK !== '3d';   // (0.0.28: no scene behind a still background)
   for (const id of ['power', 'power-foot']) $(id).hidden = none;
   if (none) return;
   const g = $('power');
@@ -3275,7 +3372,7 @@ function drawPalettes() {
 function pickPalette(id) {
   if (id === PAL.current()) return;
   buzz('select');
-  const change = () => { PAL.apply(id); drawPalettes(); };
+  const change = () => { PAL.apply(id); drawPalettes(); backColours(); drawBacks(); };
   if (document.startViewTransition && !reduced.matches) document.startViewTransition(change); else change();
   scene.palette(id);
 }
@@ -3871,7 +3968,8 @@ async function lookAll() {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || SETUP || onboarding) return;
   lookAll();
-  if (live && cur && live.chat === cur.chat && !stream) checkRun();
+  // (0.0.28: whether or not a stream is open: one opened before the phone was away may have died without a word)
+  if (live && cur && live.chat === cur.chat) { if (stream) { const s = stream; stream = null; s.abort(); } checkRun(); }
 });
 
 /* Once a second: every time shown (m:ss since something) kept up to date; a start being followed, followed. */
@@ -3881,6 +3979,8 @@ setInterval(() => {
     n.textContent = s >= Number(n.dataset.after || 0) ? clock(Number(n.dataset.since)) : '';
   }
   if (sw && !sw.end) swFollow();
+  streamQuiet();
+  drawWorking();
 }, 1000);
 
 
@@ -4110,7 +4210,7 @@ function noteSettings(text) {
    the computer, which refuses Off itself): (ok, text) as that agent reads it. Ask asks here first (askUser). */
 const TOOL_ITEM = { phone_list_files: 'files', phone_read_file: 'files', phone_write_file: 'files', phone_send_file: 'files',
   phone_shell: 'terminal', phone_location: 'location', phone_sensors: 'sensors', phone_network: 'network', phone_bluetooth: 'bluetooth',
-  phone_nfc: 'nfc', phone_fetch: 'web', phone_photo: 'camera', phone_record: 'microphone', phone_notify: 'notifications', phone_open: 'open' };
+  phone_nfc: 'nfc', phone_fetch: 'web', phone_photo: 'camera', phone_record: 'microphone', phone_notify: 'notifications', phone_open: 'open', phone_crashes: 'crashes' };
 const OUT_MOST = 100000;                           // (the most text agents get back from one request)
 function cut(text, most = OUT_MOST) {
   if (text.length <= most) return text;
@@ -4205,6 +4305,13 @@ async function phoneTool(tool, args, meta) {
     const a = await phoneFiles('open', { path }, 20000);
     return { ok: !!a.ok, text: a.ok ? `The share list is open on the phone for ${path}: the user picks the app to open it in.` : a.text || 'It couldn\'t be opened.' };
   }
+  if (tool === 'phone_crashes') {                  // (0.0.28: the phone's crash reports, read only)
+    const a = await phoneFiles('crashes', { name: plain(args.name, 200), app: plain(args.app, 80) }, 30000);
+    if (!a.ok) return { ok: false, text: a.text || 'The phone\'s crash reports couldn\'t be read.' };
+    if (a.text != null) return { ok: true, text: cut(a.text) + (a.cut ? '\n(... the rest left out: 200 KB at most ...)' : '') };
+    const rows = (a.entries || []).map((e) => `${e.name}  ${e.at ? new Date(e.at).toLocaleString() : ''}  (${e.size} bytes)`);
+    return { ok: true, text: rows.join('\n') || 'No crash reports on the phone.' };
+  }
   if (tool === 'phone_photo') return takePhoto(meta, plain(args.why, 160));
   if (tool === 'phone_record') return recordSound(meta, Math.max(1, Math.min(120, Math.round(Number(args.seconds) || 10))), plain(args.why, 160), level);
   return { ok: false, text: `No phone tool ${tool}.` };
@@ -4226,6 +4333,7 @@ function askWhat(tool, args) {
     case 'phone_fetch': return `${String(args.method || 'GET').toUpperCase()} ${args.url || ''}${args.save ? `, kept as ${args.save}` : ''}`;
     case 'phone_notify': return `\u201c${plain(args.title, 80)}\u201d ${plain(args.text, 120)}${Number(args.after) > 0 ? `, in ${waitWords(Math.round(Number(args.after)))}` : ''}`;
     case 'phone_open': return args.url ? String(args.url) : `${p}: your share list opens`;
+    case 'phone_crashes': return args.name ? `The report ${plain(args.name, 120)}` : args.app ? `Those of ${plain(args.app, 60)}` : 'The list of them';
   }
   return tool;
 }
@@ -4242,6 +4350,7 @@ const ITEMS = {
   microphone: { name: 'Microphone', asks: 'record sound', icon: 'mic' },
   notifications: { name: 'Notifications', asks: 'show you a notification', icon: 'bell' },
   open: { name: 'Opening links and files', asks: 'open something on this phone', icon: 'share' },
+  crashes: { name: 'Crash reports', asks: 'read this phone\'s crash reports', icon: 'bug' },
 };
 
 // ---- asking you, here: one request at a time, a minute to answer; Always makes it On for that agent
@@ -4615,9 +4724,76 @@ function recordSound(meta, seconds, why, level) {
     if (level === 'on') start();
   });
 }
+// ---- (0.0.28) what is still working, shown over every screen while anything is: the answer being written in a chat
+// that isn't open, the helpers its agent starts (subagent.start until subagent.complete), the request made of this
+// phone being done here, and the commands run with & in the phone's shells (agents' and yours), each with how long it
+// has been at it and, where it can be, a Stop.
+const helpers = [];                                 // [{id, goal, at}] of the run followed
+function helperStarted(e) { helpers.push({ id: e.subagent_id || e.task_id || e.id || null, goal: plain(e.goal || '', 160), at: Date.now() }); drawWorking(); }
+function helperDone(e) {
+  const id = e.subagent_id || e.task_id || e.id || null;
+  const i = id ? helpers.findIndex((h) => h.id === id) : -1;
+  helpers.splice(i >= 0 ? i : 0, helpers.length ? 1 : 0);
+  drawWorking();
+}
+const PHONE_DOING = { phone_shell: 'runs a command here', phone_location: 'finds where this phone is', phone_sensors: 'reads the sensors',
+  phone_network: 'reads the network', phone_bluetooth: 'looks for Bluetooth devices', phone_nfc: 'waits for an NFC tag',
+  phone_fetch: 'makes a web request from here', phone_send_file: 'puts a file here', phone_crashes: 'reads the crash reports',
+  phone_record: 'records sound', phone_photo: 'waits for a photo' };
+function workingNow() {
+  const list = [];
+  if (live) {
+    const ep = endpoint(live.ep);
+    const open = cur && live.chat === cur.chat && topScreen() === 'chat';
+    if (!open) list.push({ what: `${ep ? ep.name : 'Your agent'} is answering`, sub: 'In another chat: open it to follow', at: live.at || 0, stop: () => stopRun() });
+    for (const h of helpers) list.push({ what: 'A helper', sub: h.goal || 'Working for its agent', at: h.at, stop: () => stopRun(), stopSays: 'Stop the answer' });
+  }
+  if (phoneDoing && PHONE_DOING[phoneDoing.tool]) list.push({ what: `${phoneDoing.agent} ${PHONE_DOING[phoneDoing.tool]}`, sub: 'On this phone', at: phoneDoing.at });
+  const sessions = Object.entries(shells).map(([, sh]) => [sh.o.user || 'Your agent', sh]);
+  if (myOwn) sessions.push(['You', myOwn]);
+  for (const [who, sh] of sessions) {
+    for (const j of sh.jobs || []) {
+      if (j.state !== 'Running') continue;
+      list.push({ what: `$ ${j.src} &`, sub: `${who === 'You' ? 'Yours' : who + '\'s'}, in the Terminal`, at: j.at || 0,
+        stop: () => { j.child.killed = true; }, stopSays: 'Stop' });
+    }
+  }
+  return list;
+}
+let workingShown = -1;
+function drawWorking() {
+  const list = workingNow();
+  const pill = $('working');
+  if (!pill) return;
+  pill.hidden = !list.length || SETUP;
+  if (list.length !== workingShown) {
+    workingShown = list.length;
+    $('working-count').textContent = `${list.length} working`;
+    pill.setAttribute('aria-label', `${list.length} still working: show them`);
+  }
+  if (sheet !== 'working-sheet') return;
+  const box = $('working-list');
+  const key = list.map((x) => x.what + x.sub + x.at).join('|');
+  if (box.dataset.key === key) return;              // (the times keep themselves up to date: data-since)
+  box.dataset.key = key;
+  box.textContent = '';
+  for (const x of list) {
+    const row = el('div', 'work-row', `<span class="work-what">${esc(x.what)}</span><span class="work-sub">${esc(x.sub)}${x.at ? ' \u00b7 ' + since(x.at) : ''}</span>`);
+    if (x.stop) {
+      const b = el('button', 'text-button danger', esc(x.stopSays || 'Stop'));
+      b.type = 'button';
+      b.onclick = () => { buzz('warning'); x.stop(); b.disabled = true; setTimeout(drawWorking, 300); };
+      row.append(b);
+    }
+    box.append(row);
+  }
+  if (!list.length) box.append(el('div', 'work-row', '<span class="work-sub">Nothing is working now.</span>'));
+  $('working-foot').textContent = 'A helper stops with its agent\'s answer; a command run with & stops here as kill stops it.';
+}
 function clockOf(s) { s = Math.floor(s); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
 
 let phoneWorking = false;
+let phoneDoing = null;                              // (0.0.28: the agents' request being done here now: {tool, agent, at})
 /* While the app is open and PocketGod on the computer takes the key: ask its door for the agents' next request for
    this phone (it waits up to 25 s for one), do it, answer. */
 async function phoneWork() {
@@ -4629,7 +4805,9 @@ async function phoneWork() {
       if (!r.ok || !r.data) { await new Promise((ok) => setTimeout(ok, 4000)); continue; }
       if (r.data.none || !r.data.id) continue;
       let a;
+      phoneDoing = { tool: r.data.tool, agent: r.data.agent || 'Your agent', at: Date.now() };
       try { a = await phoneTool(r.data.tool, r.data.args, r.data); } catch (e) { a = { ok: false, text: `The phone stumbled: ${(e && e.message) || e}` }; }
+      phoneDoing = null;
       await call(null, 'POST', '/phone/answer', { id: r.data.id, ok: a.ok, text: a.text });
     }
   } finally {

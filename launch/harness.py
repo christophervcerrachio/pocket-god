@@ -660,7 +660,7 @@ class Harness:
                          'phone_send_file puts a file of any kind there from the computer. phone_shell is a shell on '
                          'the phone over those folders; phone_location, phone_sensors, phone_network, '
                          'phone_bluetooth, phone_nfc, phone_fetch (a web request from the phone), phone_photo, '
-                         'phone_record, phone_notify and phone_open use the phone itself, within what the user allows '
+                         'phone_record, phone_notify, phone_open and phone_crashes (its crash reports) use the phone itself, within what the user allows '
                          'there (some ask them first). The phone answers while PocketGod is open on it.')
         if skills:
             lines.append("The user's skills (read one with read_skill before following it): "

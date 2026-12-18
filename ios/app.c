@@ -93,11 +93,12 @@ static id host_;
 static double t0_;
 static id logLines_;
 static id panel_, header_, text_, againKey_, sceneKey_, motionKey_;
-static bool folded_, motionOn_ = true;
+static bool folded_, motionOn_ = true, pageMotion_ = true;   /* (0.0.28: pageMotion_, the page's: false behind a still background) */
 static double beatAt_ = -1;
 static long motionSent_;
 static char *number(char *s, double v, int places);
 static void conform(Class cls, const char *name);
+static void crashes(id ident, id ask);
 static id join(id a, id b);
 typedef struct {
   unsigned long location, length;
@@ -359,6 +360,8 @@ static void linked(id self, SEL cmd, id scene, id contexts) {
 static void gave(void);
 static void safety(bool on);
 static void saveMotion(bool on);
+static void pageMotion(bool on);
+static void moving(id self);
 static bool yesFor(id body, const char *key, bool *value) {
   id v = MSG(id, id)(body, sel("objectForKey:"), string(key));
   if (!v || !MSG(bool, id)(v, sel("isKindOfClass:"), class("NSNumber"))) return false;
@@ -390,6 +393,7 @@ static void told(id self, SEL cmd, id controller, id message) {
     if (yesFor(body, "failed", &v) && v) gave();
     if (yesFor(body, "safe", &v)) safety(v);
     if (yesFor(body, "saving", &v)) saveMotion(v);
+    if (yesFor(body, "motion", &v)) pageMotion(v);
     return;
   }
   if (!body || !MSG(bool, id)(body, sel("isKindOfClass:"), class("NSString")) || !https(body)) return;
@@ -494,6 +498,17 @@ static void glance(id self, SEL cmd) {
   if (!reading) return;
   if (stirredUp(MSG(Triple)(reading, sel("gravity")), starts_)) wake();
 }
+/* (0.0.28) The page's background: a still one needs no motion at all ({motion: false}): none read, no frames watched,
+   until a 3D one is chosen again ({motion: true}). */
+static void pageMotion(bool on) {
+  if (on == pageMotion_) return;
+  pageMotion_ = on;
+  sayC(on ? "3D background: motion read" : "still background: no motion read");
+  if (on) { if (started_ && front_ && motionOn_ && delegate_) moving(delegate_); return; }
+  wake();
+  if (frames_) MSG(void, bool)(frames_, sel("setPaused:"), true);
+  if (motion_) MSG(void)(motion_, sel("stopDeviceMotionUpdates"));
+}
 /* The page's switch: on, readings only as the phone moves; off, each one, as before. */
 static void saveMotion(bool on) {
   if (on == saving_) return;
@@ -579,7 +594,7 @@ static void front(id self, SEL cmd, id scene) {
   (void)cmd, (void)scene;
   front_ = true;
   sayC("in front");
-  if (started_ && motionOn_) moving(self);
+  if (started_ && motionOn_ && pageMotion_) moving(self);
   arm();
 }
 
@@ -873,7 +888,7 @@ static void begun(void) {
   }
   unnotice();
   arm();
-  if (front_ && motionOn_ && delegate_) moving(delegate_);
+  if (front_ && motionOn_ && pageMotion_ && delegate_) moving(delegate_);
 }
 /* The page shows its own notice ({failed: true}): it is answering, so the app leaves the choice to it. */
 static void gave(void) {
@@ -918,7 +933,7 @@ static void toggleMotion(id self, SEL cmd) {
   motionOn_ = !motionOn_;
   sayC(motionOn_ ? "tapped: motion on" : "tapped: motion off");
   if (motionOn_) {
-    if (started_ && front_) moving(self);
+    if (started_ && front_ && pageMotion_) moving(self);
   } else {
     wake();
     if (frames_) MSG(void, bool)(frames_, sel("setPaused:"), true);
@@ -2459,6 +2474,7 @@ static void filesAsked(id self, id ask) {
   if (is(op, "fetch")) return fetch(ident, ask);
   if (is(op, "notify")) return notify(ident, ask);
   if (is(op, "open")) return openIt(ident, ask);
+  if (is(op, "crashes")) return crashes(ident, ask);
   id path = said(ask, "path");
   if (!path) path = string("");
   onPath(ident, op, path, ask);
@@ -2537,4 +2553,59 @@ int main(int argc, char *argv[]) {
 
   id name = MSG(id, const char *)(MSG(id)(class("NSString"), sel("alloc")), sel("initWithUTF8String:"), "PGAppDelegate");
   return UIApplicationMain(argc, argv, 0, name);
+}
+
+/* (0.0.28) The phone's crash reports, for agents (a crash of an app they made, say): iOS keeps them in a folder outside
+   PocketGod's sandbox, which TrollStore's read-only exception opens to it alone
+   (com.apple.security.exception.files.absolute-path.read-only: ios/trollstore-build.entitlements). With no name: each
+   report, newest first ({name, size, at}; those whose name holds `app`, when given). With a name: its text (200 KB at
+   most). Nothing there can be changed. */
+#define CRASH_DIR "/private/var/mobile/Library/Logs/CrashReporter"
+#define CRASH_NONE "PocketGod can't read the phone's crash reports here (installed without TrollStore? Its entitlement opens them)."
+static void crashes(id ident, id ask) {
+  id dir = string(CRASH_DIR);
+  id name = said(ask, "name");
+  id fm = fileManager();
+  if (name && MSG(unsigned long)(name, sel("length"))) {
+    const char *n = MSG(const char *)(name, sel("UTF8String"));
+    for (const char *c = n; *c; c++) if (*c == '/') return refuse(ident, "A report's name, as the list gives it.");
+    id full = MSG(id, id)(dir, sel("stringByAppendingPathComponent:"), name);
+    id text = MSG(id, id, unsigned long, id *)(class("NSString"), sel("stringWithContentsOfFile:encoding:error:"), full, 4 /* UTF-8 */, (id *)0);
+    if (!text) return refuse(ident, MSG(bool, id)(fm, sel("fileExistsAtPath:"), full) ? CRASH_NONE : "No such report: crashes lists them.");
+    unsigned long most = 200000, len = MSG(unsigned long)(text, sel("length"));
+    id d = dict();
+    put(d, "ok", yes(true));
+    put(d, "name", name);
+    put(d, "text", len > most ? MSG(id, unsigned long)(text, sel("substringToIndex:"), most) : text);
+    put(d, "cut", yes(len > most));
+    return answer(ident, d);
+  }
+  id err = 0;
+  id all = MSG(id, id, id *)(fm, sel("subpathsOfDirectoryAtPath:error:"), dir, &err);
+  if (!all) return refuse(ident, CRASH_NONE);
+  id app = said(ask, "app");
+  id list = MSG(id)(class("NSMutableArray"), sel("array"));
+  unsigned long n = MSG(unsigned long)(all, sel("count"));
+  for (unsigned long i = 0; i < n; i++) {
+    id rel = MSG(id, unsigned long)(all, sel("objectAtIndex:"), i);
+    id ext = MSG(id)(rel, sel("pathExtension"));
+    if (!MSG(bool, id)(ext, sel("isEqualToString:"), string("ips")) && !MSG(bool, id)(ext, sel("isEqualToString:"), string("crash"))
+        && !MSG(bool, id)(ext, sel("isEqualToString:"), string("txt"))) continue;
+    if (app && MSG(unsigned long)(app, sel("length"))
+        && !MSG(bool, id)(MSG(id)(rel, sel("lowercaseString")), sel("containsString:"), MSG(id)(app, sel("lowercaseString")))) continue;
+    id at = MSG(id, id, id *)(fm, sel("attributesOfItemAtPath:error:"), MSG(id, id)(dir, sel("stringByAppendingPathComponent:"), rel), (id *)0);
+    if (!at) continue;
+    id x = dict();
+    put(x, "name", rel);
+    put(x, "size", MSG(id, id)(at, sel("objectForKey:"), string("NSFileSize")));
+    id when = MSG(id, id)(at, sel("objectForKey:"), string("NSFileModificationDate"));
+    put(x, "at", count((long long)(MSG(double)(when, sel("timeIntervalSince1970")) * 1000)));
+    MSG(void, id)(list, sel("addObject:"), x);
+  }
+  id newest = MSG(id, id, bool)(class("NSSortDescriptor"), sel("sortDescriptorWithKey:ascending:"), string("at"), false);
+  MSG(void, id)(list, sel("sortUsingDescriptors:"), MSG(id, id)(class("NSArray"), sel("arrayWithObject:"), newest));
+  id d = dict();
+  put(d, "ok", yes(true));
+  put(d, "entries", list);
+  answer(ident, d);
 }

@@ -40,6 +40,7 @@ any agent (on the computer)         PocketGod (serve.py)            the page (on
 | `phone_network` (0.0.26) | (none) | Each connection (Wi-Fi, mobile data, a VPN...) and its addresses; the one in use (its kind, interface, metered or not, its DNS servers); the Wi-Fi it is on (name, access point, signal, frequency; the name where the phone lets an app see it, else why); its mobile network; the Wi-Fi networks around it (name, access point, signal, frequency, security), strongest first. The same on both phones since 0.0.27 (an iPhone: Network.framework's path, libresolv, MobileWiFi's scan) |
 | `phone_bluetooth` (0.0.26) | `seconds` (1 to 30, 8 when left out) | The Bluetooth Low Energy devices heard, strongest first: name, identifier, signal (dBm), what it sends at, services, maker's data |
 | `phone_nfc` (0.0.26) | `why` (one line, shown) | One tag's records (links, text, data), its kind NDEF; or that none came within a minute. The same on both phones since 0.0.27 (Android's identifier and kinds, which an iPhone doesn't read, left out) |
+| `phone_crashes` (0.0.28) | `name` (one report), `app` (only those whose name holds it) | The phone's crash reports, newest first (name, when, size), or one's text (200 KB at most); read only. An iPhone: iOS's crash folder, through the TrollStore app's read-only exception for it alone. Android: the log's crash buffer, once a computer has granted READ_LOGS (`adb shell pm grant app.pocketgod android.permission.READ_LOGS`); without it, the answer says so |
 | `phone_fetch` (0.0.25) | `url` (http or https), `method`, `headers` (an object), `body` (text), `save` (`Downloads/<name>`) | `HTTP <status>`, every header (0.0.26; five before), then the text that came back (100 kB at most); with `save`, where it was kept and its size (100 MB at most) |
 | `phone_photo` (0.0.25) | `why` (one line, shown) | Where the photo is on the computer (`attachments/<date>/photo-<time>.jpg`), its size; or that it was turned down |
 | `phone_record` (0.0.25) | `seconds` (1 to 120, 10 when left out), `why` | Where the recording is on the computer (`recording-<time>.m4a`, `.webm` on Android), its length and size |
@@ -70,6 +71,7 @@ whatever its recipe declares; the computer keeps them in `agents.json`, and chan
 | Microphone | `phone_record` | Ask |
 | Notifications | `phone_notify` (`notify`) | On |
 | Opening links and files | `phone_open` (and `open` in its shell) | Ask |
+| Crash reports (0.0.28) | `phone_crashes` (`crashes`) | Ask |
 
 - **Off** is refused by the door before the phone hears of it ("\<agent> may not use the phone's location: it is off for
   it on the phone (PocketGod's Settings > Agents > \<agent> > On this phone)."), `phone.Phone.call`.

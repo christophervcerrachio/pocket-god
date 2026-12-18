@@ -48,7 +48,7 @@ any agent: phone_shell {"command": "unzip -l App.ipa | tail -1"}
 A session keeps its folder between command lines, and between starts of the app (`shell.cwd.<agent>` on the phone);
 its variables, functions, aliases and jobs last while the page is open.
 
-## The commands (152)
+## The commands (153)
 
 `help` lists them by group; `help <command>` says how one is used, and `help if` (or `[[`, `for`, `while`, `case`,
 `select`, `function`, `time`) how the shell's own words are written.
@@ -82,6 +82,7 @@ item (below); `-j` prints the app's whole answer as JSON, for `jq`.
 | `wifi` | Network and Wi-Fi | the Wi-Fi it is on (name, access point, signal, band); the networks around it too, strongest first, on both phones since 0.0.27 (an iPhone through MobileWiFi's scan, which TrollStore's entitlement opens) |
 | `bluetooth [seconds]` | Bluetooth | the Bluetooth Low Energy devices heard, strongest first: signal (dBm), identifier (an iPhone gives each its own; Android the address), name, services, maker's data |
 | `nfc` | NFC tags | one tag held to the phone within a minute (an iPhone shows its sheet, Android a note): its records (links, text, data); on Android its identifier and kinds too. An iPhone needs PocketGod's TrollStore build (`app.md`) |
+| `crashes [-a app] [name]` | Crash reports | the phone's crash reports, newest first (`-a`: those whose name holds it), or one's text (0.0.28; Android: once a computer has granted READ_LOGS, `app.md`, In 0.0.28) |
 | `notify title [text]` | Notifications | a notification now |
 
 The Wi-Fi's name shows only where the phone lets an app see it: on an iPhone, the TrollStore build with Location

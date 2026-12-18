@@ -29,10 +29,25 @@ install) that is your phone's only way in. It works with any model server that s
 servers do, and with any agent that keeps chats and runs. Nothing in it is tied to one model or one agent.
 
 > [!NOTE]
-> PocketGod is young (version 0.0.27): built first for one person's computer and phones, then shared. Expect rough
+> PocketGod is young (version 0.0.28): built first for one person's computer and phones, then shared. Expect rough
 > edges, and say what you find in an issue.
 
-### 🆕 New in 0.0.27
+### 🆕 New in 0.0.28
+
+- **Crash reports for your agents**: when an app won't open (one your agent made, say), your agent reads why, with
+  `phone_crashes` or `crashes` in the terminal. The one thing the two phones do differently: Android needs a computer's
+  one-time step first. [How](#-crash-reports)
+- **What's still working, at a glance**: a small badge over every screen while anything works in the background (a
+  helper your agent started, a command run with `&`, a request on the phone); tap it for the list, how long each has
+  run, and Stop.
+- **Backgrounds that save battery**: beside the 3D world, a picture of it, a gradient, a plain color and a soft glow,
+  none drawn frame by frame and none reading the phone's motion. [How](#-make-it-yours)
+- **No more endless "thinking"**: an answer whose connection died quietly (the phone locked while it asked you
+  something) is looked up after 30 s and shown.
+
+New in 0.0.27: the same phone on an iPhone and on Android; one iPhone app, for TrollStore.
+
+<details><summary>0.0.27 in full</summary>
 
 - **The same phone on an iPhone and on Android**: your agents and the terminal get the same readings from both, field
   for field. The iPhone now gives the Wi-Fi networks around it, the connection in use with its DNS, light, proximity
@@ -40,6 +55,8 @@ servers do, and with any agent that keeps chats and runs. Nothing in it is tied 
   [How](docs/phone-files.md#what-each-agent-may-use-0025)
 - **One iPhone app, for TrollStore**, signed with the entitlements that give it all this, still in its sandbox.
   Sideloading with an Apple ID can't give them, so it is no longer served. [How](#iphone)
+
+</details>
 
 New in 0.0.26: the phone's terminal is a whole shell (bash's language, 152 commands); every sensor of the phone for
 your agents (its network, the Bluetooth devices around it, NFC tags, steps, memory); a web request gives every header.
@@ -98,8 +115,8 @@ for your phone's model and its iOS or Android version.
 
 | For | What you make | How |
 | --- | --- | --- |
-| iPhone, iOS 16 or newer | `dist/PocketGod-0.0.27.ipa`, for your iPhone and its iOS | [Name it in `devices.json`](#-built-for-your-phone), then `npm run build` and `npm run ipa` (LLVM 15 or newer; no Mac, no Xcode). Then [sideload it](#iphone) |
-| Android 10 or newer | `dist/PocketGod-0.0.27.apk`, for your phone and its Android | Name it in `devices.json`, then `npm run build` and `npm run apk` (the Android SDK's build tools and a JDK; no Android Studio). Then [install it](#android) |
+| iPhone, iOS 16 or newer | `dist/PocketGod-0.0.28.ipa`, for your iPhone and its iOS | [Name it in `devices.json`](#-built-for-your-phone), then `npm run build` and `npm run ipa` (LLVM 15 or newer; no Mac, no Xcode). Then [sideload it](#iphone) |
+| Android 10 or newer | `dist/PocketGod-0.0.28.apk`, for your phone and its Android | Name it in `devices.json`, then `npm run build` and `npm run apk` (the Android SDK's build tools and a JDK; no Android Studio). Then [install it](#android) |
 | Your computer: Windows, macOS or Linux | This repository ([zip](https://github.com/christophervcerrachio/pocket-god/archive/refs/heads/main.zip), or `git clone`) | Python 3.10 or newer; nothing to install |
 
 How, step by step: [Building from source](#-building-from-source) and [docs/building.md](docs/building.md).
@@ -181,7 +198,7 @@ give those entitlements, so PocketGod no longer serves one.
 
 ### Android
 
-1. Copy the `.apk` you built (`dist/PocketGod-0.0.27.apk`) to the phone (a cable, a cloud drive, or the phone's
+1. Copy the `.apk` you built (`dist/PocketGod-0.0.28.apk`) to the phone (a cable, a cloud drive, or the phone's
    browser).
 2. Open it. Android asks once to let that app (Files, or the browser) install apps: allow it.
 3. Install, and open **PocketGod**.
@@ -299,11 +316,32 @@ In **Settings › Agents › \<your agent> › On this phone**, each of these is
 | Microphone | A recording, up to 2 minutes | Ask |
 | Notifications | A notification now, or later | On |
 | Opening links and files | A link opened, or a file in the share list (an app to install: pick TrollStore, or Android's installer) | Ask |
+| Crash reports | The phone's crash reports, read only (Android: after the step below) | Ask |
 
 On **Ask**, the phone shows who asks and what, with **Allow**, **Always allow** and **Don't allow**. iOS and Android
 also ask once themselves, the first time the app uses the camera, the microphone, where the phone is, Bluetooth or
 your steps.
 [More](docs/phone-files.md#what-each-agent-may-use-0025)
+
+### 🧯 Crash reports
+
+When an app on your phone won't open, your agent can read why: `phone_crashes` lists the phone's crash reports,
+newest first, and reads one (`crashes` in the terminal does the same). Nothing there can be changed.
+
+- **iPhone**: nothing to do. The TrollStore app reads iOS's crash folder through a read-only exception for that
+  folder alone; the rest of its sandbox is as it was.
+- **Android**: Android lets an app read other apps' crashes only once a computer has allowed it. This is the one thing
+  the two phones do differently. Once, with the phone plugged into a computer by USB:
+  1. On the phone: **Settings › About phone**, tap **Build number** seven times, then **Settings › System › Developer
+     options › USB debugging** on.
+  2. On the computer, [Android's platform tools](https://developer.android.com/tools/releases/platform-tools)
+     (`adb`), then:
+     ```
+     adb devices
+     adb shell pm grant app.pocketgod android.permission.READ_LOGS
+     ```
+     The phone asks once to allow the computer: allow it. Then open PocketGod again.
+  3. USB debugging can go off again; the permission stays until PocketGod is uninstalled.
 
 ## 🎨 Make it yours
 
@@ -315,6 +353,10 @@ pond, the seabed, dunes, tatami), the ring's material (gold, lava, ice, jade, a 
 red lacquer with gold leaf) and what moves through it (embers flung off the spinning ring, snow, petals, bubbles,
 fireflies, shooting stars); one, Contour, is drawn as its lines alone. The scene is ray-traced live on your phone's graphics chip, and the app's colors follow
 the world, every word kept readable. Always night, always dark.
+
+To save battery, **Settings › Background** has, beside the 3D world, four still ones in the palette's colors: a
+picture of the world, a gradient, a plain color and a soft glow (a slow light the screen draws by itself). None is
+drawn frame by frame, and the phone's motion isn't read.
 
 ## 🔄 Updating
 

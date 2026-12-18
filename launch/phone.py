@@ -19,7 +19,7 @@ import time
 
 TOOLS = ('phone_list_files', 'phone_read_file', 'phone_write_file', 'phone_send_file', 'phone_shell', 'phone_location',
          'phone_sensors', 'phone_network', 'phone_bluetooth', 'phone_nfc', 'phone_fetch', 'phone_photo', 'phone_record',
-         'phone_notify', 'phone_open')
+         'phone_notify', 'phone_open', 'phone_crashes')
 LEVELS = ('off', 'ask', 'on')
 # What agents may use on the phone (0.0.25), each Off, Ask (the phone asks the user each time) or On, for each agent:
 # its name on the phone, its default, and the levels it can be (a photo is always taken by the user: Off or Ask).
@@ -36,17 +36,18 @@ ITEMS = {
     'microphone': ('Microphone', 'ask', LEVELS),
     'notifications': ('Notifications', 'on', LEVELS),
     'open': ('Opening links and files', 'ask', LEVELS),
+    'crashes': ('Crash reports', 'ask', LEVELS),
 }
 TOOL_ITEM = {'phone_list_files': 'files', 'phone_read_file': 'files', 'phone_write_file': 'files',
              'phone_send_file': 'files', 'phone_shell': 'terminal', 'phone_location': 'location',
              'phone_sensors': 'sensors', 'phone_network': 'network', 'phone_bluetooth': 'bluetooth', 'phone_nfc': 'nfc',
              'phone_fetch': 'web', 'phone_photo': 'camera', 'phone_record': 'microphone',
-             'phone_notify': 'notifications', 'phone_open': 'open'}
+             'phone_notify': 'notifications', 'phone_open': 'open', 'phone_crashes': 'crashes'}
 # How long a request may wait for the phone's answer (seconds); one the phone asks the user about first, ASK_WAIT more
 # (the phone waits 60 s for an answer there).
 WAITS = {'phone_shell': 150, 'phone_location': 60, 'phone_sensors': 30, 'phone_network': 40, 'phone_bluetooth': 70,
          'phone_nfc': 100, 'phone_fetch': 150, 'phone_photo': 300,
-         'phone_record': 300, 'phone_notify': 30, 'phone_open': 60}
+         'phone_record': 300, 'phone_notify': 30, 'phone_open': 60, 'phone_crashes': 40}
 ASK_WAIT = 90
 # The tools 0.0.25 and 0.0.26 add, as agents are told of them (harness.py and fenced.py list them so): what each does,
 # and its arguments ('?': may be left out).
@@ -54,9 +55,9 @@ TOOL_INFO = {
     'phone_shell': (
         "Run a command line in the shell built into PocketGod on the user's phone (the phone, not the computer), "
         "which speaks bash's language: pipes, redirects, && || ;, functions, arrays, case, [[ ]], for ((...)), "
-        '$((...)), here-strings, <(...), jobs (&, wait), traps, set -euo pipefail. 152 commands (help lists them): '
+        '$((...)), here-strings, <(...), jobs (&, wait), traps, set -euo pipefail. 153 commands (help lists them): '
         'ls, cd, cat, grep, sed, awk, find, sort, cut, tr, jq, bc, unzip, tar, sha256sum, base64, curl, dig and the '
-        "rest, and the phone's own: location, sensors, battery, network, ifconfig, wifi, bluetooth, nfc, notify "
+        "rest, and the phone's own: location, sensors, battery, network, ifconfig, wifi, bluetooth, nfc, crashes, notify "
         "(each asks as its tool does). Its folders: /Downloads, the one place it writes, and /PocketGod, "
         "PocketGod's own folder there (read only). It starts in /Downloads and keeps its folder from one call to the "
         'next (its variables and functions too, while PocketGod stays open). rm moves things to PocketGod\'s Trash '
@@ -107,6 +108,13 @@ TOOL_INFO = {
         'send its .ipa or .apk with phone_send_file, then open it this way); or url, a link (https, mailto, tel, '
         'maps...) opened in the app the phone has for it. The phone may ask the user first.',
         {'path': 'string?', 'url': 'string?'}),
+    'phone_crashes': (
+        "Read the crash reports the user's phone keeps (an app that won't open, say: one you made). With no name: each "
+        'report, newest first (its name, the app, when, its size); app: only those whose name holds it. name: one '
+        "report's text (200 KB at most). Read only. An iPhone reads them through PocketGod's TrollStore entitlement; "
+        'Android once a computer has granted PocketGod READ_LOGS over USB (the answer says how when it is missing). '
+        'The phone may ask the user first.',
+        {'name': 'string?', 'app': 'string?'}),
 }
 SEEN_FOR = 45                     # seconds after the app last asked for work that it counts as open
 SEND_MOST = 100 * 1024 * 1024     # the biggest file sent to the phone (bytes)

@@ -1516,7 +1516,7 @@
     background(node, io) {
       const child = this.fork();
       const id = this.jobs.length ? this.jobs[this.jobs.length - 1].id + 1 : 1;
-      const job = { id, pid: String(4300 + id), src: node.src, state: 'Running', code: null, child };
+      const job = { id, pid: String(4300 + id), src: node.src, state: 'Running', code: null, child, at: Date.now() };
       job.done = (async () => {
         try { job.code = await child.exec(node.node, { input: new Input(EMPTY), out: io.out, err: io.err }); } catch (e) { job.code = child.killed ? 143 : child.caught(e, io.err); }
         job.state = job.code === 143 ? 'Killed' : 'Done';
@@ -2169,7 +2169,7 @@
     return `${m}m${(s - m * 60).toFixed(3)}s`;
   }
   const PERMIT = { web: 'Web requests', open: 'Opening links and files', location: 'Location', sensors: 'Sensors and battery',
-    network: 'Network and Wi-Fi', bluetooth: 'Bluetooth', nfc: 'NFC tags', notifications: 'Notifications' };
+    network: 'Network and Wi-Fi', bluetooth: 'Bluetooth', nfc: 'NFC tags', notifications: 'Notifications', crashes: 'Crash reports' };
   /* Output, as agents read it: text, or what it is when it isn't. */
   function shown(s) {
     const b = s.bytes();
@@ -2222,7 +2222,7 @@
     ['Numbers and data', 'bc expr factor seq shuf base64 md5sum sha1sum sha256sum sha384sum sha512sum jq'],
     ['Archives', 'unzip zip tar gzip gunzip zcat'],
     ['The web', 'curl wget dig host nslookup open'],
-    ['The phone', 'location sensors battery network ifconfig ip wifi bluetooth ble nfc notify uname hostname whoami nproc date cal'],
+    ['The phone', 'location sensors battery network ifconfig ip wifi bluetooth ble nfc crashes notify uname hostname whoami nproc date cal'],
     ['The shell', 'echo printf test [ [[ true : false sleep timeout yes env printenv export local declare typeset readonly unset set shopt read mapfile readarray let shift getopts eval alias unalias trap wait jobs kill ps history return exit break continue sh bash source . which type command help clear'],
   ];
 
@@ -3336,6 +3336,15 @@
     if (o.j) { c.say(json(r)); return 0; }
     c.say(`${r.kind || 'tag'}\n`);
     for (const x of r.records || []) c.say(`  ${x.type || 'record'}: ${x.text != null ? x.text : x.uri || x.data || ''}\n`);
+  });
+  cmd('crashes', 'crashes [-a app] [name]: the phone\'s crash reports, newest first; a name prints one', async (c) => {
+    const { o, rest } = opts(c.args, 'a');
+    const name = rest[0] || '';
+    const r = await phoneAsk(c, 'crashes', name ? `The report ${name}` : 'The list of them', 'crashes', { name, app: o.a || '' }, 30);
+    if (name) { c.say(r.text.endsWith('\n') ? r.text : r.text + '\n'); return 0; }
+    const list = r.entries || [];
+    if (!list.length) { c.say('no crash reports\n'); return 0; }
+    for (const e of list) c.say(`${e.name}\n  ${e.at ? new Date(e.at).toLocaleString() : ''}  ${size(Number(e.size) || 0, true)}\n`);
   });
   cmd('notify', 'notify title [text...]: a notification on the phone', async (c) => {
     if (!c.args.length) throw new Fail('notify title [text...]');

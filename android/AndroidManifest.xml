@@ -28,6 +28,8 @@
   <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
   <uses-permission android:name="android.permission.NFC" />
   <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+  <!-- (0.0.28) The phone's crash reports, for agents: granted only from a computer, once (adb shell pm grant). -->
+  <uses-permission android:name="android.permission.READ_LOGS" />
   <!-- An .apk one of your agents puts in Downloads, opened: the package installer is among the apps to pick. -->
   <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
   <uses-feature android:name="android.hardware.camera" android:required="false" />

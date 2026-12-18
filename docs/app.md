@@ -198,6 +198,36 @@ own notice, and with no crash or memory report on the phone. Nothing the page us
   file went in the message as `[File: <name>]` and its text in a fenced block. 0.0.17: any kind, size and number
   (below, "What goes with a message").
 
+## In 0.0.28
+
+Four changes from testing 0.0.27 on a phone, built as one version.
+- **An answer's stream that dies quietly**. A terminal Ask that timed out left the phone showing its agent thinking while the
+  model had long finished. The page followed the run's events over one long request; when that connection died without a
+  word (the phone locked during the minute an Ask waits, the network changed), nothing noticed, and coming back to the
+  app didn't look either while the dead request still stood. Now every byte read (PocketGod's agent writes a keepalive
+  each 10 s) marks the stream alive; 30 s of nothing (`QUIET`) lets it go and looks the run up (`checkRun`): one that
+  ended is shown ended, one still going is followed again. Coming back to the app always looks.
+- **What is still working**: a badge over every screen while anything is (`#working`, `drawWorking`, once a second): an answer being
+  written in a chat that isn't open, its agent's helpers (`subagent.start` until `subagent.complete`, by
+  `subagent_id` where the agent gives one), the request an agent made of this phone being done here, and each command
+  run with `&` in the phone's shells, agents' and yours. A tap lists them (Still working), each with how long it has
+  run and a Stop where one can be: the answer's for a helper, `kill`'s for a command.
+- **Backgrounds that save battery**: Settings > Background (`BACKS`, kept as `back`): the 3D world, or a still
+  one in the palette's colours (`#still`): the world's picture (its swatch, swatches.js), a gradient of its sky, a
+  plain colour, a soft glow (a CSS opacity animation, which the screen's compositor runs, eight seconds a breath; none
+  with Reduce Motion). With a still one the scene isn't made at all (`makeScene`, called only for the 3D one; chosen
+  while it ran, it rests: `SCENE_HELD`), Power saving isn't shown (it is the scene's), and the apps are told
+  `{motion: false}`: neither reads the phone's motion nor watches the screen's frames until the 3D one is chosen again.
+  Measured (`check_0_0_28.py`): the page's work over 6 s, 3D 6.0 s, plain 0.01 s, glow 0.02 s (a software renderer:
+  a phone's graphics chip does the 3D one far faster, but the still ones are next to nothing anywhere).
+- **Crash reports**, for an app that won't open: `phone_crashes`, its own row in On this phone (Crash reports, Ask), and `crashes` in the terminal. An
+  iPhone (`crashes` in `ios/app.c`): `/private/var/mobile/Library/Logs/CrashReporter/`, every `.ips`, `.crash` and
+  `.txt` under it, newest first, through `com.apple.security.exception.files.absolute-path.read-only` for that folder
+  alone (TrollStore keeps it; the sandbox is otherwise whole, never 0.0.20's). Android (`crashes` in `Phone.java`):
+  `logcat -d -b crash`, split at each crash, named `crash-<n>-<process>.txt`, once READ_LOGS is granted from a
+  computer (`adb shell pm grant app.pocketgod android.permission.READ_LOGS`: the repo page's steps); without it, the
+  answer says how. The one thing the two apps do differently, said so on the repo page with Android's steps.
+
 ## In 0.0.27
 
 - **The same phone on an iPhone and on Android**: the most capable set of readings both phones can give, the same on

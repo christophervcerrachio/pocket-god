@@ -192,6 +192,8 @@ public class PocketGod extends Activity {
     return u != null && "https".equals(u.getScheme()) && h != null && h.equals(u.getHost()) && "/index.html".equals(u.getPath());
   }
 
+  boolean pageMotion = true;                    // (0.0.28: false while the page shows a still background)
+
   @Override
   protected void onResume() {
     super.onResume();
@@ -199,7 +201,7 @@ public class PocketGod extends Activity {
       web.onResume();
       web.resumeTimers();
     }
-    motion.start();
+    if (pageMotion) motion.start();
   }
 
   /* Away: nothing read, and the page waits (as it does on an iPhone) until the app is back. */
@@ -503,6 +505,10 @@ public class PocketGod extends Activity {
               JSONObject o = new JSONObject(m);
               if (o.has("haptic")) haptic(o.optString("haptic"));
               if (o.has("saving") && motion != null) motion.saving(o.optBoolean("saving"));
+              if (o.has("motion") && motion != null) {          // (0.0.28: a still background needs no motion)
+                pageMotion = o.optBoolean("motion");
+                if (pageMotion) motion.start(); else motion.stop();
+              }
               if (o.optBoolean("net")) PocketGod.this.run("window.pgNet&&pgNet({tailscale:" + tailscaleOn() + "})");
               JSONObject f = o.optJSONObject("files");
               if (f != null) files.ask(f);
