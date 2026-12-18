@@ -209,7 +209,7 @@ Four changes from testing 0.0.27 on a phone, built as one version.
   ended is shown ended, one still going is followed again. Coming back to the app always looks.
 - **What is still working**: a badge over every screen while anything is (`#working`, `drawWorking`, once a second): an answer being
   written in a chat that isn't open, its agent's helpers (`subagent.start` until `subagent.complete`, by
-  `subagent_id` where the agent gives one), a request made of this phone being done here, and each command
+  `subagent_id` where one is given), a request made of this phone being done here, and each command
   run with `&` in the phone's shells, agents' and yours. A tap lists them (Still working), each with how long it has
   run and a Stop where one can be: the answer's for a helper, `kill`'s for a command.
 - **Backgrounds that save battery**: Settings > Background (`BACKS`, kept as `back`): the 3D world, or a still
