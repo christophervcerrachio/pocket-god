@@ -658,10 +658,10 @@ class Harness:
             lines.append("The user's phone: phone_list_files and phone_read_file see PocketGod's own folder there "
                          '(PocketGod, and its Downloads); phone_write_file writes text only in Downloads, and '
                          'phone_send_file puts a file of any kind there from the computer. phone_shell is a shell on '
-                         'the phone over those folders; phone_location, phone_sensors, phone_fetch (a web request '
-                         'from the phone), phone_photo, phone_record, phone_notify and phone_open use the phone '
-                         'itself, within what the user allows there (some ask them first). The phone answers while '
-                         'PocketGod is open on it.')
+                         'the phone over those folders; phone_location, phone_sensors, phone_network, '
+                         'phone_bluetooth, phone_nfc, phone_fetch (a web request from the phone), phone_photo, '
+                         'phone_record, phone_notify and phone_open use the phone itself, within what the user allows '
+                         'there (some ask them first). The phone answers while PocketGod is open on it.')
         if skills:
             lines.append("The user's skills (read one with read_skill before following it): "
                          + '; '.join(f"{s['name']}: {s['description']}" for s in skills[:80]))

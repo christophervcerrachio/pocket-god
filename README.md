@@ -29,25 +29,24 @@ install) that is your phone's only way in. It works with any model server that s
 servers do, and with any agent that keeps chats and runs. Nothing in it is tied to one model or one agent.
 
 > [!NOTE]
-> PocketGod is young (version 0.0.25): built first for one person's computer and phones, then shared. Expect rough
+> PocketGod is young (version 0.0.26): built first for one person's computer and phones, then shared. Expect rough
 > edges, and say what you find in an issue.
 
-### 🆕 New in 0.0.25
+### 🆕 New in 0.0.26
 
-- **A terminal on your phone**: a shell built into PocketGod, the same on iPhone and Android, over its own folder and
-  its Downloads. Your agents run commands in it (ls, grep, sed, awk, unzip, curl and nearly a hundred more), and so can
-  you, in Settings › This phone › Terminal. No program is started on the phone, jailbroken or not.
-  [How](docs/phone-shell.md)
-- **Your phone, for your agents, as far as you let each one**: where it is, its sensors and battery, a web request
-  from the phone, a photo you take, a recording, a notification, opening a link or a file. Each agent has **On this
-  phone** in its settings: Off, Ask or On for each. On Ask, the phone asks you first (Allow, Always allow, Don't
-  allow). [How](docs/phone-files.md#what-each-agent-may-use-0025)
-- **An app to install goes to the phone as a file**: your agent puts its .ipa or .apk in Downloads and opens it; you
-  pick TrollStore in the share list (or Android's installer).
+- **The phone's terminal is a whole shell**, still inside PocketGod's own folder: functions, arrays, `case`, `[[ ]]`,
+  `for ((...))`, jobs, traps, `set -euo pipefail`, every `${...}` form, and 152 commands, `bc`, `dig`, `join`, `split`
+  and `cal` among the new ones. 187 of 189 test scripts print what bash prints. [How](docs/phone-shell.md)
+- **Every sensor of the phone**, for your agents and in the terminal, each with its own Off, Ask or On: its network
+  (connections and addresses, the Wi-Fi it is on; on Android the Wi-Fi around it), the Bluetooth devices around it,
+  an NFC tag you hold to it, its steps and memory. [How](docs/phone-files.md#what-each-agent-may-use-0025)
+- **Two iPhone apps**: the one you know, and one for TrollStore with three entitlements only TrollStore can give
+  (the Wi-Fi's name, NFC tags, more memory), still in its sandbox. [How](#iphone)
 
-New in 0.0.24: any file to your phone (an app's .ipa or .apk, a picture, a zip, up to 100 MB); a chat you delete
-stays deleted; power saving that saves. New in 0.0.22 and 0.0.23: compilers (LLVM's clang and ld64.lld) run in the
-fence. [How](docs/fence.md#programs-that-stop-as-they-start-a-drive-letter)
+New in 0.0.25: a terminal on your phone; your phone for your agents, as far as you let each one (where it is, its
+sensors, a web request from it, a photo you take, a recording, a notification, opening a link or a file); an app to
+install goes to the phone as a file. New in 0.0.24: any file to your phone (an app's .ipa or .apk, a picture, a zip,
+up to 100 MB); a chat you delete stays deleted; power saving that saves.
 
 Seventeen worlds behind the app, each its own sky, floor, ring and particles. [See them](#-make-it-yours)
 
@@ -65,8 +64,9 @@ All changes: [CHANGELOG.md](CHANGELOG.md).
   proves it at each start, from inside. [More](docs/fence.md)
 - 📂 **Your phone's files**: agents read PocketGod's own folder on your phone and write only in its Downloads.
   [More](docs/phone-files.md)
-- 📟 **Your phone, as far as you let them**: a terminal on the phone's files, where it is, its sensors, a web request,
-  a photo you take, a recording, a notification: Off, Ask or On for each agent. [More](docs/phone-shell.md)
+- 📟 **Your phone, as far as you let them**: a terminal on the phone's files, where it is, its sensors, its network,
+  the Bluetooth devices and NFC tags around it, a web request, a photo you take, a recording, a notification: Off,
+  Ask or On for each agent. [More](docs/phone-shell.md)
 - 📎 **Send anything with a message**: photos, videos, documents, any size, any number. Each goes to your computer as
   you pick it, picking up where it stopped if the connection drops, for your agents to open there.
 - 🤖 **Its own agent**, for whoever has none: your model, your files, your skills, the web and commands (those two ask
@@ -75,7 +75,7 @@ All changes: [CHANGELOG.md](CHANGELOG.md).
   through it), with the app's colors to match. [See them](#-make-it-yours)
 - 📱 **iPhone and Android**, the same app on both, each built for the phones you name.
 
-<p align="center"><img src="docs/assets/screens.jpg" width="820" alt="Four screens, each on its own phone: Chats and New chat on an iPhone 18 Pro; the fence's proof, and Power saving and this phone's files in Settings, on a Galaxy S26 Ultra"></p>
+<p align="center"><img src="docs/assets/screens.jpg" width="820" alt="Four screens, each on its own phone: Chats and New chat on an iPhone 18 Pro; the fence's proof, and Power saving and This phone (Downloads, PocketGod, Terminal) in Settings, on a Galaxy S26 Ultra"></p>
 
 ## 📦 Get the app
 
@@ -84,8 +84,8 @@ for your phone's model and its iOS or Android version.
 
 | For | What you make | How |
 | --- | --- | --- |
-| iPhone, iOS 16 or newer | `dist/PocketGod-0.0.25.ipa`, for your iPhone and its iOS | [Name it in `devices.json`](#-built-for-your-phone), then `npm run build` and `npm run ipa` (LLVM 15 or newer; no Mac, no Xcode). Then [sideload it](#iphone) |
-| Android 10 or newer | `dist/PocketGod-0.0.25.apk`, for your phone and its Android | Name it in `devices.json`, then `npm run build` and `npm run apk` (the Android SDK's build tools and a JDK; no Android Studio). Then [install it](#android) |
+| iPhone, iOS 16 or newer | `dist/PocketGod-0.0.26.ipa`, for your iPhone and its iOS | [Name it in `devices.json`](#-built-for-your-phone), then `npm run build` and `npm run ipa` (LLVM 15 or newer; no Mac, no Xcode). Then [sideload it](#iphone) |
+| Android 10 or newer | `dist/PocketGod-0.0.26.apk`, for your phone and its Android | Name it in `devices.json`, then `npm run build` and `npm run apk` (the Android SDK's build tools and a JDK; no Android Studio). Then [install it](#android) |
 | Your computer: Windows, macOS or Linux | This repository ([zip](https://github.com/christophervcerrachio/pocket-god/archive/refs/heads/main.zip), or `git clone`) | Python 3.10 or newer; nothing to install |
 
 How, step by step: [Building from source](#-building-from-source) and [docs/building.md](docs/building.md).
@@ -166,9 +166,14 @@ The `.ipa` you built (`dist/`) is unsigned, for sideloading, and installs on the
 
 It is the same `.ipa` either way: it asks for no entitlements, and runs in its sandbox like an app from the App Store.
 
+With TrollStore you may install `PocketGod-0.0.26-TrollStore.ipa` instead (made where rcodesign is: see
+[building](docs/building.md)): the same app with three entitlements only TrollStore can give it, so it can tell your
+agents the Wi-Fi's name and read NFC tags, and has more memory for large files. It still runs in its sandbox, so
+either one installs over the other, settings and chats kept.
+
 ### Android
 
-1. Copy the `.apk` you built (`dist/PocketGod-0.0.25.apk`) to the phone (a cable, a cloud drive, or the phone's
+1. Copy the `.apk` you built (`dist/PocketGod-0.0.26.apk`) to the phone (a cable, a cloud drive, or the phone's
    browser).
 2. Open it. Android asks once to let that app (Files, or the browser) install apps: allow it.
 3. Install, and open **PocketGod**.
@@ -277,7 +282,10 @@ In **Settings › Agents › \<your agent> › On this phone**, each of these is
 | Files | The tools above | On |
 | Terminal | Commands in the phone's shell | On |
 | Location | Where the phone is, once | Ask |
-| Sensors and battery | How it is held, its compass, air pressure, battery, storage | On |
+| Sensors and battery | How it is held, its compass, air pressure, steps, battery, storage, memory | On |
+| Network and Wi-Fi | Its connections and addresses, the Wi-Fi it is on, its mobile network (Android: the Wi-Fi around it too) | Ask |
+| Bluetooth | The Bluetooth devices around it | Ask |
+| NFC tags | A tag you hold to the phone (an iPhone: the TrollStore app) | Ask |
 | Web requests | A request made from the phone (your home network, a site that sees the phone) | Ask |
 | Camera | A photo you take (Off or Ask: you always take it) | Ask |
 | Microphone | A recording, up to 2 minutes | Ask |
@@ -285,7 +293,8 @@ In **Settings › Agents › \<your agent> › On this phone**, each of these is
 | Opening links and files | A link opened, or a file in the share list (an app to install: pick TrollStore, or Android's installer) | Ask |
 
 On **Ask**, the phone shows who asks and what, with **Allow**, **Always allow** and **Don't allow**. iOS and Android
-also ask once themselves, the first time the app uses the camera, the microphone or where the phone is.
+also ask once themselves, the first time the app uses the camera, the microphone, where the phone is, Bluetooth or
+your steps.
 [More](docs/phone-files.md#what-each-agent-may-use-0025)
 
 ## 🎨 Make it yours
@@ -333,7 +342,7 @@ If the app ever can't start on a phone, it says why instead of showing a blank s
 | Command | Makes | Needs |
 | --- | --- | --- |
 | `npm run build` | `dist/index.html`: the page, one file | Node.js 22 or newer |
-| `npm run ipa` | `dist/PocketGod-<version>.ipa` | LLVM 15 or newer (`clang`, `ld64.lld`): no Mac, no Xcode |
+| `npm run ipa` | `dist/PocketGod-<version>.ipa`, and the TrollStore one where rcodesign is | LLVM 15 or newer (`clang`, `ld64.lld`), rcodesign for the TrollStore one: no Mac, no Xcode |
 | `npm run apk` | `dist/PocketGod-<version>.apk` | The Android SDK's build tools and a JDK: no Android Studio |
 
 See [docs/building.md](docs/building.md).

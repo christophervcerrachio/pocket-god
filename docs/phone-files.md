@@ -4,7 +4,8 @@ Agents on the computer read PocketGod's own folder on the phone, all of it, and 
 Downloads (0.0.20), text or, since 0.0.24, a file of any kind sent from the computer (an app's .ipa or .apk, a
 picture, a zip). Since 0.0.25 they also have a shell on the phone over those two folders (`phone_shell`:
 `phone-shell.md`), and, as far as you let each one, the phone itself: where it is, its sensors, a web request made
-from it, a photo you take, a recording, a notification, and a link or a file opened (below). Nothing else on the
+from it, a photo you take, a recording, a notification, and a link or a file opened; since 0.0.26 also its network,
+the Bluetooth devices around it and an NFC tag held to it, and its steps and memory (below). Nothing else on the
 phone is shared: on an iPhone, installed by TrollStore or signed with an Apple ID alike, the folder is On My iPhone ›
 PocketGod in the Files app; on Android, a place called PocketGod in its Files app and in any app's file picker. Agents
 ask while PocketGod is open on the phone; the phone's app does the reading, writing and the rest.
@@ -35,8 +36,11 @@ any agent (on the computer)         PocketGod (serve.py)            the page (on
 | `phone_send_file` (0.0.24) | `from`: a file on the computer; `path`: `Downloads/<name>` (left out: its own name) | Where it was written and its size ("Written on the phone: Downloads/App.ipa (5242884 bytes)"); anywhere but Downloads is refused |
 | `phone_shell` (0.0.25) | `command`: a command line | What it wrote, then what it said wrong, then `(exit code <n>)` when it failed (100 kB at most). `phone-shell.md` |
 | `phone_location` (0.0.25) | (none) | Latitude, longitude and how close; altitude, speed and heading where known; when; a map link |
-| `phone_sensors` (0.0.25) | (none) | How it is held and moving, its compass, air pressure, light and proximity (Android), battery, storage, which phone; what it can't read |
-| `phone_fetch` (0.0.25) | `url` (http or https), `method`, `headers` (an object), `body` (text), `save` (`Downloads/<name>`) | `HTTP <status>`, a few headers, then the text that came back (100 kB at most); with `save`, where it was kept and its size (100 MB at most) |
+| `phone_sensors` (0.0.25) | (none) | How it is held and moving, its compass, air pressure, light and proximity (Android), battery, storage, which phone; since 0.0.26 its steps (an iPhone: since midnight, with km and floors, and what it is doing; Android: since it started) and memory; what it can't read |
+| `phone_network` (0.0.26) | (none) | Each connection (Wi-Fi, mobile data, a VPN...) and its addresses; on Android the one in use (metered or not, its speed, its DNS servers); the Wi-Fi it is on (name and access point where the phone lets an app see them, else why); its mobile network; on Android the Wi-Fi networks around it, strongest first |
+| `phone_bluetooth` (0.0.26) | `seconds` (1 to 30, 8 when left out) | The Bluetooth Low Energy devices heard, strongest first: name, identifier, signal (dBm), what it sends at, services, maker's data |
+| `phone_nfc` (0.0.26) | `why` (one line, shown) | One tag's records (links, text, data), and on Android its identifier and kinds; or that none came within a minute. An iPhone needs PocketGod's TrollStore build (`app.md`) |
+| `phone_fetch` (0.0.25) | `url` (http or https), `method`, `headers` (an object), `body` (text), `save` (`Downloads/<name>`) | `HTTP <status>`, every header (0.0.26; five before), then the text that came back (100 kB at most); with `save`, where it was kept and its size (100 MB at most) |
 | `phone_photo` (0.0.25) | `why` (one line, shown) | Where the photo is on the computer (`attachments/<date>/photo-<time>.jpg`), its size; or that it was turned down |
 | `phone_record` (0.0.25) | `seconds` (1 to 120, 10 when left out), `why` | Where the recording is on the computer (`recording-<time>.m4a`, `.webm` on Android), its length and size |
 | `phone_notify` (0.0.25) | `title`, `text`, `after` (seconds from now, 0 to 7 days) | That it was shown, or set for when |
@@ -56,12 +60,15 @@ whatever its recipe declares; the computer keeps them in `agents.json`, and chan
 | --- | --- | --- |
 | Files | `phone_list_files`, `phone_read_file`, `phone_write_file`, `phone_send_file` | On |
 | Terminal | `phone_shell` | On |
-| Location | `phone_location` | Ask |
-| Sensors and battery | `phone_sensors` | On |
-| Web requests | `phone_fetch` (and `curl`, `wget` in its shell) | Ask |
+| Location | `phone_location` (and `location` in its shell) | Ask |
+| Sensors and battery | `phone_sensors` (`sensors`, `battery`) | On |
+| Network and Wi-Fi (0.0.26) | `phone_network` (`network`, `ifconfig`, `ip`, `wifi`) | Ask |
+| Bluetooth (0.0.26) | `phone_bluetooth` (`bluetooth`) | Ask |
+| NFC tags (0.0.26) | `phone_nfc` (`nfc`) | Ask |
+| Web requests | `phone_fetch` (and `curl`, `wget`, `dig`, `host`, `nslookup` in its shell) | Ask |
 | Camera | `phone_photo` (Off or Ask only: a photo is always yours to take) | Ask |
 | Microphone | `phone_record` | Ask |
-| Notifications | `phone_notify` | On |
+| Notifications | `phone_notify` (`notify`) | On |
 | Opening links and files | `phone_open` (and `open` in its shell) | Ask |
 
 - **Off** is refused by the door before the phone hears of it ("\<agent> may not use the phone's location: it is off for
@@ -76,11 +83,13 @@ whatever its recipe declares; the computer keeps them in `agents.json`, and chan
   starts at once, the sheet showing it and a key to stop.
 - The door knows who asks: PocketGod's own agent asks it directly; each agent in the fence has a tools key of its own
   (`<<tools_key>>`, made for it at each start), so a call with one key is that agent's alone.
-- The queue's wait grows with each tool (`phone.WAITS`: 30 s for sensors to 300 s for a photo or a recording), and by
-  90 s more when the phone asks first (`ASK_WAIT`).
+- The queue's wait grows with each tool (`phone.WAITS`: 30 s for sensors, 40 s for the network, 70 s for Bluetooth,
+  100 s for a tag, to 300 s for a photo or a recording), and by 90 s more when the phone asks first (`ASK_WAIT`).
 - iOS and Android ask the user again, once each, the first time the app uses the camera, the microphone, location,
-  notifications, motion (the barometer, on an iPhone) and the local network: their own question, in the words of the
-  app's Info.plist (`build.md`) or manifest.
+  notifications, motion (the barometer and steps, on an iPhone: Motion & Fitness), the local network and Bluetooth;
+  on Android also nearby devices (Bluetooth, with Location) and physical activity (steps): their own question, in
+  the words of the app's Info.plist (`build.md`) or manifest. An iPhone asks nothing for a tag: its own sheet shows
+  why, and you hold the tag to it or put the sheet away.
 
 ## Who can use them
 
@@ -99,8 +108,8 @@ whatever its recipe declares; the computer keeps them in `agents.json`, and chan
         POCKET_GOD_TOOLS_KEY: <<tools_key>>
   ```
 
-  It offers the twelve tools (the eight 0.0.25 adds from `phone.TOOL_INFO`, the same words PocketGod's own agent
-  gets); each call goes to the door (`POST /phone-tools/call`, with `X-PocketGod-Tools-Key`, a key PocketGod makes at
+  It offers the fifteen tools (the eight 0.0.25 adds and the three 0.0.26 adds, from `phone.TOOL_INFO`, the same
+  words PocketGod's own agent gets); each call goes to the door (`POST /phone-tools/call`, with `X-PocketGod-Tools-Key`, a key PocketGod makes at
   each start for that agent alone) and waits for the phone's answer, as long as that tool may take. (Agents that
   load their MCP tools only on demand should be set to offer them outright, so the model sees them.)
 - Nothing else: the door's phone routes need the phone's key; the tools route needs the tools key.
@@ -141,7 +150,10 @@ The page asks the app as it asks for the files, `{files: {id, op, ...}}`, answer
 | Op | Asks | Answers |
 | --- | --- | --- |
 | `locate` | (none) | `{lat, lon, accuracy, altitude, altitudeAccuracy, speed, course, at}` (metres, m/s, degrees, ms since 1970); once, 30 s at most |
-| `sense` | (none) | `{motion: {gravity, acceleration, rotation}, heading: {magnetic, true, accuracy}, pressure: {kPa, relativeAltitude}, light: {lux}, proximity: {near}, battery: {level, state, lowPower}, storage: {free, total}, device: {model, system}, thermal, missing}`: what it can read within a second (gravity in g, lying face up `0, 0, -1` on both phones) |
+| `sense` | (none) | `{motion: {gravity, acceleration, rotation}, heading: {magnetic, true, accuracy}, pressure: {kPa, relativeAltitude}, light: {lux}, proximity: {near}, battery: {level, state, lowPower}, storage: {free, total}, steps: {steps, meters, floors, since}, activity, memory: {total, app or free}, device: {model, system}, thermal, missing}`: what it can read within a second (gravity in g, lying face up `0, 0, -1` on both phones; `steps` since `midnight` on an iPhone, with `activity`: still, walking, running, cycling or in a vehicle; since `the phone started` on Android; `memory.app` how much more an iPhone lets PocketGod use, `memory.free` Android's free memory) |
+| `network` (0.0.26) | (none) | `{interfaces: [{name, kind, up, addresses: [{address, prefix}]}], active: {kind, interface, metered, down, up, dns} (Android), wifi: {ssid, bssid, rssi, frequency, speed} or {why}, mobile: {operator, country, kinds}, nearby: [{ssid, bssid, rssi, frequency, security, age}] (Android) or nearbyWhy, missing}` (`kind`: Wi-Fi, mobile data, VPN, tunnel, hotspot, AirDrop, wired or USB, Wi-Fi Direct, Bluetooth; `down`, `up` in kbit/s; `age` in seconds) |
+| `bluetooth` (0.0.26) | `{seconds}` (1 to 30) | `{devices: [{id, name, rssi, tx, services, maker, connectable}], why}` (`maker`: `0x<company> <bytes>` in hex; `services` short where they are Bluetooth's own: `FE2C`) |
+| `nfc` (0.0.26) | `{why}` | `{kind, id, techs, records: [{type, uri or text or data}]}`: the first tag held within a minute (`type` link, text, a MIME type, or the record's own; `data` in hex) |
 | `fetch` | `{url, method, headers, body, save, max}` | `{status, statusText, url, headers, size, data, cut}` (`data`: the first `max` bytes in base64); with `save`: `{status, ..., saved, size}` |
 | `notify` | `{title, text, after}` | `{ok}`, or why not |
 | `open` | `{url}` or `{path}` | `{ok}`: a link opened, or the share list (iPhone) or the phone's list of apps (Android) shown for a file |
@@ -197,6 +209,28 @@ The shell's file operations, on the same two folders by the same rules (`phone-s
 - **The shell's operations** (0.0.25): `stat`, `get` (mapped, a range at a time), `mkdir`, `write` and `put` with
   `append` (`NSFileHandle`, `put` from a copy of the file there), `move` and `copy` (`NSFileManager`), `trash` (into
   Documents/Trash).
+- **Its network, Bluetooth, NFC, steps** (0.0.26, "its network, the Bluetooth devices around it, an NFC tag"): each
+  framework is loaded the first time it is asked for (`dlopen` by its system path: iOS's own, in its shared cache)
+  and its delegate's protocol taken on then, so the app starts as before and loads no more libraries.
+  - `network`: every address with `getifaddrs` (its kind by the connection's name: en0 Wi-Fi, pdp_ip mobile data,
+    utun a tunnel, a VPN once it has an address of its own; a netmask's prefix counted, a short one too; a link-local
+    address shown without its interface's number, as ifconfig shows it); the Wi-Fi's name and access point with
+    SystemConfiguration's `CNCopyCurrentNetworkInfo` (iOS tells it only with the TrollStore build's Wi-Fi
+    entitlement and Location allowed; otherwise `wifi.why` says so); the mobile network's kinds (LTE, 5G...) with
+    CoreTelephony's `CTTelephonyNetworkInfo`. iOS lets no app list the Wi-Fi networks around it (`nearbyWhy`).
+  - `bluetooth`: CoreBluetooth's `CBCentralManager` on the main queue; iOS asks the first time
+    (`NSBluetoothAlwaysUsageDescription`); it looks once Bluetooth says it is on, for the seconds asked, keeping each
+    device's latest (identifier: the one iOS gives it, not its address); off, or not allowed, said; 20 s more for
+    iOS's question, then "Bluetooth didn't come on for PocketGod in time".
+  - `nfc`: CoreNFC's `NFCNDEFReaderSession` (its sheet shows `why`; one tag, then it ends): link records with the NFC
+    Forum's 36 beginnings (`https://www.` and the rest), text records (UTF-8 or UTF-16), others by type in hex. It
+    needs the TrollStore build's NFC entitlement (`app.md`): without it, "This iPhone can't read NFC tags in this
+    PocketGod: its TrollStore build (with the NFC entitlement) can."; put away, or no tag in a minute, said.
+  - `sense`: steps, metres and floors since midnight with CoreMotion's `CMPedometer` (its answer handed to the main
+    thread), what it is doing over the last ten minutes with `CMMotionActivityManager` (both after iOS's Motion &
+    Fitness question: the first time, "the phone is asking about Motion & Fitness now: answer it, then ask again"),
+    the phone's memory (`NSProcessInfo physicalMemory`) and how much more PocketGod may use
+    (`os_proc_available_memory`).
 
 ## On Android (`Files.java`, `Folder.java`)
 
@@ -227,6 +261,22 @@ The shell's file operations, on the same two folders by the same rules (`phone-s
   to the page's own address alone, after Android's question the first time.
 - **The shell's operations** (0.0.25): as on an iPhone (`stat`, `get`, `mkdir`, `append`, `move`, `copy`, `trash`);
   a folder copied with all it holds (`copyAll`).
+- **Its network, Bluetooth, NFC, steps** (0.0.26, `Phone.java`):
+  - `network`: every connection and its addresses (`NetworkInterface`; its kind by name: wlan Wi-Fi, rmnet and ccmni
+    mobile data, tun VPN, swlan and ap hotspot, p2p Wi-Fi Direct), the one in use (`ConnectivityManager`: its kind,
+    metered or not, its speed, its DNS servers), the Wi-Fi it is on and the networks around it (`WifiManager`: a
+    fresh look, 5 s at most, Android allowing a few a minute, else its last; their names only with Location allowed
+    and on, else why), the mobile network's operator and country (`TelephonyManager`; its kind only where Android
+    tells it without the phone permission).
+  - `bluetooth`: `BluetoothLeScanner` at its quickest, for the seconds asked; Android asks the first time (12 and
+    newer: nearby devices and Location; 10 and 11: Location), and hears devices only with Location on; each device by
+    its address, its name from what it sends, services short as an iPhone says them.
+  - `nfc`: reader mode (NFC A, B, F and V) while PocketGod is open, a note on the screen with `why`; the first tag's
+    identifier, kinds and NDEF records (text, links by `NdefRecord.toUri`, MIME types; others in hex); a minute at
+    most.
+  - `sense`: steps from the step counter (since the phone started), after Android's question about physical activity
+    the first time ("the phone is asking about physical activity now: answer it, then ask again"); memory from
+    `ActivityManager.MemoryInfo` (total and free).
 
 ## On the page
 

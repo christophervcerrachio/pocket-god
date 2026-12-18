@@ -1532,6 +1532,9 @@ button.row:active, .model:active { background: var(--fill2); }
   <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9.2" y="3.8" width="5.6" height="10.4" rx="2.8"/><path d="M6.2 11.5a5.8 5.8 0 0 0 11.6 0M12 17.3v3"/></symbol>
   <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.5 1.5H5z"/><path d="M10.2 20a2 2 0 0 0 3.6 0"/></symbol>
   <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 14.5V4M8.5 7.5 12 4l3.5 3.5"/><path d="M8 10.5H6.5A1.5 1.5 0 0 0 5 12v6.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V12a1.5 1.5 0 0 0-1.5-1.5H16"/></symbol>
+  <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M3.5 9.5a12 12 0 0 1 17 0M6.5 12.6a7.6 7.6 0 0 1 11 0M9.4 15.6a3.4 3.4 0 0 1 5.2 0"/><circle cx="12" cy="18.6" r="1.1" class="solid"/></symbol>
+  <symbol id="i-bluetooth" viewBox="0 0 24 24"><path d="m7 7.8 9.5 8.4L12 20.2V3.8l4.5 4L7 16.2"/></symbol>
+  <symbol id="i-nfc" viewBox="0 0 24 24"><path d="M8.2 8.2a5.4 5.4 0 0 1 0 7.6M11.2 5.6a9 9 0 0 1 0 12.8M14.4 3.4a12.2 12.2 0 0 1 0 17.2"/><circle cx="5.6" cy="12" r="1.1" class="solid"/></symbol>
   <symbol id="i-retry" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.05-4.95"/><path d="M19.5 4.5v4h-4"/></symbol>
 </svg>
 
@@ -1667,7 +1670,7 @@ button.row:active, .model:active { background: var(--fill2); }
       </div>
       <h2 class="section">About</h2>
       <div class="group">
-        <div class="row"><span>PocketGod</span><span id="version" class="value">0.0.25</span></div>
+        <div class="row"><span>PocketGod</span><span id="version" class="value">0.0.26</span></div>
         <div class="row"><span>On the computer</span><span id="desk-version" class="value">-</span></div>
         <div class="row" id="built-row" hidden><span>Built for</span><span id="built-for" class="value"></span></div>
       </div>
@@ -3692,6 +3695,18 @@ void main() {
     blank: ' \\t', punct: '!-\\/:-@\\[-`{-~', xdigit: '0-9A-Fa-f', print: ' -~', graph: '!-~', cntrl: '\\x00-\\x1f\\x7f' };
   const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
   const posix = (s) => s.replace(/\[:(\w+):\]/g, (m, k) => CLASSES[k] || m);
+  /* Where a [...] opened at i closes ([:class:] inside it, and a ] first in it, kept): its ], or -1. */
+  function bracketEnd(p, i) {
+    let j = i + 1;
+    if (p[j] === '!' || p[j] === '^') j++;
+    if (p[j] === ']') j++;
+    while (j < p.length) {
+      if (p[j] === '[' && p[j + 1] === ':') { const e = p.indexOf(':]', j + 2); if (e > 0) { j = e + 2; continue; } }
+      if (p[j] === ']') return j;
+      j++;
+    }
+    return -1;
+  }
   function globSrc(p, path) {
     let s = '';
     for (let i = 0; i < p.length; i++) {
@@ -3700,7 +3715,7 @@ void main() {
       if (ch === '*') { s += path ? '[^/]*' : '[\\s\\S]*'; continue; }
       if (ch === '?') { s += path ? '[^/]' : '[\\s\\S]'; continue; }
       if (ch === '[') {
-        const e = p.indexOf(']', i + 2);
+        const e = bracketEnd(p, i);
         if (e > 0) {
           let body = p.slice(i + 1, e);
           if (body[0] === '!') body = '^' + body.slice(1);
@@ -3744,7 +3759,7 @@ void main() {
   // ---- reading a command line: words, operators and here-documents, then the commands they make
 
   const OPCHARS = ';&|()<>';
-  const OPS = ['&&', '||', ';;', '<<-', '&>>', '<<', '>>', '&>', '>&', '<&', '|', '&', ';', '(', ')', '<', '>'];
+  const OPS = ['<<<', '&&', '||', ';;', '<<-', '&>>', '<<', '>>', '&>', '>&', '<&', '|', '&', ';', '(', ')', '<', '>'];
   /* Where the bracket opened before i closes (depth: how many are open), quotes skipped: just past it, or -1. */
   function closing(s, i, depth) {
     while (i < s.length) {
@@ -3759,6 +3774,22 @@ void main() {
       }
       if (ch === '(') depth++;
       else if (ch === ')' && --depth === 0) return i + 1;
+      i++;
+    }
+    return -1;
+  }
+  /* Where ${ opened at i closes, ${...} inside it and quotes skipped: just past its }, or -1. */
+  function braceEnd(s, i) {
+    let depth = 1;
+    i += 2;
+    while (i < s.length) {
+      const ch = s[i];
+      if (ch === '\\') { i += 2; continue; }
+      if (ch === "'") { const e = s.indexOf("'", i + 1); if (e < 0) return -1; i = e + 1; continue; }
+      if (ch === '"') { i++; while (i < s.length && s[i] !== '"') { if (s[i] === '\\') i++; i++; } i++; continue; }
+      if (ch === '$' && s[i + 1] === '{') { depth++; i += 2; continue; }
+      if (ch === '$' && s[i + 1] === '(') { const e = closing(s, i + 2, 1); if (e < 0) return -1; i = e; continue; }
+      if (ch === '}' && --depth === 0) return i + 1;
       i++;
     }
     return -1;
@@ -3785,9 +3816,15 @@ void main() {
       return { part: { t: 'c', src: s.slice(i + 2, e - 1), q }, end: e };
     }
     if (nx === '{') {
-      const e = s.indexOf('}', i + 2);
+      const e = braceEnd(s, i);
       if (e < 0) throw new Parse('a ${ is never closed');
-      return { part: { t: 'v', expr: s.slice(i + 2, e), q }, end: e + 1 };
+      return { part: { t: 'v', expr: s.slice(i + 2, e - 1), q }, end: e };
+    }
+    if (nx === "'" && !q) {                                      // $'...': \n, \t and the rest read as text
+      let j = i + 2, raw = '';
+      while (j < s.length && s[j] !== "'") { if (s[j] === '\\' && j + 1 < s.length) { raw += s[j] + s[j + 1]; j += 2; continue; } raw += s[j++]; }
+      if (j >= s.length) throw new Parse("a $' is never closed");
+      return { part: { t: 's', v: unescape(raw).text, q: true }, end: j + 1 };
     }
     const m = /^([A-Za-z_][A-Za-z0-9_]*|[0-9?#@*$!-])/.exec(s.slice(i + 1, i + 80));
     if (m) return { part: { t: 'v', expr: m[1], q }, end: i + 1 + m[1].length };
@@ -3817,6 +3854,23 @@ void main() {
     flush();
     return { parts, end: i };
   }
+  /* What follows the operator in ${x#word}, ${x/a/b}, ${x:-word}: quotes kept as quotes, spaces as text. */
+  function operand(s) {
+    const parts = [];
+    let lit = '';
+    const flush = () => { if (lit) { parts.push({ t: 's', v: lit, q: false }); lit = ''; } };
+    for (let i = 0; i < s.length;) {
+      const ch = s[i];
+      if (ch === '\\' && i + 1 < s.length) { flush(); parts.push({ t: 's', v: s[i + 1], q: true }); i += 2; continue; }
+      if (ch === "'") { const e = s.indexOf("'", i + 1); if (e < 0) { lit += s.slice(i); break; } flush(); parts.push({ t: 's', v: s.slice(i + 1, e), q: true }); i = e + 1; continue; }
+      if (ch === '"') { flush(); const r = readDouble(s, i + 1, '"'); parts.push(...r.parts); if (!r.parts.length) parts.push({ t: 's', v: '', q: true }); i = r.end; continue; }
+      if (ch === '$' || ch === '`') { const r = readDollar(s, i, false); if (r) { flush(); parts.push(r.part); i = r.end; continue; } }
+      lit += ch;
+      i++;
+    }
+    flush();
+    return parts;
+  }
   function readWord(s, i) {
     const start = i, parts = [];
     let lit = '';
@@ -3824,6 +3878,21 @@ void main() {
     if (s[i] === '~' && (i + 1 >= s.length || s[i + 1] === '/' || /[\s;&|()<>]/.test(s[i + 1]))) { parts.push({ t: '~' }); i++; }
     while (i < s.length) {
       const ch = s[i];
+      if (ch === '<' && s[i + 1] === '(' && i === start) {           // <(commands): a file holding what they write
+        const e = closing(s, i + 2, 1);
+        if (e < 0) throw new Parse('a <( is never closed');
+        parts.push({ t: 'ps', src: s.slice(i + 2, e - 1) });
+        i = e;
+        continue;
+      }
+      if (ch === '(' && /^[A-Za-z_][A-Za-z0-9_]*\+?=$/.test(s.slice(start, i))) {   // name=(a list), an array's words
+        const e = closing(s, i + 1, 1);
+        if (e < 0) throw new Parse('a ( is never closed');
+        flush();
+        parts.push({ t: 'arr', src: s.slice(i + 1, e - 1) });
+        i = e;
+        continue;
+      }
       if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n' || OPCHARS.includes(ch)) break;
       if (ch === '\\') {
         if (s[i + 1] === '\n') { i += 2; continue; }
@@ -3858,6 +3927,8 @@ void main() {
     flush();
     return { parts, end: i, raw: s.slice(start, i) };
   }
+  /* Words after which (( opens arithmetic rather than two subshells: where a command may start. */
+  const CMD_START = new Set(['for', 'do', 'then', 'else', 'elif', 'if', 'while', 'until', '{', '!', 'time', '}']);
   function lex(s) {
     const toks = [], pending = [];
     let i = 0, want = null;
@@ -3877,65 +3948,83 @@ void main() {
       h.tok.quoted = h.quoted;
       return Math.min(j, s.length);
     };
+    const startsCommand = () => {
+      const last = toks[toks.length - 1];
+      if (!last || last.k === 'nl') return true;
+      if (last.k === 'op') return last.v !== ')' && !REDIRS.includes(last.v);
+      return last.k === 'w' && CMD_START.has(last.raw);
+    };
     while (i < s.length) {
       const ch = s[i];
       if (ch === ' ' || ch === '\t' || ch === '\r') { i++; continue; }
       if (ch === '\\' && s[i + 1] === '\n') { i += 2; continue; }
       if (ch === '\n') {
-        toks.push({ k: 'nl' });
+        toks.push({ k: 'nl', pos: i, end: i + 1 });
         i++;
         while (pending.length) i = here(pending.shift(), i);
         continue;
       }
       if (ch === '#') { while (i < s.length && s[i] !== '\n') i++; continue; }
+      if (ch === '<' && s[i + 1] === '(') {
+        const w = readWord(s, i);
+        toks.push({ k: 'w', parts: w.parts, raw: w.raw, pos: i, end: w.end });
+        i = w.end;
+        continue;
+      }
+      if (ch === '(' && s[i + 1] === '(' && startsCommand()) {          // (( ... )): arithmetic, read whole
+        const e = closing(s, i + 2, 2);
+        if (e < 0) throw new Parse('a (( is never closed');
+        toks.push({ k: 'arith', src: s.slice(i + 2, e - 2), pos: i, end: e });
+        i = e;
+        continue;
+      }
       const op = OPCHARS.includes(ch) ? OPS.find((o) => s.startsWith(o, i)) : null;
       if (op) {
-        const t = { k: 'op', v: op };
+        const t = { k: 'op', v: op, pos: i, end: i + op.length };
         toks.push(t);
         i += op.length;
         if (op === '<<' || op === '<<-') want = t;
         continue;
       }
       const w = readWord(s, i);
+      if (/^[0-9]$/.test(w.raw) && (s[w.end] === '<' || s[w.end] === '>')) { toks.push({ k: 'io', v: Number(w.raw), pos: i, end: w.end }); i = w.end; continue; }
+      toks.push({ k: 'w', parts: w.parts, raw: w.raw, pos: i, end: w.end });
       i = w.end;
-      if (/^[0-9]$/.test(w.raw) && (s[i] === '<' || s[i] === '>')) { toks.push({ k: 'io', v: Number(w.raw) }); continue; }
-      toks.push({ k: 'w', parts: w.parts, raw: w.raw });
       if (want) {
         pending.push({ tok: want, delim: w.parts.map((p) => p.v || '').join(''), quoted: w.parts.some((p) => p.q), strip: want.v === '<<-' });
         want = null;
       }
     }
     while (pending.length) i = here(pending.shift(), i);
-    toks.push({ k: 'end' });
+    toks.push({ k: 'end', pos: s.length, end: s.length });
     return toks;
   }
-  const REDIRS = ['<', '>', '>>', '<<', '<<-', '>&', '<&', '&>', '&>>'];
+  const REDIRS = ['<', '>', '>>', '<<', '<<-', '<<<', '>&', '<&', '&>', '&>>'];
+  const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+  const FNAME = /^[A-Za-z_][A-Za-z0-9_.:@-]*$/;
   function parse(s) {
     const t = lex(s);
     let p = 0;
-    const kw = (w) => t[p].k === 'w' && t[p].raw === w && t[p].parts.length === 1 && t[p].parts[0].t === 's' && !t[p].parts[0].q;
+    const plain = (k) => t[k].k === 'w' && t[k].parts.length === 1 && t[k].parts[0].t === 's' && !t[k].parts[0].q;
+    const kw = (w) => plain(p) && t[p].raw === w;
     const op = (v) => t[p].k === 'op' && t[p].v === v;
     const near = () => (t[p].k === 'end' ? 'at the end' : `before ${t[p].raw || t[p].v || 'a new line'}`);
     const expect = (w) => { if (!kw(w)) throw new Parse(`${w} was expected ${near()}`); p++; };
     const nls = () => { while (t[p].k === 'nl') p++; };
-    const stopped = (stops) => t[p].k === 'end' || (op(')') && stops.includes(')')) || stops.some((w) => w !== ')' && kw(w));
+    const stopped = (stops) => t[p].k === 'end' || (op(')') && stops.includes(')')) || (op(';;') && stops.includes(';;'))
+      || stops.some((w) => w !== ')' && w !== ';;' && kw(w));
     function list(stops) {
       const items = [];
       for (;;) {
         while (t[p].k === 'nl' || op(';')) p++;
         if (stopped(stops)) break;
-        items.push(andOr());
-        if (op('&')) throw new Parse("& (running in the background) isn't done here");
-        if (op(';;')) throw new Parse("case isn't part of this shell (if and elif are)");
-        if (op('(')) {
-          const last = items[items.length - 1];
-          const one = last.t === 'pipe' && last.cmds.length === 1 && last.cmds[0].t === 'cmd' ? last.cmds[0] : null;
-          if (one && one.words.length === 1 && !one.assigns.length) {
-            throw new Parse("functions (name() { ... }) aren't part of this shell: put the commands in a script and run it with sh script");
-          }
-          if (one && !one.words.length && one.assigns.length) throw new Parse("arrays aren't part of this shell: a list in one variable, words apart, goes through for");
-        }
-        if (!(t[p].k === 'nl' || op(';') || stopped(stops))) throw new Parse(`a ; or a new line was expected ${near()}`);
+        const from = t[p].pos;
+        let item = andOr();
+        if (op('&')) { p++; item = { t: 'bg', node: item, src: s.slice(from, t[p - 1].pos).trim() }; }
+        items.push(item);
+        if (op('(') && item.t !== 'bg') throw new Parse(`a ( can't come here ${near()}: name() { ...; } defines a function, name=(a b) a list`);
+        if (op(';;') && !stops.includes(';;')) throw new Parse(';; belongs in a case ... esac');
+        if (item.t !== 'bg' && !(t[p].k === 'nl' || op(';') || stopped(stops))) throw new Parse(`a ; or a new line was expected ${near()}`);
       }
       return { t: 'list', items };
     }
@@ -3949,26 +4038,43 @@ void main() {
       return node;
     }
     function pipeline() {
-      let bang = false;
+      let bang = false, timed = false;
+      if (kw('time')) { timed = true; p++; if (kw('-p')) p++; }
       if (kw('!')) { bang = true; p++; }
+      if (timed && (t[p].k === 'nl' || t[p].k === 'end' || op(';'))) return { t: 'pipe', cmds: [], bang, timed };
       const cmds = [command()];
       while (op('|')) { p++; nls(); cmds.push(command()); }
-      return { t: 'pipe', cmds, bang };
+      return { t: 'pipe', cmds, bang, timed };
     }
     function command() {
       let node;
-      if (kw('if')) node = ifNode();
+      if (t[p].k === 'arith') { node = { t: 'arith', src: t[p].src }; p++; }
+      else if (kw('if')) node = ifNode();
       else if (kw('for')) node = forNode();
+      else if (kw('select')) node = forNode();
       else if (kw('while') || kw('until')) node = whileNode();
-      else if (kw('{')) { p++; const body = list(['}']); expect('}'); node = { t: 'group', body }; }
+      else if (kw('case')) node = caseNode();
+      else if (kw('[[')) node = condNode();
+      else if (kw('function')) {
+        p++;
+        if (t[p].k !== 'w' || !FNAME.test(t[p].raw)) throw new Parse('function needs a name');
+        const name = t[p++].raw;
+        if (op('(')) { p++; if (!op(')')) throw new Parse(`) was expected ${near()}`); p++; }
+        nls();
+        return { t: 'fdef', name, body: command(), redirs: [] };
+      } else if (plain(p) && FNAME.test(t[p].raw) && t[p + 1].k === 'op' && t[p + 1].v === '(' && t[p + 2].k === 'op' && t[p + 2].v === ')') {
+        const name = t[p].raw;
+        p += 3;
+        nls();
+        return { t: 'fdef', name, body: command(), redirs: [] };
+      } else if (kw('{')) { p++; const body = list(['}']); expect('}'); node = { t: 'group', body }; }
       else if (op('(')) {
         p++;
         const body = list([')']);
         if (!op(')')) throw new Parse(`) was expected ${near()}`);
         p++;
         node = { t: 'sub', body };
-      } else if (kw('case') || kw('function') || kw('select')) throw new Parse(`${t[p].raw} isn't part of this shell (help says what is)`);
-      else return simple();
+      } else return simple();
       node.redirs = [];
       for (let r = redir(); r; r = redir()) node.redirs.push(r);
       return node;
@@ -3984,27 +4090,23 @@ void main() {
       if (t[p].k !== 'w') throw new Parse(`a file name was expected after ${o.v}`);
       const target = t[p++];
       if (o.v === '<<' || o.v === '<<-') return { op: '<<', fd: fd === null ? 0 : fd, body: o.body || '', quoted: !!o.quoted };
+      if (o.v === '<<<') return { op: '<<<', fd: fd === null ? 0 : fd, target: target.parts, raw: target.raw };
       return { op: o.v, fd, target: target.parts, raw: target.raw };
     }
     function simple() {
       const assigns = [], words = [], redirs = [];
+      let line = 1;                                        // (its line in the text, for $LINENO)
+      for (let k = t[p].pos - 1; k >= 0; k--) if (s[k] === '\n') line++;
       for (;;) {
         const r = redir();
         if (r) { redirs.push(r); continue; }
         if (t[p].k !== 'w') break;
-        const first = t[p].parts[0];
-        const m = !words.length && first && first.t === 's' && !first.q ? /^([A-Za-z_][A-Za-z0-9_]*)=/.exec(first.v) : null;
-        if (m) {
-          const parts = t[p].parts.slice();
-          parts[0] = { t: 's', v: first.v.slice(m[0].length), q: false };
-          assigns.push({ name: m[1], parts });
-          p++;
-          continue;
-        }
+        const a = !words.length ? assignOf(t[p].parts) : null;
+        if (a) { assigns.push(a); p++; continue; }
         words.push(t[p++].parts);
       }
       if (!assigns.length && !words.length && !redirs.length) throw new Parse(`a command was expected ${near()}`);
-      return { t: 'cmd', assigns, words, redirs };
+      return { t: 'cmd', assigns, words, redirs, line };
     }
     function ifNode() {
       p++;
@@ -4022,9 +4124,20 @@ void main() {
       }
     }
     function forNode() {
+      const select = kw('select');
       p++;
-      if (op('(')) throw new Parse("for ((...)) isn't part of this shell: for i in $(seq 1 10) counts");
-      if (t[p].k !== 'w' || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(t[p].raw)) throw new Parse('for needs a name, like for f in *.txt');
+      if (t[p].k === 'arith' && !select) {
+        const src = t[p++].src;
+        const three = splitTop(src, ';');
+        if (three.length !== 3) throw new Parse('for ((...)) takes three parts: for ((i=0; i<3; i++))');
+        while (op(';') || t[p].k === 'nl') p++;
+        const brace = kw('{');
+        if (brace) p++; else expect('do');
+        const body = list([brace ? '}' : 'done']);
+        expect(brace ? '}' : 'done');
+        return { t: 'for3', init: three[0], test: three[1], step: three[2], body };
+      }
+      if (t[p].k !== 'w' || !NAME.test(t[p].raw)) throw new Parse(`${select ? 'select' : 'for'} needs a name, like for f in *.txt`);
       const name = t[p++].raw;
       nls();
       let items = null;
@@ -4033,7 +4146,7 @@ void main() {
       expect('do');
       const body = list(['done']);
       expect('done');
-      return { t: 'for', name, items, body };
+      return { t: select ? 'select' : 'for', name, items, body };
     }
     function whileNode() {
       const until = kw('until');
@@ -4044,89 +4157,263 @@ void main() {
       expect('done');
       return { t: 'while', until, cond, body };
     }
+    function caseNode() {
+      p++;
+      if (t[p].k !== 'w') throw new Parse('case needs a word to look at, like case "$f" in');
+      const word = t[p++].parts;
+      nls();
+      expect('in');
+      const items = [];
+      for (;;) {
+        nls();
+        if (kw('esac')) { p++; break; }
+        if (op('(')) p++;
+        const pats = [];
+        for (;;) {
+          if (t[p].k !== 'w') throw new Parse(`a pattern was expected ${near()}`);
+          pats.push(t[p++].parts);
+          if (op('|')) { p++; continue; }
+          break;
+        }
+        if (!op(')')) throw new Parse(`) was expected after the pattern ${near()}`);
+        p++;
+        const body = list([';;', 'esac']);
+        items.push({ pats, body });
+        if (op(';;')) { p++; continue; }
+        nls();
+        if (kw('esac')) { p++; break; }
+        throw new Parse(`;; or esac was expected ${near()}`);
+      }
+      return { t: 'case', word, items };
+    }
+    function condNode() {
+      p++;
+      const BIN = /^(==|=|!=|=~|-eq|-ne|-lt|-le|-gt|-ge|-nt|-ot|-ef)$/;
+      const ender = () => kw(']]') || t[p].k === 'end';
+      const cor = () => { let a = cand(); while (op('||')) { p++; nls(); a = { t: 'or', a, b: cand() }; } return a; };
+      const cand = () => { let a = cnot(); while (op('&&')) { p++; nls(); a = { t: 'and', a, b: cnot() }; } return a; };
+      const cnot = () => { if (kw('!')) { p++; return { t: 'not', a: cnot() }; } return cprim(); };
+      const cprim = () => {
+        nls();
+        if (op('(')) { p++; const v = cor(); if (!op(')')) throw new Parse(`) was expected in [[ ]] ${near()}`); p++; return v; }
+        if (t[p].k !== 'w' || ender()) throw new Parse(`a word was expected in [[ ]] ${near()}`);
+        if (plain(p) && /^-[a-zA-Z]$/.test(t[p].raw) && t[p + 1].k === 'w' && !(t[p + 1].k === 'w' && BIN.test(t[p + 1].raw)) && !(t[p + 1].k === 'w' && t[p + 1].raw === ']]')) {
+          const o = t[p++].raw;
+          return { t: 'un', o, w: t[p++].parts };
+        }
+        const a = t[p++].parts;
+        let o = null;
+        if (op('<') || op('>')) o = t[p++].v;
+        else if (t[p].k === 'w' && plain(p) && BIN.test(t[p].raw)) o = t[p++].raw;
+        if (!o) return { t: 'un', o: '-n', w: a };
+        if (o === '=~') {
+          const re = [];
+          let depth = 0, prev = null;
+          while (t[p].k !== 'end' && !(depth === 0 && (kw(']]') || op('&&') || op('||')))) {
+            if (prev && t[p].pos > prev.end && depth === 0) break;
+            if (t[p].k === 'w') re.push({ k: 'w', parts: t[p].parts });
+            else if (t[p].k === 'op') { if (t[p].v === '(') depth++; if (t[p].v === ')') depth--; re.push({ k: 'lit', v: t[p].v }); }
+            else break;
+            prev = t[p++];
+          }
+          return { t: 'bin', o, a, re };
+        }
+        if (t[p].k !== 'w') throw new Parse(`a word was expected after ${o} ${near()}`);
+        return { t: 'bin', o, a, b: t[p++].parts };
+      };
+      const expr = cor();
+      if (!kw(']]')) throw new Parse(`]] was expected ${near()}`);
+      p++;
+      return { t: 'cond', expr };
+    }
     const tree = list([]);
     if (t[p].k !== 'end') throw new Parse(`unexpected ${t[p].raw || t[p].v} ${near()}`);
     return tree;
   }
+  /* A word that sets a variable: NAME=, NAME+=, NAME[index]= (its index, and what it is given), or null. */
+  function assignOf(parts) {
+    const first = parts[0];
+    if (!first || first.t !== 's' || first.q) return null;
+    const m = /^([A-Za-z_][A-Za-z0-9_]*)(\+?=|\[)/.exec(first.v);
+    if (!m) return null;
+    if (m[2] !== '[') {
+      const rest = parts.slice();
+      rest[0] = { t: 's', v: first.v.slice(m[0].length), q: false };
+      return { name: m[1], index: null, append: m[2] === '+=', parts: rest };
+    }
+    const index = [];
+    for (let k = 0; k < parts.length; k++) {
+      const part = k === 0 ? { t: 's', v: first.v.slice(m[0].length), q: false } : parts[k];
+      if (part.t === 's' && !part.q) {
+        const close = /\](\+?=)/.exec(part.v);
+        if (close) {
+          if (close.index) index.push({ t: 's', v: part.v.slice(0, close.index), q: false });
+          const rest = [{ t: 's', v: part.v.slice(close.index + close[0].length), q: false }].concat(parts.slice(k + 1));
+          return { name: m[1], index, append: close[1] === '+=', parts: rest };
+        }
+        if (part.v.includes(']')) return null;
+      }
+      if (part.v !== '' || part.t !== 's') index.push(part);
+    }
+    return null;
+  }
+  /* Text split at a character outside brackets and quotes (for ((a; b; c)), and the like). */
+  function splitTop(src, ch) {
+    const out = [];
+    let depth = 0, cur = '';
+    for (let i = 0; i < src.length; i++) {
+      const c = src[i];
+      if (c === '(' || c === '[') depth++;
+      else if (c === ')' || c === ']') depth--;
+      if (c === ch && depth === 0) { out.push(cur); cur = ''; continue; }
+      cur += c;
+    }
+    out.push(cur);
+    return out;
+  }
 
-  // ---- $((...))
+  // ---- arithmetic: $((...)), ((...)), let, for ((...)) and array indexes, with assignment, ++ and --
 
+  const ARITH_OPS = ['<<=', '>>=', '**', '++', '--', '<<', '>>', '<=', '>=', '==', '!=', '&&', '||', '+=', '-=', '*=', '/=', '%=',
+    '&=', '|=', '^=', '+', '-', '*', '/', '%', '<', '>', '=', '!', '~', '&', '|', '^', '?', ':', ',', '(', ')', '[', ']'];
   function arith(src, sh) {
-    const toks = [];
-    const re = /(0[xX][0-9a-fA-F]+|\d+|\$?\{?[A-Za-z_][A-Za-z0-9_]*\}?|\$[0-9#?]|\*\*|<<|>>|<=|>=|==|!=|&&|\|\||[-+*/%()<>!~&|^?:])/y;
-    let at = 0;
     src = String(src);
-    while (at < src.length) {
-      if (/\s/.test(src[at])) { at++; continue; }
-      re.lastIndex = at;
-      const m = re.exec(src);
-      if (!m) throw new Fail(`$((${src})): ${src[at]} isn't arithmetic this shell knows`);
-      toks.push(m[1]);
-      at = re.lastIndex;
+    const toks = [];
+    for (let at = 0; at < src.length;) {
+      const ch = src[at];
+      if (/\s/.test(ch)) { at++; continue; }
+      let m = /^(?:0[xX][0-9a-fA-F]+|\d+#[0-9a-zA-Z@_]+|\d+)/.exec(src.slice(at));
+      if (m) { toks.push({ n: m[0] }); at += m[0].length; continue; }
+      m = /^\$?\{?([A-Za-z_][A-Za-z0-9_]*)\}?/.exec(src.slice(at));
+      if (m) { toks.push({ id: m[1] }); at += m[0].length; continue; }
+      m = /^\$([0-9#?])/.exec(src.slice(at));
+      if (m) { toks.push({ n: String(Number(sh.special(m[1])) || 0) }); at += m[0].length; continue; }
+      const o = ARITH_OPS.find((x) => src.startsWith(x, at));
+      if (!o) throw new Fail(`((${src})): ${ch} isn't arithmetic this shell knows`);
+      toks.push({ o });
+      at += o.length;
     }
     let p = 0;
-    const val = (tk) => {
-      const name = tk.replace(/^\$\{?|\}$/g, '');
-      const v = /^[0-9#?]$/.test(name) ? sh.param(name) : sh.vars[name];
-      const n = parseInt(v, 10);
-      return Number.isFinite(n) ? n : 0;
+    const peek = () => toks[p] || {};
+    const isOp = (o) => peek().o === o;
+    const num = (t) => {
+      if (/^0[xX]/.test(t)) return parseInt(t, 16);
+      const b = /^(\d+)#(.+)$/.exec(t);
+      if (b) {
+        const base = Number(b[1]), D = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ@_';
+        let v = 0;
+        for (const c of b[2]) { const d = base <= 36 ? D.indexOf(c.toLowerCase()) : D.indexOf(c); if (d < 0 || d >= base) throw new Fail(`${t}: not a number in base ${base}`); v = v * base + d; }
+        return v;
+      }
+      if (/^0\d/.test(t)) { if (/[89]/.test(t)) throw new Fail(`${t}: not an octal number`); return parseInt(t, 8); }
+      return Number(t);
+    };
+    const toInt = (v) => {
+      if (v === undefined || v === '') return 0;
+      const s = String(v).trim();
+      if (/^-?\d+$/.test(s)) return Number(s);
+      if (/^-?0[xX][0-9a-fA-F]+$/.test(s)) return parseInt(s, 16);
+      if (NAME.test(s) && sh.depth < 20) { sh.depth++; try { return toInt(sh.getv(s)); } finally { sh.depth--; } }
+      if (s && sh.depth < 20) { sh.depth++; try { return arith(s, sh); } finally { sh.depth--; } }
+      return 0;
+    };
+    // a node: {v} a number, {id, idx} a variable (or an array's element), {u, a}, {b, l, r}, {q, c, a, b}, {as, l, r}
+    const primary = () => {
+      const t = toks[p++];
+      if (!t) throw new Fail(`((${src})) ends too soon`);
+      if (t.n !== undefined) return { v: num(t.n) };
+      if (t.id !== undefined) {
+        if (isOp('[')) { p++; const idx = expr(); if (!isOp(']')) throw new Fail('a ] is missing'); p++; return { id: t.id, idx }; }
+        return { id: t.id };
+      }
+      if (t.o === '(') { const v = expr(); if (!isOp(')')) throw new Fail(`a ) is missing in ((${src}))`); p++; return v; }
+      if (['-', '+', '!', '~'].includes(t.o)) return { u: t.o, a: unary() };
+      if (t.o === '++' || t.o === '--') return { pre: t.o, a: unary() };
+      throw new Fail(`((${src})): ${t.o} isn't understood there`);
+    };
+    const unary = () => {
+      const node = primary();
+      if (isOp('++') || isOp('--')) { const o = toks[p++].o; return { post: o, a: node }; }
+      return node;
     };
     const PREC = { '||': 1, '&&': 2, '|': 3, '^': 4, '&': 5, '==': 6, '!=': 6, '<': 7, '>': 7, '<=': 7, '>=': 7, '<<': 8, '>>': 8,
       '+': 9, '-': 9, '*': 10, '/': 10, '%': 10, '**': 11 };
-    const unary = () => {
-      const tk = toks[p++];
-      if (tk === undefined) throw new Fail('$((...)) ends too soon');
-      if (tk === '(') { const v = expr(0); if (toks[p++] !== ')') throw new Fail('a ) is missing in $((...))'); return v; }
-      if (tk === '-') return -unary();
-      if (tk === '+') return unary();
-      if (tk === '!') return unary() ? 0 : 1;
-      if (tk === '~') return ~unary();
-      if (/^(0x|0X|\d)/.test(tk)) return Number(tk);
-      return val(tk);
-    };
-    const expr = (min) => {
+    const binary = (min) => {
       let a = unary();
       for (;;) {
-        const o = toks[p];
-        if (o === '?' && min === 0) {
-          p++;
-          const b = expr(0);
-          if (toks[p++] !== ':') throw new Fail('?: needs its :');
-          const c = expr(0);
-          a = a ? b : c;
-          continue;
-        }
+        const o = peek().o;
         const pr = PREC[o];
         if (!pr || pr < min) return a;
         p++;
-        const b = expr(o === '**' ? pr : pr + 1);
-        switch (o) {
-          case '+': a += b; break;
-          case '-': a -= b; break;
-          case '*': a *= b; break;
-          case '/': if (!b) throw new Fail('division by 0'); a = Math.trunc(a / b); break;
-          case '%': if (!b) throw new Fail('division by 0'); a %= b; break;
-          case '**': a = Math.pow(a, b); break;
-          case '<<': a <<= b; break;
-          case '>>': a >>= b; break;
-          case '<': a = +(a < b); break;
-          case '>': a = +(a > b); break;
-          case '<=': a = +(a <= b); break;
-          case '>=': a = +(a >= b); break;
-          case '==': a = +(a === b); break;
-          case '!=': a = +(a !== b); break;
-          case '&': a &= b; break;
-          case '|': a |= b; break;
-          case '^': a ^= b; break;
-          case '&&': a = +(!!a && !!b); break;
-          case '||': a = +(!!a || !!b); break;
-        }
+        const b = binary(o === '**' ? pr : pr + 1);
+        a = { b: o, l: a, r: b };
       }
     };
+    const ternary = () => {
+      const c = binary(1);
+      if (!isOp('?')) return c;
+      p++;
+      const a = assign();
+      if (!isOp(':')) throw new Fail('?: needs its :');
+      p++;
+      return { q: true, c, yes: a, no: assign() };
+    };
+    const ASSIGN = ['=', '+=', '-=', '*=', '/=', '%=', '<<=', '>>=', '&=', '|=', '^='];
+    const assign = () => {
+      const l = ternary();
+      if (ASSIGN.includes(peek().o)) {
+        if (l.id === undefined) throw new Fail(`((${src})): only a variable can be given a value`);
+        const o = toks[p++].o;
+        return { as: o, l, r: assign() };
+      }
+      return l;
+    };
+    const expr = () => { let v = assign(); while (isOp(',')) { p++; v = { comma: true, l: v, r: assign() }; } return v; };
+    const get = (n) => toInt(n.idx ? sh.element(n.id, String(ev(n.idx))) : sh.getv(n.id));
+    const put = (n, v) => { if (n.idx) sh.setElement(n.id, String(ev(n.idx)), String(v)); else sh.setv(n.id, String(v)); return v; };
+    const ops = (o, a, b) => {
+      switch (o) {
+        case '+': return a + b;
+        case '-': return a - b;
+        case '*': return a * b;
+        case '/': if (!b) throw new Fail('division by 0'); return Math.trunc(a / b);
+        case '%': if (!b) throw new Fail('division by 0'); return a % b;
+        case '**': if (b < 0) throw new Fail('a negative exponent'); return Math.pow(a, b);
+        case '<<': return a << b;
+        case '>>': return a >> b;
+        case '<': return +(a < b);
+        case '>': return +(a > b);
+        case '<=': return +(a <= b);
+        case '>=': return +(a >= b);
+        case '==': return +(a === b);
+        case '!=': return +(a !== b);
+        case '&': return a & b;
+        case '|': return a | b;
+        case '^': return a ^ b;
+      }
+      throw new Fail(`${o}: not arithmetic`);
+    };
+    function ev(n) {
+      if (n.v !== undefined) return n.v;
+      if (n.id !== undefined) return get(n);
+      if (n.u) { const a = ev(n.a); return n.u === '-' ? -a : n.u === '+' ? a : n.u === '!' ? +!a : ~a; }
+      if (n.pre) { if (n.a.id === undefined) throw new Fail(`${n.pre} needs a variable`); return put(n.a, get(n.a) + (n.pre === '++' ? 1 : -1)); }
+      if (n.post) { if (n.a.id === undefined) throw new Fail(`${n.post} needs a variable`); const v = get(n.a); put(n.a, v + (n.post === '++' ? 1 : -1)); return v; }
+      if (n.b === '&&') return ev(n.l) ? +!!ev(n.r) : 0;
+      if (n.b === '||') return ev(n.l) ? 1 : +!!ev(n.r);
+      if (n.b) return ops(n.b, ev(n.l), ev(n.r));
+      if (n.q) return ev(n.c) ? ev(n.yes) : ev(n.no);
+      if (n.comma) { ev(n.l); return ev(n.r); }
+      if (n.as) {
+        const r = ev(n.r);
+        return put(n.l, n.as === '=' ? r : ops(n.as.slice(0, -1), get(n.l), r));
+      }
+      return 0;
+    }
     if (!toks.length) return 0;
-    const r = expr(0);
-    if (p < toks.length) throw new Fail(`$((${src})): ${toks[p]} isn't understood there`);
-    return r;
+    const tree = expr();
+    if (p < toks.length) throw new Fail(`((${src})): ${toks[p].o || toks[p].n || toks[p].id} isn't understood there`);
+    return ev(tree);
   }
 
   // ---- text: escapes, printf's formats, dates
@@ -4136,6 +4423,11 @@ void main() {
     const simple = { n: '\n', t: '\t', r: '\r', a: '\x07', b: '\b', f: '\f', v: '\v', e: '\x1b', '\\': '\\', '"': '"', '/': '/' };
     if (nx in simple) return { text: simple[nx], end: i + 2 };
     if (nx === 'x') { const m = /^[0-9a-fA-F]{1,2}/.exec(s.slice(i + 2)); if (m) return { text: String.fromCharCode(parseInt(m[0], 16)), end: i + 2 + m[0].length }; }
+    if (nx === 'u' || nx === 'U') {                // (a character by its number: \u00e9, \U0001F600)
+      const m = (nx === 'u' ? /^[0-9a-fA-F]{1,4}/ : /^[0-9a-fA-F]{1,8}/).exec(s.slice(i + 2));
+      const n = m ? parseInt(m[0], 16) : -1;
+      if (m && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff)) return { text: String.fromCodePoint(n), end: i + 2 + m[0].length };
+    }
     if (/[0-7]/.test(nx || '')) { const m = /^0?[0-7]{1,3}/.exec(s.slice(i + 1)); return { text: String.fromCharCode(parseInt(m[0], 8) & 255), end: i + 1 + m[0].length }; }
     if (nx === 'c') return { text: '', end: s.length, stop: true };
     return { text: nx === undefined ? '\\' : '\\' + nx, end: i + 2 };
@@ -4329,7 +4621,9 @@ void main() {
         const num = /\d/.test(r[1]);
         const a = num ? Number(r[1]) : r[1].charCodeAt(0), b = num ? Number(r[2]) : r[2].charCodeAt(0);
         alts = [];
-        for (let x = a; a <= b ? x <= b : x >= b; x += a <= b ? 1 : -1) { alts.push(num ? String(x) : String.fromCharCode(x)); if (alts.length > 10000) break; }
+        const wide = num && (/^-?0\d/.test(r[1]) || /^-?0\d/.test(r[2])) ? Math.max(r[1].length, r[2].length) : 0;   // ({01..10})
+        const pad = (x) => (x < 0 ? '-' + String(-x).padStart(wide - 1, '0') : String(x).padStart(wide, '0'));
+        for (let x = a; a <= b ? x <= b : x >= b; x += a <= b ? 1 : -1) { alts.push(num ? pad(x) : String.fromCharCode(x)); if (alts.length > 10000) break; }
       } else alts = m[1].split(',');
       const out = [];
       for (const alt of alts) {
@@ -4342,21 +4636,78 @@ void main() {
     return [parts];
   }
 
-  // ---- the session: its folder, its variables, and running what it is given
+  // ---- the session: its folder, its variables, its functions, and running what it is given
+
+  class Return extends Error { constructor(code) { super('return'); this.code = code; } }
+  const DECL = new Set(['local', 'declare', 'typeset', 'export', 'readonly']);
+  const DEPTH = 100;                       // (functions inside functions, at most)
+  const copyArrays = (a) => { const o = {}; for (const k of Object.keys(a)) o[k] = { assoc: a[k].assoc, m: new Map(a[k].m) }; return o; };
+  /* Text split as the shell splits words: at IFS (a space, a tab and a new line, unless IFS says otherwise). */
+  function ifsSplit(v, ifs, most) {
+    if (ifs === undefined) ifs = ' \t\n';
+    if (ifs === '') return v === '' ? [] : [v];
+    const white = (c) => ' \t\n'.includes(c) && ifs.includes(c);
+    const hard = (c) => ifs.includes(c) && !' \t\n'.includes(c);
+    const out = [];
+    let i = 0, cur = '';
+    while (i < v.length && white(v[i])) i++;
+    for (; i < v.length; i++) {
+      if (most && out.length === most - 1) { cur = v.slice(i); i = v.length; break; }
+      const c = v[i];
+      if (hard(c) || white(c)) {
+        let j = i;
+        while (j < v.length && white(v[j])) j++;
+        if (j < v.length && hard(v[j])) { j++; while (j < v.length && white(v[j])) j++; }
+        else if (hard(c)) { /* (one hard separator) */ }
+        out.push(cur);
+        cur = '';
+        i = j - 1;
+        continue;
+      }
+      cur += c;
+    }
+    if (most && out.length === most - 1 && cur) {
+      let e = cur.length;
+      while (e > 0 && white(cur[e - 1])) e--;
+      cur = cur.slice(0, e);
+    }
+    if (cur !== '' ) out.push(cur);
+    return out;
+  }
 
   class Session {
     constructor(io, o) {
       this.io = io;
       this.o = o || {};
       this.cwd = inside(this.o.cwd || '') && this.o.cwd !== '/' ? this.o.cwd : HOME;
-      this.vars = { HOME, PWD: this.cwd, OLDPWD: this.cwd, USER: this.o.user || 'mobile', SHELL: '/bin/sh', TERM: 'dumb' };
+      this.vars = { HOME, PWD: this.cwd, OLDPWD: this.cwd, USER: this.o.user || 'mobile', SHELL: '/bin/sh', TERM: 'dumb',
+        TMPDIR: HOME + '/.tmp', OPTIND: '1', PATH: '/bin' };
+      this.arrays = {};                    // name -> {assoc, m: Map(key -> text)}
+      this.funcs = {};                     // name -> its body
+      this.aliases = {};
+      this.locals = [];                    // (one frame for each function running: what its locals hid)
+      this.readonly = new Set();
+      this.opts = { errexit: false, nounset: false, xtrace: false, pipefail: false };
+      this.traps = {};
+      this.jobs = [];
+      this.lastJob = '';
+      this.history = [];
+      this.dirs = [];
       this.code = 0;
       this.argv = [];
-      this.errexit = false;
       this.inCond = 0;
       this.until = Infinity;
       this.steps = 0;
+      this.depth = 0;
+      this.funcDepth = 0;
+      this.funcNames = [];
+      this.started = Date.now();
+      this.killed = false;
+      this.sourcing = 0;
+      this.arrays.PIPESTATUS = { assoc: false, m: new Map() };
     }
+    get errexit() { return this.opts.errexit; }
+    set errexit(v) { this.opts.errexit = !!v; }
     /* One command line: {out, err, code, cwd}, in seconds at most. */
     async run(line, seconds) {
       const out = new Sink(), err = new Sink();
@@ -4364,36 +4715,167 @@ void main() {
       this.until = Date.now() + limit * 1000;
       this.steps = 0;
       this.topErr = err;
+      this.killed = false;
+      const text = String(line || '');
+      if (text.trim()) { this.history.push(text); if (this.history.length > 500) this.history.shift(); }
+      const io = { input: new Input(EMPTY), out, err };
       let code;
       try {
-        code = await this.list(parse(String(line || '')), { input: new Input(EMPTY), out, err });
+        code = await this.list(parse(text), io);
       } catch (e) {
-        if (e instanceof Parse) { err.write(`sh: ${e.message}\n`); code = 2; }
-        else if (e instanceof Stop) { err.write(`sh: stopped: ${e.message}\n`); code = 124; }
-        else if (e instanceof Leave) code = e.code;
-        else if (e instanceof Loop) code = 0;
-        else if (e instanceof Fail) { err.write(`sh: ${e.message}\n`); code = 1; }
-        else { err.write(`sh: ${(e && e.message) || e}\n`); code = 1; }
+        code = this.caught(e, err);
+      }
+      try { await this.waitAll(); } catch (e) { code = this.caught(e, err); }
+      if (this.traps.EXIT) {
+        const trap = this.traps.EXIT;
+        delete this.traps.EXIT;
+        try { await this.list(parse(trap), io); } catch (e) { this.caught(e, err); }
       }
       this.code = code;
       return { out: shown(out), err: shown(err), code, cwd: this.cwd };
     }
+    caught(e, err) {
+      if (e instanceof Parse) { err.write(`sh: ${e.message}\n`); return 2; }
+      if (e instanceof Stop) { err.write(`sh: stopped: ${e.message}\n`); return 124; }
+      if (e instanceof Leave) return e.code;
+      if (e instanceof Return) return e.code;
+      if (e instanceof Loop) return 0;
+      if (e instanceof Fail) { err.write(`sh: ${e.message}\n`); return 1; }
+      err.write(`sh: ${(e && e.message) || e}\n`);
+      return 1;
+    }
     tick() {
+      if (this.killed) throw new Stop('stopped by kill');
       if (++this.steps > STEPS) throw new Stop(`more than ${STEPS} steps`);
       if (Date.now() > this.until) throw new Stop('out of time');
     }
+
+    // ---- variables: plain ones, lists (name=(a b), name[i]) and tables (declare -A), locals
+
+    getv(name) {
+      if (name in this.vars) return this.vars[name];
+      const a = this.arrays[name];
+      if (a) return a.m.get('0');
+      const sp = this.dynamic(name);
+      return sp;
+    }
+    dynamic(name) {
+      if (name === 'RANDOM') return String(Math.floor(Math.random() * 32768));
+      if (name === 'SECONDS') return String(Math.floor((Date.now() - this.started) / 1000));
+      if (name === 'EPOCHSECONDS') return String(Math.floor(Date.now() / 1000));
+      if (name === 'FUNCNAME') return this.funcNames[this.funcNames.length - 1];
+      if (name === 'PWD') return this.cwd;
+      if (name === 'LINENO') return String(this.lineno || 0);
+      return undefined;
+    }
+    setv(name, v) {
+      if (this.readonly.has(name)) throw new Fail(`${name}: read only`);
+      const a = this.arrays[name];
+      if (a) { a.m.set('0', String(v)); return; }
+      this.vars[name] = String(v);
+    }
+    unsetv(name) {
+      if (this.readonly.has(name)) throw new Fail(`${name}: read only`);
+      delete this.vars[name];
+      delete this.arrays[name];
+    }
+    array(name, assoc) {
+      if (this.readonly.has(name)) throw new Fail(`${name}: read only`);
+      let a = this.arrays[name];
+      if (!a) {
+        a = this.arrays[name] = { assoc: !!assoc, m: new Map() };
+        if (name in this.vars) { a.m.set('0', this.vars[name]); delete this.vars[name]; }
+      }
+      return a;
+    }
+    key(name, raw) {
+      const a = this.arrays[name];
+      if (a && a.assoc) return raw;
+      const n = arith(raw, this);
+      if (n < 0) { const ks = this.keys(name); const last = ks.length ? Number(ks[ks.length - 1]) : -1; return String(last + 1 + n); }
+      return String(n);
+    }
+    keys(name) {
+      const a = this.arrays[name];
+      if (!a) return name in this.vars ? ['0'] : [];
+      const ks = Array.from(a.m.keys());
+      return a.assoc ? ks : ks.sort((x, y) => Number(x) - Number(y));
+    }
+    values(name) {
+      const a = this.arrays[name];
+      if (!a) return name in this.vars ? [this.vars[name]] : [];
+      return this.keys(name).map((k) => a.m.get(k));
+    }
+    element(name, key) {
+      const a = this.arrays[name];
+      if (!a) return key === '0' ? this.getv(name) : undefined;
+      return a.m.get(key);
+    }
+    setElement(name, key, v) { this.array(name).m.set(key, String(v)); }
+    setList(name, list, append, assoc) {
+      const a = this.array(name, assoc);
+      if (!append) a.m.clear();
+      let next = append && !a.assoc ? (this.keys(name).length ? Number(this.keys(name).slice(-1)[0]) + 1 : 0) : 0;
+      for (const item of list) {
+        if (item && typeof item === 'object') {
+          const k = a.assoc ? item.key : String(arith(item.key, this));
+          a.m.set(k, item.value);
+          if (!a.assoc) next = Number(k) + 1;
+        } else if (a.assoc) throw new Fail(`${name}: a table's items are given as [key]=value`);
+        else a.m.set(String(next++), item);
+      }
+    }
+    /* Remember what a function's local hides, to put it back when the function ends. */
+    hide(name) {
+      const frame = this.locals[this.locals.length - 1];
+      if (!frame) throw new Fail('local is only for use in a function');
+      if (frame.has(name)) return;
+      frame.set(name, { had: name in this.vars, v: this.vars[name], arr: this.arrays[name] ? { assoc: this.arrays[name].assoc, m: new Map(this.arrays[name].m) } : null });
+      delete this.vars[name];
+      delete this.arrays[name];
+    }
+    unhide(frame) {
+      for (const [name, was] of frame) {
+        delete this.vars[name];
+        delete this.arrays[name];
+        if (was.had) this.vars[name] = was.v;
+        if (was.arr) this.arrays[name] = was.arr;
+      }
+    }
+    snapshot() {
+      return { cwd: this.cwd, vars: Object.assign({}, this.vars), arrays: copyArrays(this.arrays), funcs: Object.assign({}, this.funcs),
+        aliases: Object.assign({}, this.aliases), opts: Object.assign({}, this.opts), traps: Object.assign({}, this.traps), argv: this.argv };
+    }
+    restore(k) {
+      this.cwd = k.cwd; this.vars = k.vars; this.arrays = k.arrays; this.funcs = k.funcs;
+      this.aliases = k.aliases; this.opts = k.opts; this.traps = k.traps; this.argv = k.argv;
+    }
+    special(name) {
+      if (name === '?') return String(this.code);
+      if (name === '#') return String(this.argv.length);
+      if (name === '$') return '4242';
+      if (name === '!') return this.lastJob;
+      if (name === '-') return `${this.opts.errexit ? 'e' : ''}h${this.opts.nounset ? 'u' : ''}${this.opts.xtrace ? 'x' : ''}Bc`;
+      if (name === '0') return 'sh';
+      if (/^[0-9]+$/.test(name)) return this.argv[Number(name) - 1];
+      return undefined;
+    }
+
+    // ---- running
+
     async list(node, io) {
       let code = 0;
       for (const it of node.items) {
         code = await this.exec(it, io);
         this.code = code;
-        if (code && this.errexit && !this.inCond && it.t === 'pipe') throw new Leave(code);
+        if (code && this.opts.errexit && !this.inCond && (it.t === 'pipe' || it.t === 'cmd')) throw new Leave(code);
       }
       return code;
     }
     async exec(node, io) {
       this.tick();
       if (node.t === 'list') return this.list(node, io);
+      if (node.t === 'bg') return this.background(node, io);
       if (node.t === 'and' || node.t === 'or') {
         this.inCond++;
         let c;
@@ -4405,16 +4887,54 @@ void main() {
       return this.compound(node, io);
     }
     async pipe(node, io) {
+      const t0 = Date.now();
       let input = io.input, code = 0;
-      for (let i = 0; i < node.cmds.length; i++) {
-        const last = i === node.cmds.length - 1;
-        const out = last ? io.out : new Sink();
-        code = await this.compound(node.cmds[i], { input, out, err: io.err });
-        if (!last) input = new Input(out.bytes());
-      }
+      const codes = [];
+      if (node.bang) this.inCond++;
+      try {
+        for (let i = 0; i < node.cmds.length; i++) {
+          const last = i === node.cmds.length - 1;
+          const out = last ? io.out : new Sink();
+          const c = await this.compound(node.cmds[i], { input, out, err: io.err });
+          codes.push(c);
+          if (!last) input = new Input(out.bytes());
+        }
+      } finally { if (node.bang) this.inCond--; }
+      code = codes.length ? codes[codes.length - 1] : 0;
+      if (this.opts.pipefail) for (const c of codes) if (c) code = c;
+      if (node.cmds.length) this.arrays.PIPESTATUS = { assoc: false, m: new Map(codes.map((c, k) => [String(k), String(c)])) };
       if (node.bang) code = code ? 0 : 1;
+      if (node.timed) io.err.write(`\nreal\t${clockTime((Date.now() - t0) / 1000)}\n`);
       this.code = code;
       return code;
+    }
+    /* cmd &: run on its own, the line going on at once; its output joins the line's; wait waits for it. */
+    background(node, io) {
+      const child = this.fork();
+      const id = this.jobs.length ? this.jobs[this.jobs.length - 1].id + 1 : 1;
+      const job = { id, pid: String(4300 + id), src: node.src, state: 'Running', code: null, child };
+      job.done = (async () => {
+        try { job.code = await child.exec(node.node, { input: new Input(EMPTY), out: io.out, err: io.err }); } catch (e) { job.code = child.killed ? 143 : child.caught(e, io.err); }
+        job.state = job.code === 143 ? 'Killed' : 'Done';
+        return job.code;
+      })();
+      this.jobs.push(job);
+      this.lastJob = job.pid;
+      return 0;
+    }
+    fork() {
+      const c = new Session(this.io, this.o);
+      const k = this.snapshot();
+      c.restore(k);
+      c.funcs = this.funcs;
+      c.until = this.until;
+      c.topErr = this.topErr;
+      c.history = this.history;
+      return c;
+    }
+    async waitAll() {
+      for (const job of this.jobs) if (job.state === 'Running') await job.done;
+      this.jobs = this.jobs.filter((j) => j.state === 'Running');
     }
     async compound(node, io) {
       try {
@@ -4422,10 +4942,20 @@ void main() {
           switch (node.t) {
             case 'cmd': return this.simple(node, cur);
             case 'group': return this.list(node.body, cur);
+            case 'fdef': this.funcs[node.name] = node.body; return 0;
             case 'sub': {
-              const keep = { cwd: this.cwd, vars: Object.assign({}, this.vars) };
-              try { return await this.list(node.body, cur); } catch (e) { if (e instanceof Leave) return e.code; throw e; } finally { this.cwd = keep.cwd; this.vars = keep.vars; }
+              const keep = this.snapshot();
+              try { return await this.list(node.body, cur); } catch (e) { if (e instanceof Leave) return e.code; throw e; } finally {
+                const trap = this.traps.EXIT;                  // (one set in it runs as it ends)
+                if (trap && trap !== keep.traps.EXIT) { try { await this.list(parse(trap), cur); } catch (e) { this.caught(e, cur.err); } }
+                this.restore(keep);
+              }
             }
+            case 'arith': {
+              const v = arith(await this.arithText(node.src), this);
+              return v ? 0 : 1;
+            }
+            case 'cond': return (await this.cond(node.expr)) ? 0 : 1;
             case 'if':
               for (const c of node.clauses) {
                 this.inCond++;
@@ -4439,7 +4969,42 @@ void main() {
               let code = 0;
               for (const v of items) {
                 this.tick();
-                this.vars[node.name] = v;
+                this.setv(node.name, v);
+                try { code = await this.list(node.body, cur); } catch (e) {
+                  if (!(e instanceof Loop)) throw e;
+                  if (e.n > 1) { e.n--; throw e; }
+                  if (e.kind === 'break') break;
+                }
+              }
+              return code;
+            }
+            case 'for3': {
+              let code = 0;
+              if (node.init.trim()) arith(await this.arithText(node.init), this);
+              for (;;) {
+                this.tick();
+                if (node.test.trim() && !arith(await this.arithText(node.test), this)) break;
+                try { code = await this.list(node.body, cur); } catch (e) {
+                  if (!(e instanceof Loop)) throw e;
+                  if (e.n > 1) { e.n--; throw e; }
+                  if (e.kind === 'break') break;
+                }
+                if (node.step.trim()) arith(await this.arithText(node.step), this);
+              }
+              return code;
+            }
+            case 'select': {
+              const items = node.items ? await this.words(node.items) : this.argv.slice();
+              let code = 0;
+              for (;;) {
+                this.tick();
+                items.forEach((v, k) => cur.err.write(`${k + 1}) ${v}\n`));
+                cur.err.write(`${this.vars.PS3 || '#? '}`);
+                const line = cur.input.line();
+                if (line === null) { cur.err.write('\n'); return 1; }
+                this.vars.REPLY = line;
+                const n = Number(line.trim());
+                this.setv(node.name, Number.isInteger(n) && n >= 1 && n <= items.length ? items[n - 1] : '');
                 try { code = await this.list(node.body, cur); } catch (e) {
                   if (!(e instanceof Loop)) throw e;
                   if (e.n > 1) { e.n--; throw e; }
@@ -4464,6 +5029,16 @@ void main() {
               }
               return code;
             }
+            case 'case': {
+              const word = await this.one(node.word, true);
+              for (const item of node.items) {
+                for (const pat of item.pats) {
+                  const f = (await this.fields(pat, true))[0] || { pat: '' };
+                  if (new RegExp('^' + globSrc(f.pat, false) + '$').test(word)) return this.list(item.body, cur);
+                }
+              }
+              return 0;
+            }
           }
           throw new Fail('not something this shell does');
         });
@@ -4472,6 +5047,43 @@ void main() {
         throw e;
       }
     }
+    /* [[ ... ]]: tests, == with a pattern, =~ with a regular expression (its groups in BASH_REMATCH). */
+    async cond(n) {
+      if (n.t === 'and') return (await this.cond(n.a)) && this.cond(n.b);
+      if (n.t === 'or') return (await this.cond(n.a)) || this.cond(n.b);
+      if (n.t === 'not') return !(await this.cond(n.a));
+      if (n.t === 'un') {
+        if (n.o === '-v') { const name = await this.one(n.w, true); return name in this.vars || !!this.arrays[name]; }
+        const x = await this.one(n.w, true);
+        if (n.o === '-z') return x === '';
+        if (n.o === '-n') return x !== '';
+        return testExpr([n.o, x], this);
+      }
+      const a = await this.one(n.a, true);
+      if (n.o === '=~') {
+        let src = '';
+        for (const piece of n.re) {
+          if (piece.k === 'lit') { src += piece.v; continue; }
+          for (const f of await this.fields(piece.parts, true)) src += f.pat.replace(/\\(.)/g, (m, c) => escRe(c));
+        }
+        const m = regex(ere(src), '', '[[ =~ ]]').exec(a);
+        this.arrays.BASH_REMATCH = { assoc: false, m: new Map((m || []).map((x, k) => [String(k), x === undefined ? '' : x])) };
+        return !!m;
+      }
+      const b = await this.one(n.b, true);
+      if (n.o === '==' || n.o === '=' || n.o === '!=') {
+        const f = (await this.fields(n.b, true))[0] || { pat: '' };
+        const same = new RegExp('^' + globSrc(f.pat, false) + '$').test(a);
+        return n.o === '!=' ? !same : same;
+      }
+      if (n.o === '<') return a < b;
+      if (n.o === '>') return a > b;
+      if (['-eq', '-ne', '-lt', '-le', '-gt', '-ge'].includes(n.o)) {
+        const x = arith(a, this), y = arith(b, this);
+        return { '-eq': x === y, '-ne': x !== y, '-lt': x < y, '-le': x <= y, '-gt': x > y, '-ge': x >= y }[n.o];
+      }
+      return testExpr([a, n.o, b], this);
+    }
     /* Redirections: what comes in, and where what goes out goes (a file in /Downloads, written once it is done). */
     async redirected(redirs, io, run) {
       if (!redirs || !redirs.length) return run(io);
@@ -4479,6 +5091,7 @@ void main() {
       const files = [];
       for (const r of redirs) {
         if (r.op === '<<') { cur.input = new Input(utf8(r.quoted ? r.body : await this.one(readDouble(r.body, 0, null).parts, true))); continue; }
+        if (r.op === '<<<') { cur.input = new Input(utf8((await this.one(r.target, true)) + '\n')); continue; }
         const target = await this.one(r.target, true);
         if (r.op === '<') { cur.input = new Input(await this.readFile(target)); continue; }
         if (r.op === '<&') continue;
@@ -4509,23 +5122,68 @@ void main() {
         for (const f of files) await this.writeFile(f.a, f.sink.bytes(), f.append);
       }
     }
-    async simple(node, io) {
-      const args = await this.words(node.words);
-      if (!args.length) {
-        for (const a of node.assigns) this.vars[a.name] = await this.one(a.parts, true);
-        return 0;
+    /* What an assignment gives: its text, or a list's items (name=(...)). */
+    async assigned(a) {
+      const arr = a.parts.find((x) => x.t === 'arr');
+      if (!arr) return this.one(a.parts, true);
+      const items = [];
+      for (const tk of lex(arr.src)) {
+        if (tk.k !== 'w') continue;
+        const m = /^\[([^\]]*)\]\+?=/.exec(tk.raw);
+        if (m && tk.parts[0] && tk.parts[0].t === 's' && !tk.parts[0].q) {
+          const ia = assignOf([{ t: 's', v: 'x' + tk.parts[0].v, q: false }].concat(tk.parts.slice(1)));
+          if (ia && ia.index) { items.push({ key: await this.one(ia.index, true), value: await this.one(ia.parts, true) }); continue; }
+        }
+        items.push(...(await this.expand(tk.parts)));
       }
+      return { list: items };
+    }
+    async assign(a, local) {
+      const v = await this.assigned(a);
+      if (local) this.hide(a.name);
+      if (v && typeof v === 'object') { this.setList(a.name, v.list, a.append, this.arrays[a.name] && this.arrays[a.name].assoc); return; }
+      if (a.index) {
+        const raw = await this.one(a.index, true);
+        const key = this.key(a.name, raw);
+        this.setElement(a.name, key, a.append ? (this.element(a.name, key) || '') + v : v);
+        return;
+      }
+      this.setv(a.name, a.append ? (this.getv(a.name) || '') + v : v);
+    }
+    async simple(node, io) {
+      let args, decl = null;
+      if (node.line) this.lineno = node.line;
+      const first = node.words.length ? await this.expand(node.words[0]) : [];
+      if (first.length === 1 && DECL.has(first[0])) {
+        args = [first[0]];
+        decl = [];
+        for (const w of node.words.slice(1)) {
+          if (assignOf(w)) { decl.push(w); args.push(await this.one(w.filter((x) => x.t !== 'arr'), true)); continue; }
+          for (const x of await this.expand(w)) { decl.push([{ t: 's', v: x, q: true }]); args.push(x); }
+        }
+      } else args = first.concat(await this.words(node.words.slice(1)));
+      if (!args.length) {
+        this.lastSub = null;
+        for (const a of node.assigns) await this.assign(a);
+        return this.lastSub === null ? 0 : this.lastSub;
+      }
+      if (this.aliases[args[0]] !== undefined && !this.inAlias) {
+        this.inAlias = true;
+        try { args = (await this.words(parse(this.aliases[args[0]]).items[0].cmds[0].words || [])).concat(args.slice(1)); } catch { /* (an alias that isn't a command) */ } finally { this.inAlias = false; }
+      }
+      if (this.opts.xtrace) io.err.write(`+ ${args.join(' ')}\n`);
       const saved = {};
       for (const a of node.assigns) { saved[a.name] = this.vars[a.name]; this.vars[a.name] = await this.one(a.parts, true); }
       try {
-        return await this.call(args, io);
+        return await this.call(args, io, false, decl);
       } finally {
         for (const k of Object.keys(saved)) { if (saved[k] === undefined) delete this.vars[k]; else this.vars[k] = saved[k]; }
       }
     }
-    async call(args, io) {
+    async call(args, io, noFunction, words) {
       this.tick();
       const name = args[0];
+      if (this.funcs[name] && !noFunction) return this.callFunction(name, args.slice(1), io);
       const fn = COMMANDS[name];
       if (!fn) {
         if (name.includes('/') || /\.sh$/.test(name)) return this.script(name, args.slice(1), io, false);
@@ -4533,6 +5191,7 @@ void main() {
         return 127;
       }
       const c = new Ctx(this, name, args.slice(1), io);
+      if (words) c.words = words;
       try {
         const code = await fn(c);
         return typeof code === 'number' ? code : 0;
@@ -4542,20 +5201,47 @@ void main() {
         throw e;
       }
     }
-    /* Commands from text (sh -c, a script), as a shell of their own: the folder and variables they change go with it,
-       unless here (source). */
+    async callFunction(name, args, io) {
+      if (this.funcDepth >= DEPTH) throw new Fail(`${name}: more than ${DEPTH} functions inside each other`);
+      const keepArgv = this.argv;
+      const frame = new Map();
+      this.argv = args;
+      this.locals.push(frame);
+      this.funcNames.push(name);
+      this.funcDepth++;
+      try {
+        return await this.exec(this.funcs[name], io);
+      } catch (e) {
+        if (e instanceof Return) return e.code;
+        throw e;
+      } finally {
+        this.funcDepth--;
+        this.funcNames.pop();
+        this.locals.pop();
+        this.unhide(frame);
+        this.argv = keepArgv;
+      }
+    }
+    /* Commands from text (sh -c, a script), as a shell of their own: what they change stays there, unless here
+       (source). */
     async sub(src, args, io, here) {
-      const keep = { cwd: this.cwd, vars: Object.assign({}, this.vars), argv: this.argv };
+      const keep = this.snapshot();
       this.argv = args || [];
+      if (here) this.sourcing++;
       try {
         return await this.list(parse(src), io);
       } catch (e) {
         if (e instanceof Leave) return e.code;
+        if (e instanceof Return && here) return e.code;
         if (e instanceof Parse) { io.err.write(`sh: ${e.message}\n`); return 2; }
         throw e;
       } finally {
-        this.argv = keep.argv;
-        if (!here) { this.cwd = keep.cwd; this.vars = keep.vars; }
+        if (here) { this.argv = keep.argv; this.sourcing--; }
+        else {
+          const trap = this.traps.EXIT;
+          if (trap && trap !== keep.traps.EXIT) { try { await this.list(parse(trap), io); } catch (e) { this.caught(e, io.err); } }
+          this.restore(keep);
+        }
       }
     }
     async script(name, args, io, here) {
@@ -4583,6 +5269,7 @@ void main() {
     async one(parts, noSplit) {
       return (await this.fields(parts, noSplit)).map((f) => f.text).join(' ');
     }
+    async arithText(src) { return this.one(readDouble(String(src), 0, null).parts, true); }
     async fields(parts, noSplit) {
       const out = [];
       let cur = null;
@@ -4592,66 +5279,156 @@ void main() {
         if (quoted) cur.pat += s.replace(/[*?[\]\\]/g, '\\$&');
         else { cur.pat += s; if (/[*?[]/.test(s)) cur.glob = true; }
       };
+      const ifs = this.vars.IFS;
       for (const p of parts) {
         if (p.t === 's') { add(p.v, p.q); continue; }
         if (p.t === '~') { add(this.vars.HOME || HOME, true); continue; }
+        if (p.t === 'arr') { add('(' + p.src + ')', true); continue; }
+        if (p.t === 'ps') {
+          const bytes = utf8(await this.capture(p.src));
+          this.vfiles = this.vfiles || {};
+          const name = `/dev/fd/${63 - (Object.keys(this.vfiles).length % 40)}`;
+          this.vfiles[name] = bytes;
+          add(name, true);
+          continue;
+        }
         let v;
-        if (p.t === 'v') v = this.param(p.expr);
+        if (p.t === 'v') v = await this.param(p.expr);
         else if (p.t === 'c') v = (await this.capture(p.src)).replace(/\n+$/, '');
-        else v = String(arith(p.src, this));
+        else v = String(arith(await this.arithText(p.src), this));
+        if (v && typeof v === 'object') {
+          if (p.q && !v.star && !noSplit) {
+            v.list.forEach((el, k) => { if (k > 0) { out.push(cur || { text: '', pat: '', glob: false }); cur = null; } add(el, true); });
+            if (!v.list.length && cur === null) cur = null;
+            continue;
+          }
+          v = v.list.join(v.star ? (ifs === undefined ? ' ' : ifs.slice(0, 1)) : ' ');
+        }
+        if (v === undefined || v === null) v = '';
         if (p.q || noSplit) { add(v, true); continue; }
-        v.split(/[ \t\n]+/).forEach((piece, k) => {
+        const pieces = ifsSplit(v, ifs);
+        const lead = v !== '' && ifs !== '' && (ifs === undefined ? ' \t\n' : ifs).includes(v[0]);
+        const trail = v !== '' && ifs !== '' && (ifs === undefined ? ' \t\n' : ifs).includes(v[v.length - 1]);
+        if (lead && cur) { out.push(cur); cur = null; }
+        pieces.forEach((piece, k) => {
           if (k > 0 && cur) { out.push(cur); cur = null; }
-          if (piece) add(piece, false);
+          add(piece, false);
         });
+        if (trail && cur) { out.push(cur); cur = null; }
       }
       if (cur) out.push(cur);
       return out;
     }
-    param(expr) {
-      if (expr === '?') return String(this.code);
+    /* ${...}, and $name: text, or {list} for $@, ${a[@]} and the like (each its own word when quoted). */
+    async param(expr) {
+      if (/^[?#$!\-0]$/.test(expr)) return this.special(expr);
+      if (expr === '@' || expr === '*') return { list: this.argv.slice(), star: expr === '*' };
+      const word = async (w) => this.one(operand(w), true);
+      const pattern = async (w) => {
+        const fs = await this.fields(operand(w), true);
+        return fs.length ? fs[0].pat : '';
+      };
+      let m = /^#([A-Za-z_][A-Za-z0-9_]*)\[([@*])\]$/.exec(expr);
+      if (m) return String(this.keys(m[1]).length);
+      m = /^#([A-Za-z_][A-Za-z0-9_]*)\[(.+)\]$/.exec(expr);
+      if (m) return String((this.element(m[1], this.key(m[1], await word(m[2]))) || '').length);
+      m = /^#([A-Za-z_][A-Za-z0-9_]*|[0-9]+)$/.exec(expr);
+      if (m) return String((/^[0-9]+$/.test(m[1]) ? this.argv[Number(m[1]) - 1] || '' : this.getv(m[1]) || '').length);
       if (expr === '#') return String(this.argv.length);
-      if (expr === '@' || expr === '*') return this.argv.join(' ');
-      if (expr === '$') return '4242';
-      if (expr === '!' || expr === '-') return '';
-      if (expr === '0') return 'sh';
-      let m = /^#([A-Za-z_][A-Za-z0-9_]*)$/.exec(expr);
-      if (m) return String((this.vars[m[1]] || '').length);
-      m = /^([A-Za-z_][A-Za-z0-9_]*|[0-9]+)(?:(:?[-=+?])([\s\S]*)|(%%|%|##|#)([\s\S]*))?$/.exec(expr);
+      m = /^!([A-Za-z_][A-Za-z0-9_]*)\[([@*])\]$/.exec(expr);
+      if (m) return { list: this.keys(m[1]), star: m[2] === '*' };
+      m = /^!([A-Za-z_][A-Za-z0-9_]*)([@*])$/.exec(expr);
+      if (m) return { list: Object.keys(this.vars).concat(Object.keys(this.arrays)).filter((k) => k.startsWith(m[1])).sort(), star: m[2] === '*' };
+      m = /^!([A-Za-z_][A-Za-z0-9_]*)$/.exec(expr);
+      if (m) { const target = this.getv(m[1]); return target ? (await this.param(target)) : ''; }
+      m = /^([A-Za-z_][A-Za-z0-9_]*|[0-9]+)(?:\[([^\]]*)\])?([\s\S]*)$/.exec(expr);
       if (!m) throw new Fail(`\${${expr}}: not something this shell expands`);
-      const name = m[1];
-      let v = /^[0-9]+$/.test(name) ? this.argv[Number(name) - 1] : this.vars[name];
-      if (m[2]) {
-        const empty = v === undefined || (m[2][0] === ':' && v === '');
-        const word = m[3];
-        switch (m[2].replace(':', '')) {
-          case '-': return empty ? word : v;
-          case '=': if (empty) { this.vars[name] = word; return word; } return v;
-          case '+': return empty ? '' : word;
-          case '?': if (empty) throw new Fail(`${name}: ${word || 'not set'}`); return v;
+      const name = m[1], idx = m[2], rest = m[3];
+      let v, list = null, star = false;
+      if (/^[0-9]+$/.test(name)) v = this.argv[Number(name) - 1];
+      else if (idx === '@' || idx === '*') { list = this.values(name); star = idx === '*'; }
+      else if (idx !== undefined) v = this.element(name, this.key(name, await word(idx)));
+      else v = this.getv(name);
+      if (!rest) {
+        if (list) return { list, star };
+        if (v === undefined && this.opts.nounset) throw new Fail(`${name}: unbound variable`);
+        return v === undefined ? '' : String(v);
+      }
+      const each = async (fn) => (list ? { list: await Promise.all(list.map(fn)), star } : fn(v === undefined ? '' : String(v)));
+      m = /^(:?)([-=+?])([\s\S]*)$/.exec(rest);
+      if (m) {
+        const empty = list ? !list.length : v === undefined || (m[1] && v === '');
+        switch (m[2]) {
+          case '-': return empty ? word(m[3]) : (list ? { list, star } : v);
+          case '=': if (empty) { const w = await word(m[3]); this.setv(name, w); return w; } return list ? { list, star } : v;
+          case '+': return empty ? '' : word(m[3]);
+          case '?': if (empty) throw new Fail(`${name}: ${(await word(m[3])) || 'not set'}`); return list ? { list, star } : v;
         }
       }
-      v = v === undefined ? '' : String(v);
-      if (m[4]) {
-        const re = new RegExp('^' + globSrc(m[5], false) + '$');
-        const mode = m[4];
-        if (mode === '#') { for (let i = 0; i <= v.length; i++) if (re.test(v.slice(0, i))) return v.slice(i); }
-        else if (mode === '##') { for (let i = v.length; i >= 0; i--) if (re.test(v.slice(0, i))) return v.slice(i); }
-        else if (mode === '%') { for (let i = v.length; i >= 0; i--) if (re.test(v.slice(i))) return v.slice(0, i); }
-        else { for (let i = 0; i <= v.length; i++) if (re.test(v.slice(i))) return v.slice(0, i); }
+      m = /^(##|#|%%|%)([\s\S]*)$/.exec(rest);
+      if (m) {
+        const re = new RegExp('^' + globSrc(await pattern(m[2]), false) + '$');
+        const mode = m[1];
+        return each(async (x) => {
+          if (mode === '#') { for (let i = 0; i <= x.length; i++) if (re.test(x.slice(0, i))) return x.slice(i); }
+          else if (mode === '##') { for (let i = x.length; i >= 0; i--) if (re.test(x.slice(0, i))) return x.slice(i); }
+          else if (mode === '%') { for (let i = x.length; i >= 0; i--) if (re.test(x.slice(i))) return x.slice(0, i); }
+          else { for (let i = 0; i <= x.length; i++) if (re.test(x.slice(i))) return x.slice(0, i); }
+          return x;
+        });
       }
-      return v;
+      m = /^\/(\/|#|%)?((?:\\.|[^/])*)(?:\/([\s\S]*))?$/.exec(rest);
+      if (m) {
+        const mode = m[1] || '', pat = await pattern(m[2]), to = m[3] === undefined ? '' : await word(m[3]);
+        const src = globSrc(pat, false);
+        return each(async (x) => {
+          if (!pat) return mode === '#' ? to + x : mode === '%' ? x + to : x;
+          if (mode === '#') { const r = new RegExp('^' + src); for (let i = x.length; i >= 0; i--) if (new RegExp('^' + src + '$').test(x.slice(0, i))) return to + x.slice(i); return x.replace(r, (s0) => s0); }
+          if (mode === '%') { for (let i = 0; i <= x.length; i++) if (new RegExp('^' + src + '$').test(x.slice(i))) return x.slice(0, i) + to; return x; }
+          const re = new RegExp(src.replace(/\[\\s\\S\]\*/g, '[\\s\\S]*'), mode === '/' ? 'g' : '');
+          return x.replace(re, () => to);
+        });
+      }
+      m = /^:(-?\s*[^:]*?|\s*\([^)]*\)[^:]*)(?::([\s\S]*))?$/.exec(rest);
+      if (m && !/^[-=+?]/.test(rest.slice(1))) {
+        const off = arith(await word(m[1]), this);
+        const len = m[2] === undefined ? null : arith(await word(m[2]), this);
+        if (list) {
+          let from = off < 0 ? Math.max(0, list.length + off) : off;
+          const sliceEnd = len === null ? list.length : len < 0 ? list.length + len : from + len;
+          return { list: list.slice(from, sliceEnd), star };
+        }
+        const x = v === undefined ? '' : String(v);
+        const from = off < 0 ? Math.max(0, x.length + off) : off;
+        if (len === null) return x.slice(from);
+        return len < 0 ? x.slice(from, x.length + len) : x.slice(from, from + len);
+      }
+      m = /^(\^\^|\^|,,|,)([\s\S]*)$/.exec(rest);
+      if (m) {
+        return each(async (x) => {
+          if (m[1] === '^^') return x.toUpperCase();
+          if (m[1] === ',,') return x.toLowerCase();
+          if (m[1] === '^') return x.slice(0, 1).toUpperCase() + x.slice(1);
+          return x.slice(0, 1).toLowerCase() + x.slice(1);
+        });
+      }
+      if (rest === '@Q') return each(async (x) => `'${x.replace(/'/g, "'\\''")}'`);
+      if (rest === '@U') return each(async (x) => x.toUpperCase());
+      if (rest === '@L') return each(async (x) => x.toLowerCase());
+      throw new Fail(`\${${expr}}: not something this shell expands`);
     }
     async capture(src) {
       const out = new Sink();
-      const keep = { cwd: this.cwd, vars: Object.assign({}, this.vars) };
+      const keep = this.snapshot();
       try {
         await this.list(parse(src), { input: new Input(EMPTY), out, err: this.topErr || new Sink() });
       } catch (e) {
-        if (!(e instanceof Leave)) throw e;
+        if (!(e instanceof Leave) && !(e instanceof Return)) throw e;
       } finally {
-        this.cwd = keep.cwd;
-        this.vars = keep.vars;
+        const code = this.code;
+        this.restore(keep);
+        this.code = code;
+        this.lastSub = code;
       }
       return str(out.bytes());
     }
@@ -4728,6 +5505,8 @@ void main() {
     }
     async readFile(name, most) {
       if (name === '/dev/null') return EMPTY;
+      if (this.vfiles && this.vfiles[name]) return this.vfiles[name];
+      if (name === '/dev/stdin' || name === '-') return EMPTY;
       const a = this.abs(name);
       const st = await this.stat(a);
       if (!st) throw new Fail(`${name}: no such file${outside(a)}`);
@@ -4781,7 +5560,12 @@ void main() {
       }
     }
   }
-  const PERMIT = { web: 'Web requests', open: 'Opening links and files' };
+  function clockTime(s) {
+    const m = Math.floor(s / 60);
+    return `${m}m${(s - m * 60).toFixed(3)}s`;
+  }
+  const PERMIT = { web: 'Web requests', open: 'Opening links and files', location: 'Location', sensors: 'Sensors and battery',
+    network: 'Network and Wi-Fi', bluetooth: 'Bluetooth', nfc: 'NFC tags', notifications: 'Notifications' };
   /* Output, as agents read it: text, or what it is when it isn't. */
   function shown(s) {
     const b = s.bytes();
@@ -4828,13 +5612,14 @@ void main() {
     for (const n of names.split(' ')) { COMMANDS[n] = fn; HELP[n] = usage; }
   }
   const GROUPS = [
-    ['Folders and files', 'ls cd pwd tree find du df stat file mkdir rmdir touch cp mv rm basename dirname realpath'],
-    ['Reading', 'cat head tail less more wc nl tac rev strings xxd hexdump cmp diff'],
-    ['Text', 'grep sed awk sort uniq cut tr paste column tee xargs'],
-    ['Data', 'base64 md5sum sha1sum sha256sum sha512sum jq'],
+    ['Folders and files', 'ls cd pwd pushd popd dirs tree find du df stat file mkdir rmdir touch cp mv rm ln chmod chown chgrp mktemp dd split basename dirname realpath readlink'],
+    ['Reading', 'cat head tail less more wc nl tac rev strings xxd hexdump od cmp diff comm'],
+    ['Text', 'grep egrep fgrep sed awk sort uniq cut tr paste join column fold fmt expand unexpand tee xargs'],
+    ['Numbers and data', 'bc expr factor seq shuf base64 md5sum sha1sum sha256sum sha384sum sha512sum jq'],
     ['Archives', 'unzip zip tar gzip gunzip zcat'],
-    ['The phone', 'curl wget open uname hostname whoami date'],
-    ['The shell', 'echo printf test [ true false sleep seq expr env export unset set read exit break continue sh bash source . which type command help clear'],
+    ['The web', 'curl wget dig host nslookup open'],
+    ['The phone', 'location sensors battery network ifconfig ip wifi bluetooth ble nfc notify uname hostname whoami nproc date cal'],
+    ['The shell', 'echo printf test [ [[ true : false sleep timeout yes env printenv export local declare typeset readonly unset set shopt read mapfile readarray let shift getopts eval alias unalias trap wait jobs kill ps history return exit break continue sh bash source . which type command help clear'],
   ];
 
   cmd('help', 'help [command]: the commands, or how one is used', async (c) => {
@@ -4848,7 +5633,23 @@ void main() {
       + "own folder (read only). rm moves things to PocketGod's Trash, never deleting them. help <command> says how one "
       + 'is used.\n\n');
     for (const [g, names] of GROUPS) c.say(`${g}: ${names}\n`);
-    c.say('\nJoined with | > >> < << 2> 2>&1 && || ; and $VAR, $(...), $((...)), if, for, while.\n');
+    c.say('\nJoined with | > >> < << <<< 2> 2>&1 &> && || ; & and $VAR, ${VAR...}, $(...), $((...)), <(...), arrays '
+      + '(a=(x y), ${a[@]}, declare -A), functions, if, case, for, for ((...)), while, until, select, [[ ... ]], trap and '
+      + 'set -euo pipefail: help if (or another of these words) says more.\n');
+  });
+  // The shell's own words (not commands): help says how each is written.
+  Object.assign(HELP, {
+    '[[': '[[ expression ]]: a test without word splitting: -e -f -d -s -z -n, == != (with patterns: [[ $f == *.txt ]]), =~ (a '
+      + 'regular expression; its parts in BASH_REMATCH), < > (text order), -eq -ne -lt -le -gt -ge, ! && || and ( )',
+    if: 'if commands; then commands; [elif commands; then commands;] [else commands;] fi',
+    for: 'for name [in words]; do commands; done, or for ((start; test; step)); do commands; done',
+    while: 'while commands; do commands; done (until: while not)',
+    until: 'until commands; do commands; done',
+    case: 'case word in pattern | pattern) commands ;; ... esac (patterns as in file names: * ? [abc])',
+    select: 'select name in words; do commands; done: a numbered menu, read from the input',
+    function: 'name() { commands; } or function name { commands; }: its arguments in $1... and $@, local for its own variables, '
+      + 'return [n] to leave it',
+    time: 'time pipeline: how long it took',
   });
 
   // -- the shell's own
@@ -4863,10 +5664,12 @@ void main() {
     if (esc) { const r = unescape(t); t = r.text; if (r.stop) nl = false; }
     c.say(t + (nl ? '\n' : ''));
   });
-  cmd('printf', 'printf format [arguments...]: %s %d %f %x %c %b, widths and \\n', async (c) => {
-    if (!c.args.length) throw new Fail('a format is needed');
-    const fmt = c.args[0];
-    let args = c.args.slice(1);
+  cmd('printf', 'printf [-v name] format [arguments...]: %s %d %f %x %c %b %q, widths and \\n', async (c) => {
+    let into = null, all = c.args;
+    if (all[0] === '-v') { into = all[1]; all = all.slice(2); }
+    if (!all.length) throw new Fail('a format is needed');
+    const fmt = all[0];
+    let args = all.slice(1);
     let out = '';
     do {
       const r = format(fmt, args, false);
@@ -4874,6 +5677,7 @@ void main() {
       if (!r.used) break;
       args = args.slice(r.used);
     } while (args.length);
+    if (into) { const m = /^([A-Za-z_][A-Za-z0-9_]*)(?:\[(.*)\])?$/.exec(into); if (!m) throw new Fail(`${into}: not a name`); if (m[2] !== undefined) c.sh.setElement(m[1], c.sh.key(m[1], m[2]), out); else c.sh.setv(m[1], out); return 0; }
     c.say(out);
   });
   cmd('pwd', 'pwd: the folder you are in', async (c) => { c.say(c.sh.cwd + '\n'); });
@@ -4905,38 +5709,300 @@ void main() {
     const all = Object.assign({}, c.sh.vars, set, { PWD: c.sh.cwd });
     c.say(Object.keys(all).sort().map((k) => `${k}=${all[k]}`).join('\n') + '\n');
   });
-  cmd('export', 'export NAME=value...', async (c) => {
-    if (!c.args.length) { for (const k of Object.keys(c.sh.vars).sort()) c.say(`export ${k}='${c.sh.vars[k]}'\n`); return 0; }
-    for (const a of c.args) { const k = a.indexOf('='); if (k > 0) c.sh.vars[a.slice(0, k)] = a.slice(k + 1); else if (!(a in c.sh.vars)) c.sh.vars[a] = ''; }
+  cmd('printenv', 'printenv [NAME...]: the variables, or each one named', async (c) => {
+    if (!c.args.length) return c.run(['env'], c.input);
+    let code = 0;
+    for (const n of c.args) { const v = c.sh.getv(n); if (v === undefined) code = 1; else c.say(v + '\n'); }
+    return code;
   });
-  cmd('unset', 'unset NAME...', async (c) => { for (const a of c.args) delete c.sh.vars[a]; });
-  cmd('set', 'set [-e] [+e] [-- arguments...]: -e stops at the first command that fails', async (c) => {
+  /* NAME=value, NAME=(a list) and NAME[key]=value words, as export, local, declare and readonly are given them. */
+  async function declared(c, words, how) {
+    for (const w of words) {
+      const a = assignOf(w.parts);
+      if (a) {
+        if (how.assoc || how.list) c.sh.array(a.name, how.assoc);
+        await c.sh.assign(a, how.local);
+        if (how.readonly) c.sh.readonly.add(a.name);
+        continue;
+      }
+      const name = w.text;
+      if (!FNAME.test(name)) throw new Fail(`${name}: not a name`);
+      if (how.local) c.sh.hide(name);
+      if (how.assoc || how.list) c.sh.array(name, how.assoc);
+      else if (how.local && !(name in c.sh.vars)) c.sh.vars[name] = '';
+      else if (how.export && c.sh.getv(name) === undefined) c.sh.vars[name] = '';
+      if (how.readonly) c.sh.readonly.add(name);
+    }
+  }
+  /* A builtin's own words, kept as they were written (NAME=(a b) included), with $... in them filled in. */
+  async function rawWords(c) {
+    return (c.words || c.args.map((a) => [{ t: 's', v: a, q: true }])).map((parts) => ({ parts, text: parts.map((p) => (p.t === 's' ? p.v : '')).join('') }));
+  }
+  function showDecl(sh, name) {
+    const q = (v) => `"${String(v).replace(/(["\\$`])/g, '\\$1')}"`;
+    const a = sh.arrays[name];
+    if (a) return `declare -${a.assoc ? 'A' : 'a'} ${name}=(${sh.keys(name).map((k) => `[${k}]=${q(a.m.get(k))}`).join(' ')})`;
+    if (name in sh.vars) return `declare -- ${name}=${q(sh.vars[name])}`;
+    return null;
+  }
+  cmd('export', 'export NAME=value...', async (c) => {
+    if (!c.args.length || c.args[0] === '-p') { for (const k of Object.keys(c.sh.vars).sort()) c.say(`export ${k}='${c.sh.vars[k]}'\n`); return 0; }
+    await declared(c, (await rawWords(c)).filter((w) => !/^-/.test(w.text)), { export: true });
+  });
+  cmd('local', 'local NAME[=value]...: variables of the function it is in, gone when it ends', async (c) => {
+    if (!c.sh.locals.length) throw new Fail('local is only for use in a function');
+    const words = await rawWords(c);
+    const flags = words.filter((w) => /^-[aAirx]+$/.test(w.text)).map((w) => w.text).join('');
+    await declared(c, words.filter((w) => !/^-[aAirx]+$/.test(w.text)), { local: true, list: flags.includes('a'), assoc: flags.includes('A'), readonly: flags.includes('r') });
+  });
+  cmd('declare typeset', 'declare [-a] [-A] [-i] [-r] [-x] [-g] [-p] [-f] [NAME[=value]...]: variables, lists (-a) and tables (-A)', async (c) => {
+    const words = await rawWords(c);
+    const flags = words.filter((w) => /^[-+][aAirxgpfFlnut]+$/.test(w.text)).map((w) => w.text.slice(1)).join('');
+    const rest = words.filter((w) => !/^[-+][aAirxgpfFlnut]+$/.test(w.text));
+    if (flags.includes('f') || flags.includes('F')) {
+      for (const n of rest.length ? rest.map((w) => w.text) : Object.keys(c.sh.funcs).sort()) {
+        if (!c.sh.funcs[n]) return 1;
+        c.say(flags.includes('F') ? `declare -f ${n}\n` : `${n} () { ... }\n`);
+      }
+      return 0;
+    }
+    if (flags.includes('p') || !rest.length) {
+      let code = 0;
+      for (const n of rest.length ? rest.map((w) => w.text) : Object.keys(c.sh.vars).concat(Object.keys(c.sh.arrays)).sort()) {
+        const d = showDecl(c.sh, n);
+        if (d) c.say(d + '\n'); else { c.warn(`${n}: not found`); code = 1; }
+      }
+      return code;
+    }
+    const local = c.sh.locals.length > 0 && !flags.includes('g');
+    await declared(c, rest, { local, list: flags.includes('a'), assoc: flags.includes('A'), readonly: flags.includes('r') });
+    if (flags.includes('i')) for (const w of rest) { const n = (assignOf(w.parts) || { name: w.text }).name; const v = c.sh.getv(n); if (v !== undefined && !c.sh.arrays[n]) c.sh.setv(n, String(arith(v, c.sh))); }
+  });
+  cmd('readonly', 'readonly NAME[=value]...: variables that can no longer be changed', async (c) => {
+    if (!c.args.length) { for (const n of Array.from(c.sh.readonly).sort()) c.say(`readonly ${n}='${c.sh.getv(n) || ''}'\n`); return 0; }
+    await declared(c, (await rawWords(c)).filter((w) => !/^-/.test(w.text)), { readonly: true });
+  });
+  cmd('unset', 'unset [-v] [-f] NAME... (and NAME[key]): variables, list items, functions', async (c) => {
+    const fn = c.args[0] === '-f';
+    for (const a of c.args.filter((x) => x !== '-f' && x !== '-v')) {
+      if (fn) { delete c.sh.funcs[a]; continue; }
+      const m = /^([A-Za-z_][A-Za-z0-9_]*)\[(.*)\]$/.exec(a);
+      if (m) { const arr = c.sh.arrays[m[1]]; if (arr) arr.m.delete(c.sh.key(m[1], m[2])); continue; }
+      if (c.sh.vars[a] === undefined && !c.sh.arrays[a] && c.sh.funcs[a]) { delete c.sh.funcs[a]; continue; }
+      c.sh.unsetv(a);
+    }
+  });
+  cmd('set', 'set [-e] [-u] [-x] [-o pipefail] [+...] [-- arguments...]: -e stops at the first command that fails, -u at a variable that isn\'t set', async (c) => {
     if (!c.args.length) { for (const k of Object.keys(c.sh.vars).sort()) c.say(`${k}='${c.sh.vars[k]}'\n`); return 0; }
+    const LONG = { errexit: 'errexit', nounset: 'nounset', xtrace: 'xtrace', pipefail: 'pipefail' };
+    const SHORT = { e: 'errexit', u: 'nounset', x: 'xtrace' };
     for (let i = 0; i < c.args.length; i++) {
       const a = c.args[i];
       if (a === '--') { c.sh.argv = c.args.slice(i + 1); break; }
-      if (/^[-+][a-z]+$/.test(a)) { if (a.includes('e')) c.sh.errexit = a[0] === '-'; continue; }
-      if (a === '-o' || a === '+o') { i++; continue; }
+      if (a === '-o' || a === '+o') {
+        const name = c.args[++i];
+        if (name === undefined) { for (const k of Object.keys(LONG)) c.say(`${k.padEnd(15)}${c.sh.opts[k] ? 'on' : 'off'}\n`); continue; }
+        if (LONG[name]) c.sh.opts[LONG[name]] = a === '-o';
+        continue;
+      }
+      if (/^[-+][a-zA-Z]+$/.test(a)) {
+        for (const ch of a.slice(1)) if (SHORT[ch]) c.sh.opts[SHORT[ch]] = a[0] === '-';
+        continue;
+      }
       c.sh.argv = c.args.slice(i);
       break;
     }
   });
-  cmd('read', 'read [-r] [names...]: one line of what comes in, into names (REPLY when none)', async (c) => {
-    const { o, rest } = opts(c.args, 'pdtn');
-    let line = c.input.line();
-    if (line === null) return 1;
+  cmd('shopt', 'shopt: bash\'s own settings; this shell has none of them to change', async () => 0);
+  cmd('read', 'read [-r] [-a list] [-p prompt] [-n count] [-d delimiter] [-s] [-t seconds] [names...]: one line of what comes in, into names (REPLY when none)', async (c) => {
+    const { o, rest } = opts(c.args, 'apdtnN');
+    if (o.p !== undefined) c.err.write(o.p);
+    let line;
+    if (o.n !== undefined || o.N !== undefined) {
+      const n = Number(o.n !== undefined ? o.n : o.N);
+      const b = c.input.b.subarray(c.input.at, c.input.at + Math.max(0, n));
+      c.input.at += b.length;
+      line = str(b);
+      if (o.n !== undefined && line.includes('\n')) { const k = line.indexOf('\n'); c.input.at -= utf8(line.slice(k + 1)).length; line = line.slice(0, k); }
+      if (!b.length) return 1;
+    } else if (o.d !== undefined) {
+      const d = (o.d || '\0').charCodeAt(0);
+      if (c.input.at >= c.input.b.length) return 1;
+      const e = c.input.b.indexOf(d, c.input.at);
+      line = str(c.input.b.subarray(c.input.at, e < 0 ? c.input.b.length : e));
+      c.input.at = e < 0 ? c.input.b.length : e + 1;
+      if (e < 0) c.missed = true;
+    } else {
+      line = c.input.line();
+      if (line === null) return 1;
+    }
     if (!o.r) line = line.replace(/\\(.)/g, '$1');
-    const names = rest.length ? rest : ['REPLY'];
-    if (names.length === 1) { c.sh.vars[names[0]] = rest.length ? line.trim() : line; return 0; }
-    const words = line.trim().split(/[ \t]+/);
-    names.forEach((n, k) => { c.sh.vars[n] = k === names.length - 1 ? words.slice(k).join(' ') : words[k] || ''; });
+    const ifs = c.sh.vars.IFS;
+    const code = c.missed ? 1 : 0;
+    if (o.a !== undefined) { c.sh.setList(o.a, ifsSplit(line, ifs)); return code; }
+    if (!rest.length) { c.sh.setv('REPLY', line); return code; }
+    const words = ifsSplit(line, ifs, rest.length);
+    rest.forEach((n, k) => c.sh.setv(n, words[k] || ''));
+    return code;
+  });
+  cmd('mapfile readarray', 'mapfile [-t] [-n count] [-s skip] [list]: the lines that come in, one item each (MAPFILE when none is named)', async (c) => {
+    const { o, rest } = opts(c.args, 'nsdCcu');
+    const name = rest[0] || 'MAPFILE';
+    const text = str(c.input.rest());
+    let lines = text === '' ? [] : text.split('\n');
+    if (lines.length && lines[lines.length - 1] === '') lines.pop();
+    if (!o.t) lines = lines.map((l, k) => (k < lines.length - 1 || text.endsWith('\n') ? l + '\n' : l));
+    if (o.s) lines = lines.slice(Number(o.s));
+    if (o.n && Number(o.n) > 0) lines = lines.slice(0, Number(o.n));
+    c.sh.setList(name, lines);
+  });
+  cmd('return', 'return [code]: out of the function it is in', async (c) => {
+    if (!c.sh.locals.length && !c.sh.sourcing) throw new Fail('return is only for use in a function (or a script run with source)');
+    throw new Return(c.args.length ? Number(c.args[0]) & 255 : c.sh.code);
+  });
+  cmd('let', 'let "expression"...: arithmetic, as $((...)) takes it (n++, n+=2 and the rest)', async (c) => {
+    if (!c.args.length) throw new Fail('an expression is needed');
+    let v = 0;
+    for (const a of c.args) v = arith(a, c.sh);
+    return v ? 0 : 1;
+  });
+  cmd('shift', 'shift [n]: the arguments moved along by n (1)', async (c) => {
+    const n = c.args.length ? Number(c.args[0]) : 1;
+    if (!(n >= 0) || n > c.sh.argv.length) return 1;
+    c.sh.argv = c.sh.argv.slice(n);
+  });
+  cmd('getopts', 'getopts optstring name [arguments...]: the next option, into name (its value into OPTARG)', async (c) => {
+    const [spec, name] = c.args;
+    if (!spec || !name) throw new Fail('getopts optstring name [arguments...]');
+    const args = c.args.length > 2 ? c.args.slice(2) : c.sh.argv;
+    const quiet = spec.startsWith(':');
+    let ind = Number(c.sh.getv('OPTIND') || 1);
+    let at = Number(c.sh.optAt || 1);
+    if (ind !== c.sh.optInd) at = 1;
+    const word = args[ind - 1];
+    if (word === undefined || word === '--' && at === 1 || !word.startsWith('-') || word === '-') {
+      if (word === '--') ind++;
+      c.sh.setv('OPTIND', String(ind));
+      c.sh.setv(name, '?');
+      c.sh.optInd = ind;
+      return 1;
+    }
+    const ch = word[at];
+    const pos = spec.indexOf(ch);
+    delete c.sh.vars.OPTARG;
+    const step = () => { if (at + 1 < word.length) at++; else { ind++; at = 1; } };
+    if (pos < 0 || ch === ':') {
+      c.sh.setv(name, '?');
+      if (quiet) c.sh.setv('OPTARG', ch); else c.err.write(`getopts: illegal option -- ${ch}\n`);
+      step();
+    } else if (spec[pos + 1] === ':') {
+      let value;
+      if (at + 1 < word.length) { value = word.slice(at + 1); ind++; at = 1; }
+      else { value = args[ind]; ind += 2; at = 1; }
+      if (value === undefined) {
+        if (quiet) { c.sh.setv(name, ':'); c.sh.setv('OPTARG', ch); } else { c.sh.setv(name, '?'); c.err.write(`getopts: option requires an argument -- ${ch}\n`); }
+      } else { c.sh.setv(name, ch); c.sh.setv('OPTARG', value); }
+    } else { c.sh.setv(name, ch); step(); }
+    c.sh.setv('OPTIND', String(ind));
+    c.sh.optInd = ind;
+    c.sh.optAt = at;
     return 0;
   });
+  cmd('eval', 'eval words...: the words joined, then run as a command line here', async (c) => {
+    const src = c.args.join(' ');
+    if (!src.trim()) return 0;
+    return c.sh.list(parse(src), c.io);
+  });
+  cmd('trap', "trap 'commands' EXIT: run when the command line (or the script) ends", async (c) => {
+    if (!c.args.length) { for (const k of Object.keys(c.sh.traps)) c.say(`trap -- '${c.sh.traps[k]}' ${k}\n`); return 0; }
+    if (c.args[0] === '-l') { c.say('EXIT\n'); return 0; }
+    const [what, ...sigs] = c.args;
+    for (const sig of sigs.length ? sigs : []) {
+      const k = /^(0|EXIT)$/i.test(sig) ? 'EXIT' : sig.replace(/^SIG/i, '').toUpperCase();
+      if (k !== 'EXIT') { c.warn(`${sig}: only EXIT means anything here (nothing sends signals to this shell)`); continue; }
+      if (what === '-' || what === '') delete c.sh.traps.EXIT; else c.sh.traps.EXIT = what;
+    }
+  });
+  cmd('alias', "alias [name='command words']...: a name for words this shell puts in its place", async (c) => {
+    if (!c.args.length) { for (const k of Object.keys(c.sh.aliases).sort()) c.say(`alias ${k}='${c.sh.aliases[k]}'\n`); return 0; }
+    let code = 0;
+    for (const a of c.args) {
+      const k = a.indexOf('=');
+      if (k > 0) c.sh.aliases[a.slice(0, k)] = a.slice(k + 1);
+      else if (c.sh.aliases[a] !== undefined) c.say(`alias ${a}='${c.sh.aliases[a]}'\n`);
+      else { c.warn(`${a}: not found`); code = 1; }
+    }
+    return code;
+  });
+  cmd('unalias', 'unalias [-a] name...', async (c) => {
+    if (c.args[0] === '-a') { c.sh.aliases = {}; return 0; }
+    for (const a of c.args) delete c.sh.aliases[a];
+  });
+  cmd('wait', 'wait [pid|%job...]: until the commands run with & are done; their exit code', async (c) => {
+    const pick = c.args.length ? c.sh.jobs.filter((j) => c.args.some((a) => a === j.pid || a === `%${j.id}`)) : c.sh.jobs.slice();
+    if (c.args.length && !pick.length) return 127;
+    let code = 0;
+    for (const j of pick) code = await j.done;
+    c.sh.jobs = c.sh.jobs.filter((j) => j.state === 'Running');
+    return c.args.length ? code : 0;                 // (as bash: waiting for them all says 0)
+  });
+  cmd('jobs', 'jobs [-l] [-p]: the commands run with &, and how each stands', async (c) => {
+    const { o } = opts(c.args, '');
+    for (const j of c.sh.jobs) c.say(o.p ? `${j.pid}\n` : `[${j.id}]${j === c.sh.jobs[c.sh.jobs.length - 1] ? '+' : ' '}  ${o.l ? j.pid + ' ' : ''}${j.state.padEnd(22)}${j.src}${j.state === 'Running' ? ' &' : ''}\n`);
+  });
+  cmd('kill', 'kill [-s signal] pid|%job...: stops a command run with &', async (c) => {
+    let code = 0;
+    for (const a of c.args.filter((x) => !/^-/.test(x))) {
+      const j = c.sh.jobs.find((x) => a === x.pid || a === `%${x.id}`);
+      if (!j) { c.warn(`${a}: no such job (this shell starts no program on the phone; its jobs are the commands run with &)`); code = 1; continue; }
+      if (j.state === 'Running') { j.child.killed = true; await j.done; j.code = 143; j.state = 'Killed'; }
+    }
+    return code;
+  });
+  cmd('ps', 'ps: this shell and the commands it runs with & (no program of the phone runs here)', async (c) => {
+    c.say('  PID TTY          TIME CMD\n 4242 pocketgod    0:00 sh\n');
+    for (const j of c.sh.jobs) if (j.state === 'Running') c.say(`${j.pid.padStart(5)} pocketgod    0:00 ${j.src}\n`);
+  });
+  cmd('timeout', 'timeout seconds command [arguments...]: stopped after that long (exit code 124)', async (c) => {
+    const [s, ...rest] = c.args;
+    const secs = parseFloat(s);
+    if (!(secs >= 0) || !rest.length) throw new Fail('timeout seconds command [arguments...]');
+    const keep = c.sh.until;
+    const mine = Date.now() + secs * 1000;
+    c.sh.until = Math.min(keep, mine);
+    try { return await c.run(rest, c.input); } catch (e) {
+      if (e instanceof Stop && Date.now() >= mine - 5 && mine < keep) return 124;
+      throw e;
+    } finally { c.sh.until = keep; }
+  });
+  cmd('history', 'history [n]: the command lines run in this session, numbered', async (c) => {
+    const n = c.args.length ? Number(c.args[0]) : c.sh.history.length;
+    const from = Math.max(0, c.sh.history.length - n);
+    c.sh.history.slice(from).forEach((l, k) => c.say(`${String(from + k + 1).padStart(5)}  ${l.replace(/\n/g, '\n       ')}\n`));
+  });
+  cmd('pushd', 'pushd folder: there, remembering where you were (popd goes back)', async (c) => {
+    const from = c.sh.cwd;
+    const code = await c.run(['cd', c.args[0] === undefined ? HOME : c.args[0]], c.input);
+    if (code) return code;
+    c.sh.dirs.unshift(from);
+    c.say([c.sh.cwd].concat(c.sh.dirs).join(' ') + '\n');
+  });
+  cmd('popd', 'popd: back to the folder pushd left', async (c) => {
+    if (!c.sh.dirs.length) throw new Fail('no folder to go back to');
+    const to = c.sh.dirs.shift();
+    await c.run(['cd', to], c.input);
+    c.say([c.sh.cwd].concat(c.sh.dirs).join(' ') + '\n');
+  });
+  cmd('dirs', 'dirs: the folders pushd remembers', async (c) => { c.say([c.sh.cwd].concat(c.sh.dirs).join(' ') + '\n'); });
   cmd('sleep', 'sleep seconds', async (c) => {
     const s = parseFloat(c.args[0]);
     if (!(s >= 0)) throw new Fail('how many seconds?');
     const ms = Math.min(s * 1000, 60000, Math.max(0, c.sh.until - Date.now()));
-    await new Promise((r) => setTimeout(r, ms));
+    const end = Date.now() + ms;
+    while (Date.now() < end) {                       // (a little at a time: kill stops it at once)
+      await new Promise((r) => setTimeout(r, Math.min(100, end - Date.now())));
+      if (c.sh.killed) throw new Stop('stopped by kill');
+    }
     if (ms < s * 1000) throw new Stop('out of time while sleeping');
   });
   cmd('seq', 'seq [-s separator] [-w] [first [step]] last', async (c) => {
@@ -5025,17 +6091,32 @@ void main() {
     }
     try { return (await testExpr(a, c.sh)) ? 0 : 1; } catch (e) { if (e instanceof Fail) { c.warn(e.message); return 2; } throw e; }
   });
-  cmd('which type', 'which names...: whether each is one of this shell\'s commands', async (c) => {
+  const KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'fi', 'case', 'esac', 'for', 'select', 'while', 'until', 'do', 'done', 'in', 'function', 'time', '{', '}', '!', '[[', ']]']);
+  cmd('which', 'which names...: whether each is one of this shell\'s commands', async (c) => {
     let code = 0;
-    for (const n of c.args) {
-      if (COMMANDS[n]) c.say(c.name === 'type' ? `${n} is a command built into PocketGod's shell\n` : `/bin/${n}\n`);
-      else { if (c.name === 'type') c.warn(`${n}: not found`); code = 1; }
+    for (const n of c.args.filter((x) => !/^-/.test(x))) { if (COMMANDS[n]) c.say(`/bin/${n}\n`); else code = 1; }
+    return code;
+  });
+  cmd('type', 'type [-t] names...: what each is here (an alias, a function, a word of the shell, a command)', async (c) => {
+    const { o, rest } = opts(c.args, '');
+    let code = 0;
+    for (const n of rest) {
+      const kind = c.sh.aliases[n] !== undefined ? 'alias' : KEYWORDS.has(n) ? 'keyword' : c.sh.funcs[n] ? 'function' : COMMANDS[n] ? 'builtin' : '';
+      if (!kind) { if (!o.t) c.warn(`${n}: not found`); code = 1; continue; }
+      if (o.t) c.say(kind + '\n');
+      else c.say(kind === 'alias' ? `${n} is aliased to \`${c.sh.aliases[n]}'\n` : kind === 'keyword' ? `${n} is a shell keyword\n`
+        : kind === 'function' ? `${n} is a function\n` : `${n} is a command built into PocketGod's shell\n`);
     }
     return code;
   });
   cmd('command', 'command -v name, or command name [arguments]', async (c) => {
-    if (c.args[0] === '-v' || c.args[0] === '-V') { const n = c.args[1]; if (!COMMANDS[n]) return 1; c.say(`${n}\n`); return 0; }
-    return c.args.length ? c.run(c.args, c.input) : 0;
+    if (c.args[0] === '-v' || c.args[0] === '-V') {
+      let code = 0;
+      for (const n of c.args.slice(1)) { if (COMMANDS[n] || c.sh.funcs[n] || c.sh.aliases[n] !== undefined || KEYWORDS.has(n)) c.say(`${n}\n`); else code = 1; }
+      return code;
+    }
+    if (!c.args.length) return 0;
+    return c.sh.call(c.args, { input: c.input, out: c.out, err: c.err }, true);
   });
   cmd('sh bash', 'sh [-c "commands"] [script [arguments...]]', async (c) => {
     const a = c.args.filter((x) => !/^-[euxo]+$/.test(x) || x === '-c');
@@ -5048,6 +6129,613 @@ void main() {
     return c.sh.script(c.args[0], c.args.slice(1), c.io, true);
   });
   cmd('clear', 'clear: the Terminal screen cleared', async (c) => { c.say('\x1b[2J\x1b[H'); });
+  // ---- arithmetic and numbers: bc, factor, shuf, yes, nproc
+
+  /* bc's numbers: a BigInt and how many of its digits are decimals; division keeps scale's decimals, as bc does. */
+  const TEN = (n) => 10n ** BigInt(n);
+  const bcNum = (n, s) => ({ n, s });
+  const bcAlign = (a, s) => (a.s >= s ? a.n : a.n * TEN(s - a.s));
+  function bcTrunc(a, s) { return a.s <= s ? a : bcNum(a.n / TEN(a.s - s), s); }
+  function bcParseNum(t, ibase) {
+    if (ibase && ibase !== 10) {
+      let v = 0n;
+      for (const ch of t.replace('.', '')) v = v * BigInt(ibase) + BigInt(parseInt(ch, 16));
+      return bcNum(v, 0);
+    }
+    const [i, f = ''] = t.split('.');
+    return bcNum(BigInt((i || '0') + f), f.length);
+  }
+  function bcText(a, obase) {
+    const neg = a.n < 0n;
+    let n = neg ? -a.n : a.n;
+    if (obase && obase !== 10) {
+      const whole = n / TEN(a.s);
+      const t = whole.toString(obase).toUpperCase();
+      return (neg && whole ? '-' : '') + t;
+    }
+    let t = n.toString().padStart(a.s + 1, '0');
+    if (a.s) t = t.slice(0, -a.s) + '.' + t.slice(-a.s);
+    if (t.startsWith('0.')) t = t.slice(1);
+    if (n === 0n) t = a.s ? '0' : '0';
+    if (n === 0n && a.s) t = '0';
+    const out = (neg && n !== 0n ? '-' : '') + t;
+    if (out.length <= 70) return out;
+    let wrapped = '';
+    for (let k = 0; k < out.length; k += 69) wrapped += out.slice(k, k + 69) + (k + 69 < out.length ? '\\\n' : '');
+    return wrapped;
+  }
+  function bcMathLib() {
+    // e(x), l(x), s(x), c(x), a(x) to `scale` digits, by series in fixed point (a few guard digits)
+    const fix = (a, s) => bcAlign(a, s);
+    const mul = (x, y, s) => (x * y) / TEN(s);
+    const div = (x, y, s) => (x * TEN(s)) / y;
+    const exp = (x, s) => {
+      let k = 0n;
+      while (x > TEN(s) / 2n || x < -TEN(s) / 2n) { x /= 2n; k++; }
+      let term = TEN(s), sum = TEN(s);
+      for (let i = 1n; term !== 0n && i < 2000n; i++) { term = div(mul(term, x, s), i * TEN(s), s); sum += term; }
+      for (; k > 0n; k--) sum = mul(sum, sum, s);
+      return sum;
+    };
+    const ln = (x, s) => {
+      if (x <= 0n) throw new Fail('l(x) needs x above 0');
+      let k = 0n;
+      while (x > 2n * TEN(s)) { x = div(x, 2n * TEN(s), s); k++; }
+      while (x < TEN(s) / 2n) { x = mul(x, 2n * TEN(s), s); k--; }
+      const y = div(x - TEN(s), x + TEN(s), s), y2 = mul(y, y, s);
+      let term = y, sum = 0n;
+      for (let i = 1n; term !== 0n && i < 4000n; i += 2n) { sum += term / i; term = mul(term, y2, s); }
+      const ln2 = (() => { const y0 = div(TEN(s), 3n * TEN(s), s), q = mul(y0, y0, s); let t = y0, z = 0n; for (let i = 1n; t !== 0n; i += 2n) { z += t / i; t = mul(t, q, s); } return 2n * z; })();
+      return 2n * sum + k * ln2;
+    };
+    const atan = (x, s) => {
+      if (x < 0n) return -atan(-x, s);
+      if (x > TEN(s)) { const piHalf = 2n * atan(TEN(s), s); return piHalf - atan(div(TEN(s), x, s), s); }
+      if (x > TEN(s) / 2n) { // atan(x) = 2 atan(x / (1 + sqrt(1 + x^2)))
+        const r = bigSqrt(TEN(s) * TEN(s) + x * x);
+        return 2n * atan(div(x, TEN(s) + r, s), s);
+      }
+      const x2 = mul(x, x, s);
+      let term = x, sum = 0n;
+      for (let i = 1n; term !== 0n && i < 4000n; i += 2n) { sum += (i % 4n === 1n ? 1n : -1n) * (term / i); term = mul(term, x2, s); }
+      return sum;
+    };
+    const sin = (x, s) => {
+      const pi = 4n * atan(TEN(s), s), twoPi = 2n * pi;
+      x %= twoPi;
+      const x2 = mul(x, x, s);
+      let term = x, sum = 0n;
+      for (let i = 1n; term !== 0n && i < 2000n; i += 2n) { sum += term; term = -div(mul(term, x2, s), (i + 1n) * (i + 2n) * TEN(s), s); }
+      return sum;
+    };
+    const cos = (x, s) => {
+      const pi = 4n * atan(TEN(s), s), twoPi = 2n * pi;
+      x %= twoPi;
+      const x2 = mul(x, x, s);
+      let term = TEN(s), sum = 0n;
+      for (let i = 0n; term !== 0n && i < 2000n; i += 2n) { sum += term; term = -div(mul(term, x2, s), (i + 1n) * (i + 2n) * TEN(s), s); }
+      return sum;
+    };
+    return { exp, ln, atan, sin, cos };
+  }
+  function bigSqrt(v) {
+    if (v < 0n) throw new Fail('square root of a negative number');
+    if (v < 2n) return v;
+    let x = BigInt(Math.floor(Math.sqrt(Number(v))));
+    if (x <= 0n) x = 1n;
+    for (;;) { const y = (x + v / x) >> 1n; if (y >= x && x * x <= v && (x + 1n) * (x + 1n) > v) return x; if (y === x) return x; x = y; }
+  }
+  function bcRun(src, mathlib, say) {
+    const st = { scale: mathlib ? 20 : 0, ibase: 10, obase: 10, vars: {}, arrays: {} };
+    const M = mathlib ? bcMathLib() : null;
+    const toks = [];
+    for (let i = 0; i < src.length;) {
+      const ch = src[i];
+      if (ch === '\\' && src[i + 1] === '\n') { i += 2; continue; }
+      if (ch === ' ' || ch === '\t' || ch === '\r') { i++; continue; }
+      if (ch === '#') { while (i < src.length && src[i] !== '\n') i++; continue; }
+      if (src.startsWith('/*', i)) { const e = src.indexOf('*/', i + 2); i = e < 0 ? src.length : e + 2; continue; }
+      if (ch === '\n' || ch === ';') { toks.push({ o: ';' }); i++; continue; }
+      if (ch === '"') { const e = src.indexOf('"', i + 1); toks.push({ str: src.slice(i + 1, e < 0 ? src.length : e) }); i = e < 0 ? src.length : e + 1; continue; }
+      let m = /^[0-9A-F]+(\.[0-9A-F]*)?|^\.[0-9A-F]+/.exec(src.slice(i));
+      if (m) { toks.push({ n: m[0] }); i += m[0].length; continue; }
+      m = /^[a-z_][a-z0-9_]*/.exec(src.slice(i));
+      if (m) { toks.push({ id: m[0] }); i += m[0].length; continue; }
+      m = /^(\+\+|--|\+=|-=|\*=|\/=|%=|\^=|==|!=|<=|>=|&&|\|\||[-+*/%^()<>=!,{}[\]])/.exec(src.slice(i));
+      if (!m) throw new Fail(`${ch}: not something bc reads`);
+      toks.push({ o: m[0] });
+      i += m[0].length;
+    }
+    let p = 0;
+    const is = (o) => toks[p] && toks[p].o === o;
+    const want = (o) => { if (!is(o)) throw new Fail(`bc: ${o} was expected`); p++; };
+    const scaleOf = (a) => a.s;
+    const get = (name, idx) => {
+      if (name === 'scale') return bcNum(BigInt(st.scale), 0);
+      if (name === 'ibase') return bcNum(BigInt(st.ibase), 0);
+      if (name === 'obase') return bcNum(BigInt(st.obase), 0);
+      if (idx) return (st.arrays[name] || {})[bcText(idx)] || bcNum(0n, 0);
+      return st.vars[name] || bcNum(0n, 0);
+    };
+    const set = (name, idx, v) => {
+      if (name === 'scale') { st.scale = Number(bcTrunc(v, 0).n); return v; }
+      if (name === 'ibase') { st.ibase = Number(bcTrunc(v, 0).n); return v; }
+      if (name === 'obase') { st.obase = Number(bcTrunc(v, 0).n); return v; }
+      if (idx) { (st.arrays[name] = st.arrays[name] || {})[bcText(idx)] = v; return v; }
+      st.vars[name] = v;
+      return v;
+    };
+    const add = (a, b, sign) => { const s = Math.max(a.s, b.s); return bcNum(bcAlign(a, s) + (sign < 0 ? -bcAlign(b, s) : bcAlign(b, s)), s); };
+    const mul = (a, b) => { const s = Math.min(a.s + b.s, Math.max(st.scale, a.s, b.s)); return bcTrunc(bcNum(a.n * b.n, a.s + b.s), s); };
+    const dv = (a, b) => {
+      if (b.n === 0n) throw new Fail('divide by zero');
+      const sc = st.scale;
+      return bcNum((a.n * TEN(b.s + sc)) / (b.n * TEN(a.s)), sc);
+    };
+    const mod = (a, b) => { const q = dv(a, b); return add(a, bcNum(q.n * b.n, q.s + b.s), -1); };
+    const pow = (a, b) => {
+      const e = Number(bcTrunc(b, 0).n);
+      if (e === 0) return bcNum(1n, 0);
+      let r = bcNum(1n, 0);
+      for (let k = 0; k < Math.abs(e); k++) r = bcNum(r.n * a.n, r.s + a.s);
+      if (e < 0) return dv(bcNum(1n, 0), r);
+      return bcTrunc(r, Math.min(a.s * e, Math.max(st.scale, a.s)));
+    };
+    const cmp = (a, b) => { const s = Math.max(a.s, b.s); const x = bcAlign(a, s), y = bcAlign(b, s); return x < y ? -1 : x > y ? 1 : 0; };
+    const fn = (name, args) => {
+      const s = st.scale, g = s + 5;
+      const fixed = (a) => bcAlign(a, g);
+      const back = (v) => bcTrunc(bcNum(v, g), s);
+      if (name === 'sqrt') { const a = args[0]; const sc = Math.max(st.scale, a.s); return bcNum(bigSqrt(bcAlign(a, 2 * sc)), sc); }
+      if (name === 'length') { const a = args[0]; const t = (a.n < 0n ? -a.n : a.n).toString(); return bcNum(BigInt(Math.max(t.length, a.s)), 0); }
+      if (name === 'scale') return bcNum(BigInt(scaleOf(args[0])), 0);
+      if (!M) throw new Fail(`${name}(): the math library is bc -l`);
+      if (name === 'e') return back(M.exp(fixed(args[0]), g));
+      if (name === 'l') return back(M.ln(fixed(args[0]), g));
+      if (name === 'a') return back(M.atan(fixed(args[0]), g));
+      if (name === 's') return back(M.sin(fixed(args[0]), g));
+      if (name === 'c') return back(M.cos(fixed(args[0]), g));
+      throw new Fail(`${name}(): not a function bc has here`);
+    };
+    const primary = () => {
+      const t = toks[p++];
+      if (!t) throw new Fail('bc: the expression ends too soon');
+      if (t.n !== undefined) return bcParseNum(t.n, st.ibase);
+      if (t.o === '(') { const v = expr(); want(')'); return v; }
+      if (t.o === '-') return (() => { const v = unary(); return bcNum(-v.n, v.s); })();
+      if (t.o === '+') return unary();
+      if (t.o === '!') { const v = unary(); return bcNum(v.n === 0n ? 1n : 0n, 0); }
+      if (t.o === '++' || t.o === '--') { const id = toks[p++].id; const v = add(get(id), bcNum(1n, 0), t.o === '++' ? 1 : -1); return set(id, null, v); }
+      if (t.id !== undefined) {
+        if (is('(')) { p++; const args = []; if (!is(')')) { args.push(expr()); while (is(',')) { p++; args.push(expr()); } } want(')'); return fn(t.id, args); }
+        let idx = null;
+        if (is('[')) { p++; idx = expr(); want(']'); }
+        if (is('++') || is('--')) { const o = toks[p++].o; const v = get(t.id, idx); set(t.id, idx, add(v, bcNum(1n, 0), o === '++' ? 1 : -1)); return v; }
+        return get(t.id, idx);
+      }
+      throw new Fail(`bc: ${t.o || t.str} isn't understood there`);
+    };
+    const unary = () => primary();
+    const power = () => { const a = unary(); if (is('^')) { p++; return pow(a, power()); } return a; };
+    const term = () => { let a = power(); for (;;) { if (is('*')) { p++; a = mul(a, power()); } else if (is('/')) { p++; a = dv(a, power()); } else if (is('%')) { p++; a = mod(a, power()); } else return a; } };
+    const sum = () => { let a = term(); for (;;) { if (is('+')) { p++; a = add(a, term(), 1); } else if (is('-')) { p++; a = add(a, term(), -1); } else return a; } };
+    const rel = () => {
+      const a = sum();
+      const o = toks[p] && toks[p].o;
+      if (['<', '>', '<=', '>=', '==', '!='].includes(o)) {
+        p++;
+        const c = cmp(a, sum());
+        return bcNum(BigInt({ '<': c < 0, '>': c > 0, '<=': c <= 0, '>=': c >= 0, '==': c === 0, '!=': c !== 0 }[o] ? 1 : 0), 0);
+      }
+      return a;
+    };
+    const not = () => rel();
+    const and = () => { let a = not(); while (is('&&')) { p++; const b = not(); a = bcNum(a.n !== 0n && b.n !== 0n ? 1n : 0n, 0); } return a; };
+    const or = () => { let a = and(); while (is('||')) { p++; const b = and(); a = bcNum(a.n !== 0n || b.n !== 0n ? 1n : 0n, 0); } return a; };
+    const expr = () => {
+      const t = toks[p];
+      if (t && t.id !== undefined) {
+        let q = p + 1, idx = null;
+        if (toks[q] && toks[q].o === '[') { const keep = p; p = q + 1; idx = expr(); want(']'); q = p; p = keep; }
+        const o = toks[q] && toks[q].o;
+        if (o && ['=', '+=', '-=', '*=', '/=', '%=', '^='].includes(o)) {
+          p = q + 1;
+          const r = expr();
+          if (o === '=') return { assigned: set(t.id, idx, r) };
+          const cur = get(t.id, idx);
+          const v = o === '+=' ? add(cur, r, 1) : o === '-=' ? add(cur, r, -1) : o === '*=' ? mul(cur, r) : o === '/=' ? dv(cur, r) : o === '%=' ? mod(cur, r) : pow(cur, r);
+          return { assigned: set(t.id, idx, v) };
+        }
+      }
+      return or();
+    };
+    const value = (v) => (v && v.assigned ? v.assigned : v);
+    const statement = () => {
+      if (is(';')) { p++; return; }
+      const t = toks[p];
+      if (t.id === 'quit' || t.id === 'halt') { p = toks.length; return; }
+      if (t.str !== undefined) { p++; say(t.str); return; }
+      if (t.id === 'print') {
+        p++;
+        for (;;) { if (toks[p] && toks[p].str !== undefined) say(toks[p++].str.replace(/\\n/g, '\n')); else say(bcText(value(expr()), st.obase)); if (is(',')) { p++; continue; } break; }
+        return;
+      }
+      if (['if', 'while', 'for', 'define', 'auto', 'return'].includes(t.id)) throw new Fail(`${t.id} isn't part of this bc: the shell's own if, for and while go round it`);
+      const v = expr();
+      if (!(v && v.assigned)) say(bcText(v, st.obase) + '\n');
+      if (p < toks.length && !is(';')) throw new Fail(`bc: ${toks[p].o || toks[p].id || toks[p].n} isn't understood there`);
+    };
+    while (p < toks.length) statement();
+  }
+  cmd('bc', 'bc [-l] [file]: a calculator to any number of decimals (scale=N), with sqrt(); -l adds s c a l e and scale=20', async (c) => {
+    const { o, rest } = opts(c.args, '');
+    let src = '';
+    for (const f of await c.inputs(rest)) if (f.bytes) src += str(f.bytes) + '\n';
+    const out = [];
+    try { bcRun(src, !!o.l, (t) => out.push(t)); } finally { c.say(out.join('')); }
+  });
+  cmd('factor', 'factor [numbers...]: each number\'s prime factors', async (c) => {
+    const nums = c.args.length ? c.args : str(c.input.rest()).split(/\s+/).filter(Boolean);
+    for (const t of nums) {
+      if (!/^\d+$/.test(t)) { c.warn(`'${t}' is not a valid positive integer`); continue; }
+      let n = BigInt(t);
+      const f = [];
+      for (let d = 2n; d * d <= n; d += d === 2n ? 1n : 2n) { while (n % d === 0n) { f.push(d); n /= d; } if (d % 10001n === 0n) c.sh.tick(); }
+      if (n > 1n) f.push(n);
+      c.say(`${t}:${f.map((x) => ' ' + x).join('')}\n`);
+    }
+  });
+  cmd('shuf', 'shuf [-n count] [-e words... | -i lo-hi | file]: lines in a random order', async (c) => {
+    const { o, rest } = opts(c.args, 'ni');
+    let lines;
+    if (o.e) lines = rest.slice();
+    else if (o.i) { const m = /^(-?\d+)-(-?\d+)$/.exec(o.i); if (!m) throw new Fail('-i lo-hi'); lines = []; for (let k = Number(m[1]); k <= Number(m[2]) && lines.length < 1e6; k++) lines.push(String(k)); }
+    else lines = linesOf((await c.inputs(rest))[0].bytes || EMPTY);
+    for (let k = lines.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [lines[k], lines[j]] = [lines[j], lines[k]]; }
+    if (o.n !== undefined) lines = lines.slice(0, Number(o.n));
+    c.say(joinLines(lines));
+  });
+  cmd('yes', 'yes [text]: the text (y) over and over, until what reads it has enough', async (c) => {
+    const line = (c.args.length ? c.args.join(' ') : 'y') + '\n';
+    const block = line.repeat(Math.max(1, Math.floor(65536 / line.length)));
+    for (let k = 0; k < 64 && c.out.size < 4 * 1024 * 1024; k++) { c.sh.tick(); c.say(block); }
+  });
+  cmd('nproc', 'nproc: how many processor cores the phone has', async (c) => {
+    c.say(String((typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || (c.sh.o.device || {}).cores || 1) + '\n');
+  });
+
+  // ---- text in columns and lines: fold, fmt, expand, unexpand, comm, join, split, cal
+
+  cmd('fold', 'fold [-w width] [-s] [files...]: long lines broken (at spaces, -s)', async (c) => {
+    const { o, rest } = opts(c.args, 'w');
+    const w = Number(o.w || 80);
+    for (const f of await c.inputs(rest)) {
+      if (!f.bytes) continue;
+      for (const line of str(f.bytes).split(/(?<=\n)/)) {
+        const nl = line.endsWith('\n');
+        let t = nl ? line.slice(0, -1) : line;
+        let out = '';
+        while (t.length > w) {
+          let cut = w;
+          if (o.s) { const sp = t.lastIndexOf(' ', w - 1); if (sp >= 0) cut = sp + 1; }
+          out += t.slice(0, cut) + '\n';
+          t = t.slice(cut);
+        }
+        c.say(out + t + (nl ? '\n' : ''));
+      }
+    }
+  });
+  cmd('fmt', 'fmt [-w width] [files...]: paragraphs filled to a width (75)', async (c) => {
+    const { o, rest } = opts(c.args, 'w');
+    const w = Number(o.w || 75);
+    for (const f of await c.inputs(rest)) {
+      if (!f.bytes) continue;
+      const paras = str(f.bytes).split(/\n[ \t]*\n/);
+      c.say(paras.map((p) => {
+        const indent = (/^[ \t]*/.exec(p) || [''])[0];
+        const words = p.split(/\s+/).filter(Boolean);
+        const lines = [];
+        let cur = '';
+        for (const word of words) {
+          if (cur && (indent + cur + ' ' + word).length > w) { lines.push(indent + cur); cur = word; } else cur = cur ? cur + ' ' + word : word;
+        }
+        if (cur) lines.push(indent + cur);
+        return lines.join('\n');
+      }).filter((x) => x !== '').join('\n\n') + '\n');
+    }
+  });
+  cmd('expand', 'expand [-t width] [files...]: tabs as spaces', async (c) => {
+    const { o, rest } = opts(c.args, 't');
+    const tab = Number(o.t || 8);
+    for (const f of await c.inputs(rest)) {
+      if (!f.bytes) continue;
+      c.say(str(f.bytes).split('\n').map((line) => { let out = ''; for (const ch of line) { if (ch === '\t') out += ' '.repeat(tab - (out.length % tab)); else out += ch; } return out; }).join('\n'));
+    }
+  });
+  cmd('unexpand', 'unexpand [-a] [-t width] [files...]: leading spaces as tabs (-a: all)', async (c) => {
+    const { o, rest } = opts(c.args, 't');
+    const tab = Number(o.t || 8);
+    for (const f of await c.inputs(rest)) {
+      if (!f.bytes) continue;
+      c.say(str(f.bytes).split('\n').map((line) => {
+        const lead = (/^ */.exec(line) || [''])[0].length;
+        const n = o.a || o.t ? line.length : lead;
+        let out = '', k = 0;
+        for (; k + tab <= n && /^ +$/.test(line.slice(k, k + tab)); k += tab) out += '\t';
+        return out + line.slice(k);
+      }).join('\n'));
+    }
+  });
+  cmd('comm', 'comm [-1] [-2] [-3] file1 file2: lines only in the first, only in the second, and in both (sorted files)', async (c) => {
+    const o = {}, rest = [];
+    for (const a of c.args) { if (/^-[123]+$/.test(a)) for (const ch of a.slice(1)) o[ch] = true; else rest.push(a); }
+    if (rest.length !== 2) throw new Fail('two files are needed');
+    const [a, b] = (await c.inputs(rest)).map((f) => linesOf(f.bytes || EMPTY));
+    let i = 0, j = 0;
+    const out = [];
+    const col = (k, t) => { if (o[String(k)]) return; let pad = ''; for (let q = 1; q < k; q++) if (!o[String(q)]) pad += '\t'; out.push(pad + t); };
+    while (i < a.length || j < b.length) {
+      if (j >= b.length || (i < a.length && a[i] < b[j])) col(1, a[i++]);
+      else if (i >= a.length || b[j] < a[i]) col(2, b[j++]);
+      else { col(3, a[i]); i++; j++; }
+    }
+    c.say(joinLines(out));
+  });
+  cmd('join', 'join [-t char] [-1 field] [-2 field] file1 file2: lines of two sorted files with the same key, side by side', async (c) => {
+    const { o, rest } = opts(c.args, 't12');
+    if (rest.length !== 2) throw new Fail('two files are needed');
+    const sep = o.t;
+    const split = (l) => (sep ? l.split(sep) : l.trim().split(/[ \t]+/));
+    const k1 = Number(o['1'] || 1) - 1, k2 = Number(o['2'] || 1) - 1;
+    const [a, b] = (await c.inputs(rest)).map((f) => linesOf(f.bytes || EMPTY).map(split));
+    const out = [];
+    for (const x of a) for (const y of b) if (x[k1] === y[k2]) out.push([x[k1]].concat(x.filter((_, k) => k !== k1), y.filter((_, k) => k !== k2)).join(sep || ' '));
+    c.say(joinLines(out));
+  });
+  cmd('split', 'split [-l lines | -b bytes[K|M]] [-d] [file [prefix]]: a file in parts (xaa, xab... or x00, x01...) in /Downloads', async (c) => {
+    const { o, rest } = opts(c.args, 'lba');
+    const [file = '-', prefix = 'x'] = rest;
+    const bytes = (await c.inputs([file]))[0].bytes;
+    if (!bytes) return 1;
+    const width = Number(o.a || 2);
+    const name = (k) => {
+      if (o.d) return prefix + String(k).padStart(width, '0');
+      let s = '';
+      for (let q = 0, n = k; q < width; q++) { s = String.fromCharCode(97 + (n % 26)) + s; n = Math.floor(n / 26); }
+      return prefix + s;
+    };
+    const parts = [];
+    if (o.b) {
+      const m = /^(\d+)([KkMm]?)$/.exec(o.b);
+      if (!m) throw new Fail('-b takes a size like 1000, 64K or 2M');
+      const n = Number(m[1]) * (/k/i.test(m[2]) ? 1024 : /m/i.test(m[2]) ? 1048576 : 1);
+      for (let k = 0; k < bytes.length; k += n) parts.push(bytes.subarray(k, k + n));
+    } else {
+      const n = Number(o.l || 1000);
+      const ls = str(bytes).split(/(?<=\n)/);
+      for (let k = 0; k < ls.length; k += n) parts.push(utf8(ls.slice(k, k + n).join('')));
+    }
+    for (let k = 0; k < parts.length; k++) await c.sh.writeFile(c.sh.abs(name(k)), parts[k], false);
+  });
+  cmd('cal', 'cal [month year | year]: a month\'s calendar (this month when none is named)', async (c) => {
+    const now = new Date();
+    let months;
+    if (c.args.length === 2) months = [[Number(c.args[1]), Number(c.args[0]) - 1]];
+    else if (c.args.length === 1) { const y = Number(c.args[0]); months = Array.from({ length: 12 }, (_, k) => [y, k]); }
+    else months = [[now.getFullYear(), now.getMonth()]];
+    const out = [];
+    for (const [y, m] of months) {
+      if (!(m >= 0 && m < 12) || !(y > 0)) throw new Fail('cal month year (1-12, and a year)');
+      const title = `${MONTH[m]} ${y}`;
+      out.push(' '.repeat(Math.floor((20 - title.length) / 2)) + title, 'Su Mo Tu We Th Fr Sa');
+      const first = new Date(y, m, 1).getDay(), days = new Date(y, m + 1, 0).getDate();
+      let row = '   '.repeat(first);
+      for (let d = 1; d <= days; d++) {
+        row += String(d).padStart(2) + ((first + d) % 7 === 0 ? '' : ' ');
+        if ((first + d) % 7 === 0) { out.push(row.replace(/ +$/, '')); row = ''; }
+      }
+      if (row) out.push(row.replace(/ +$/, ''));
+      out.push('');
+    }
+    c.say(out.join('\n'));
+  });
+
+  // ---- files: mktemp, dd
+
+  cmd('mktemp', 'mktemp [-d] [template]: a new empty file (or folder, -d) with a name no other has, in /Downloads/.tmp', async (c) => {
+    const { o, rest } = opts(c.args, 'pt');
+    let tpl = rest[0] || 'tmp.XXXXXXXXXX';
+    const dir = o.p ? c.sh.abs(o.p) : tpl.includes('/') ? '' : c.sh.abs(c.sh.vars.TMPDIR || HOME + '/.tmp');
+    const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+    for (let tries = 0; tries < 50; tries++) {
+      const name = tpl.replace(/X+$/, (x) => Array.from({ length: x.length }, () => A[Math.floor(Math.random() * A.length)]).join(''));
+      const a = dir ? join(dir, name) : c.sh.abs(name);
+      if (await c.sh.stat(a)) continue;
+      if (dir) await c.sh.mkdirs(dir);
+      if (o.d) await c.sh.mkdirs(a); else await c.sh.writeFile(a, EMPTY, false);
+      c.say(a + '\n');
+      return 0;
+    }
+    throw new Fail('no free name for that template');
+  });
+  cmd('dd', 'dd [if=file] [of=file] [bs=N] [count=N] [skip=N] [seek=N]: bytes copied as told (of= in /Downloads)', async (c) => {
+    const a = {};
+    for (const x of c.args) { const k = x.indexOf('='); if (k > 0) a[x.slice(0, k)] = x.slice(k + 1); }
+    const num = (t, d) => { if (t === undefined) return d; const m = /^(\d+)([kKmMgG]?)$/.exec(t); if (!m) throw new Fail(`${t}: not a size`); return Number(m[1]) * ({ k: 1024, m: 1048576, g: 1073741824 }[m[2].toLowerCase()] || 1); };
+    const bs = num(a.bs || a.ibs, 512), skip = num(a.skip, 0), count = a.count === undefined ? Infinity : num(a.count, 0);
+    const all = a.if ? await c.sh.readFile(a.if) : c.input.rest();
+    const from = Math.min(all.length, skip * bs), to = count === Infinity ? all.length : Math.min(all.length, from + count * bs);
+    const part = all.subarray(from, to);
+    if (a.of) {
+      const target = c.sh.abs(a.of);
+      let out = part;
+      if (a.seek) { const seek = num(a.seek, 0) * bs; const have = (await c.sh.stat(target)) ? await c.sh.readFile(a.of) : EMPTY; out = concat([have.subarray(0, seek), seek > have.length ? new Uint8Array(seek - have.length) : EMPTY, part]); }
+      await c.sh.writeFile(target, out, false);
+    } else c.out.write(part);
+    const recs = (n) => `${Math.floor(n / bs)}+${n % bs ? 1 : 0}`;
+    c.err.write(`${recs(part.length)} records in\n${recs(part.length)} records out\n${part.length} bytes copied\n`);
+  });
+
+  // ---- names on the internet: nslookup, host, dig, through the phone's own web request (DNS over HTTPS)
+
+  async function dohAsk(c, name, type) {
+    const url = `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(name)}&type=${encodeURIComponent(type)}`;
+    await c.sh.permit('web', `DNS ${type} ${name}`);
+    const r = await c.sh.app('fetch', { url, method: 'GET', headers: { accept: 'application/dns-json' }, body: '', save: '', max: 200000 }, 60000);
+    let d;
+    try { d = JSON.parse(str(fromB64(r.data || ''))); } catch { throw new Fail('the answer was not DNS this shell reads'); }
+    return d;
+  }
+  const DNS_TYPES = { 1: 'A', 2: 'NS', 5: 'CNAME', 6: 'SOA', 12: 'PTR', 15: 'MX', 16: 'TXT', 28: 'AAAA', 33: 'SRV', 65: 'HTTPS', 257: 'CAA' };
+  const reverseName = (ip) => (ip.includes(':') ? null : ip.split('.').reverse().join('.') + '.in-addr.arpa');
+  cmd('nslookup host dig', 'dig [+short] name [type], host name, nslookup name: what a name points to (DNS over HTTPS, from the phone)', async (c) => {
+    const short = c.args.includes('+short');
+    const words = c.args.filter((x) => !x.startsWith('+') && !x.startsWith('-') && !x.startsWith('@'));
+    let [name, type] = c.name === 'dig' ? words : [words[0], (c.args.find((x) => /^-t/.test(x)) || '').replace(/^-t/, '') || words[1]];
+    if (!name) throw new Fail(`${c.name} name`);
+    if (/^\d+\.\d+\.\d+\.\d+$/.test(name)) { name = reverseName(name); type = 'PTR'; }
+    const types = type ? [type.toUpperCase()] : c.name === 'dig' ? ['A'] : ['A', 'AAAA', 'MX'];
+    let any = false;
+    for (const t of types) {
+      const d = await dohAsk(c, name, t);
+      const ans = (d.Answer || []).filter((x) => DNS_TYPES[x.type] === t || !type);
+      if (d.Status !== 0 && d.Status !== undefined) { c.warn(`${name}: ${{ 2: 'the server failed', 3: 'no such name' }[d.Status] || 'status ' + d.Status}`); return 1; }
+      for (const x of ans) {
+        any = true;
+        const kind = DNS_TYPES[x.type] || x.type;
+        if (short) c.say(x.data + '\n');
+        else if (c.name === 'dig') c.say(`${x.name}\t${x.TTL}\tIN\t${kind}\t${x.data}\n`);
+        else if (c.name === 'host') c.say(kind === 'A' ? `${name} has address ${x.data}\n` : kind === 'AAAA' ? `${name} has IPv6 address ${x.data}\n` : kind === 'MX' ? `${name} mail is handled by ${x.data}\n` : `${name} ${kind} ${x.data}\n`);
+        else c.say(`Name:\t${x.name.replace(/\.$/, '')}\n${kind === 'A' || kind === 'AAAA' ? 'Address' : kind}:\t${x.data}\n`);
+      }
+    }
+    if (!any && !short) c.say(`${name}: no ${types.join(' or ')} answer\n`);
+    return 0;
+  });
+  // ---- the phone itself: where it is, its sensors, its network, Bluetooth and NFC around it, a notification
+
+  async function phoneAsk(c, item, what, op, args, seconds) {
+    await c.sh.permit(item, what);
+    const r = await c.sh.io(op, args || {}, (seconds || 30) * 1000);
+    if (!r || !r.ok) throw new Fail(String((r && r.text) || 'the phone said nothing').replace(/\.$/, ''));
+    return r;
+  }
+  const json = (o) => JSON.stringify(o, null, 2) + '\n';
+  const fixed = (x, n) => (x == null || !Number.isFinite(Number(x)) ? '?' : Number(x).toFixed(n));
+  cmd('location', 'location [-j]: where the phone is (latitude, longitude, how close, altitude, speed, heading)', async (c) => {
+    const { o } = opts(c.args, '');
+    const r = await phoneAsk(c, 'location', 'where this phone is', 'locate', {}, 45);
+    if (o.j) { c.say(json(r)); return 0; }
+    c.say(`${fixed(r.lat, 6)}, ${fixed(r.lon, 6)}${r.accuracy >= 0 ? `  within ${fixed(r.accuracy, 0)} m` : ""}\n`);
+    if (r.altitude != null) c.say(`altitude ${fixed(r.altitude, 0)} m\n`);
+    if (r.speed != null && r.speed >= 0) c.say(`speed ${fixed(r.speed * 3.6, 1)} km/h\n`);
+    if (r.course != null && r.course >= 0) c.say(`heading ${fixed(r.course, 0)} deg\n`);
+  });
+  cmd('sensors', 'sensors [-j]: how the phone is held and moving, its compass, air pressure, steps, battery, storage, heat', async (c) => {
+    const { o } = opts(c.args, '');
+    const r = await phoneAsk(c, 'sensors', "this phone's sensors", 'sense', {}, 20);
+    if (o.j) { c.say(json(r)); return 0; }
+    // (a label, then its value in a few words: a line of 40 characters or less reads whole on a phone)
+    const line = (label, value) => c.say(`${label.padEnd(10)}${value}\n`);
+    const m = r.motion;
+    if (m) {
+      line('gravity', `${(m.gravity || []).map((x) => fixed(x, 2)).join(' ')} g`);
+      if (m.acceleration) line('moving', `${m.acceleration.map((x) => fixed(x, 2)).join(' ')} g`);
+      if (m.rotation) line('turning', `${m.rotation.map((x) => fixed(x, 2)).join(' ')} rad/s`);
+    }
+    if (r.heading) line('compass', `${fixed(r.heading.magnetic, 0)}\u00b0 magnetic${r.heading.true >= 0 ? `, ${fixed(r.heading.true, 0)}\u00b0 true` : ''}`);
+    if (r.pressure) line('pressure', `${fixed(r.pressure.kPa, 2)} kPa${r.pressure.relativeAltitude != null ? `, height ${r.pressure.relativeAltitude >= 0 ? '+' : ''}${fixed(r.pressure.relativeAltitude, 1)} m` : ''}`);
+    if (r.steps) {
+      line('steps', `${r.steps.steps}${r.steps.since === 'midnight' || !r.steps.since ? ' today' : ''}${r.steps.meters != null ? `, ${fixed(r.steps.meters / 1000, 2)} km` : ''}${r.steps.floors != null ? `, ${r.steps.floors} floors` : ''}`);
+      if (r.steps.since && r.steps.since !== 'midnight') line('', `(since ${r.steps.since})`);
+    }
+    if (r.activity) line('doing', r.activity);
+    if (r.light) line('light', `${fixed(r.light.lux, 0)} lux`);
+    if (r.proximity) line('proximity', r.proximity.near ? 'near' : 'far');
+    if (r.battery) line('battery', `${r.battery.level >= 0 ? Math.round(r.battery.level * 100) + '%' : '?'} ${r.battery.state || ''}${r.battery.lowPower ? ', Low Power' : ''}`);
+    if (r.storage) line('storage', `${size(Number(r.storage.free) || 0, true)} free of ${size(Number(r.storage.total) || 0, true)}`);
+    if (r.memory) line('memory', `${size(Number(r.memory.total) || 0, true)}${r.memory.free != null ? `, ${size(Number(r.memory.free) || 0, true)} free` : ''}${r.memory.app != null ? `, ${size(Number(r.memory.app) || 0, true)} for PocketGod` : ''}`);
+    if (r.thermal) line('heat', r.thermal);
+    if (r.device) line('phone', [r.device.model, r.device.system].filter(Boolean).join(', '));
+    if (r.missing && r.missing.length) line('not here', r.missing.join(', '));
+  });
+  cmd('battery', 'battery: how full the battery is, and whether it is charging', async (c) => {
+    const r = await phoneAsk(c, 'sensors', "this phone's battery", 'sense', {}, 20);
+    const b = r.battery || {};
+    c.say(`${b.level >= 0 ? Math.round(b.level * 100) + '%' : 'unknown'} ${b.state || ''}${b.lowPower ? ', Low Power Mode on' : ''}\n`);
+  });
+  async function network(c) { return phoneAsk(c, 'network', "this phone's network and Wi-Fi", 'network', {}, 30); }
+  cmd('network', 'network [-j]: the phone\'s connections and addresses, its Wi-Fi, its mobile network (and on Android, the Wi-Fi around it)', async (c) => {
+    const { o } = opts(c.args, '');
+    const r = await network(c);
+    if (o.j) { c.say(json(r)); return 0; }
+    // (each connection, then its addresses under it: lines that read whole on a phone)
+    for (const f of r.interfaces || []) {
+      c.say(`${f.name}${f.kind ? ` (${f.kind})` : ''}${f.up === false ? ', down' : ''}\n`);
+      for (const x of f.addresses || []) c.say(`  ${x.address}${x.prefix != null ? '/' + x.prefix : ''}\n`);
+    }
+    const u = r.active;
+    if (u) {
+      c.say(`in use: ${u.kind}${u.interface ? ` (${u.interface})` : ''}${u.metered ? ', metered' : ''}${u.down > 0 ? `, ~${Math.round(u.down / 1000)}/${Math.round((u.up || 0) / 1000)} Mbit/s` : ''}\n`);
+      if (u.dns && u.dns.length) c.say(`dns: ${u.dns.join(' ')}\n`);
+    }
+    const w = r.wifi || {};
+    if (w.ssid || w.bssid) c.say(`wifi: ${w.ssid || '?'}${w.rssi != null ? `, ${w.rssi} dBm` : ''}${w.bssid ? `\n  ${w.bssid}` : ''}\n`);
+    else if (w.why) c.say(`wifi: (${w.why})\n`);
+    if (r.mobile) c.say(`mobile: ${[r.mobile.operator, (r.mobile.kinds || []).join(' '), r.mobile.country].filter(Boolean).join(', ') || '-'}\n`);
+    if (r.missing && r.missing.length) c.say(`not readable: ${r.missing.join('; ')}\n`);
+  });
+  cmd('ifconfig', 'ifconfig [name]: each connection and its addresses', async (c) => {
+    const r = await network(c);
+    for (const f of (r.interfaces || []).filter((x) => !c.args[0] || x.name === c.args[0])) {
+      c.say(`${f.name}: flags=<${f.up === false ? 'DOWN' : 'UP'}${f.kind ? ',' + f.kind.toUpperCase().replace(/[^A-Z]/g, '') : ''}>\n`);
+      for (const x of f.addresses || []) c.say(x.address.includes(':') ? `\tinet6 ${x.address} prefixlen ${x.prefix}\n` : `\tinet ${x.address} netmask 0x${((0xffffffff << (32 - (x.prefix || 0))) >>> 0).toString(16).padStart(8, '0')}\n`);
+    }
+  });
+  cmd('ip', 'ip addr (or ip a): each connection and its addresses', async (c) => {
+    if (c.args[0] && !/^(a|addr|address)$/.test(c.args[0])) throw new Fail(`${c.args[0]}: only ip addr is here (routes and links are the phone's own)`);
+    const r = await network(c);
+    (r.interfaces || []).forEach((f, k) => {
+      c.say(`${k + 1}: ${f.name}: <${f.up === false ? 'DOWN' : 'UP'}>\n`);
+      for (const x of f.addresses || []) c.say(`    ${x.address.includes(':') ? 'inet6' : 'inet'} ${x.address}/${x.prefix}\n`);
+    });
+  });
+  cmd('wifi', 'wifi: the Wi-Fi the phone is on (and on Android, the Wi-Fi networks around it)', async (c) => {
+    const r = await network(c);
+    const w = r.wifi || {};
+    c.say(w.ssid || w.bssid ? `${w.ssid || '(name not readable)'}${w.rssi != null ? `  ${w.rssi} dBm` : ''}${w.frequency ? `  ${w.frequency} MHz` : ''}${w.bssid ? `\n  ${w.bssid}` : ''}\n` : `${w.why || 'not on Wi-Fi'}\n`);
+    if (r.nearby && r.nearby.length) {
+      c.say(`\naround it, strongest first:\n`);
+      for (const n of r.nearby.slice().sort((x, y) => y.rssi - x.rssi)) {
+        c.say(`${n.ssid || '(hidden)'}  ${n.rssi} dBm${n.security ? '  ' + n.security : ''}\n  ${n.bssid || ''}  ${n.frequency || '?'} MHz${n.age > 30 ? `  ${n.age} s ago` : ''}\n`);
+      }
+    } else if (r.nearbyWhy) c.say(`around it: ${r.nearbyWhy}\n`);
+  });
+  cmd('bluetooth ble', 'bluetooth [seconds] [-j]: the Bluetooth Low Energy devices around the phone (8 s; 30 at most)', async (c) => {
+    const { o, rest } = opts(c.args, '');
+    const seconds = Math.max(1, Math.min(30, Math.round(Number(rest[0]) || 8)));
+    const r = await phoneAsk(c, 'bluetooth', `For ${seconds} s`, 'bluetooth', { seconds }, seconds + 25);
+    if (o.j) { c.say(json(r)); return 0; }
+    const list = (r.devices || []).slice().sort((x, y) => (y.rssi || -999) - (x.rssi || -999));
+    if (!list.length) { c.say(`nothing heard in ${seconds} s${r.why ? ` (${r.why})` : ''}\n`); return 0; }
+    for (const d of list) {                          // (three short lines each: they read whole on a phone)
+      c.say(`${d.name || '(no name)'}  ${d.rssi} dBm\n  ${d.id}\n`);
+      const more = [d.services && d.services.length ? `services ${d.services.join(' ')}` : '', d.maker ? `maker ${d.maker}` : ''].filter(Boolean);
+      if (more.length) c.say(`  ${more.join('; ')}\n`);
+    }
+  });
+  cmd('nfc', 'nfc [-j]: read one NFC tag held to the phone (an iPhone shows its sheet; Android a note)', async (c) => {
+    const { o } = opts(c.args, '');
+    const r = await phoneAsk(c, 'nfc', 'You hold a tag to the phone', 'nfc', { why: 'A command in the Terminal reads a tag' }, 90);
+    if (o.j) { c.say(json(r)); return 0; }
+    c.say(`${r.kind || 'tag'}${r.id ? '  ' + r.id : ''}${r.techs && r.techs.length ? '  (' + r.techs.join(' ') + ')' : ''}\n`);
+    for (const x of r.records || []) c.say(`  ${x.type || 'record'}: ${x.text != null ? x.text : x.uri || x.data || ''}\n`);
+  });
+  cmd('notify', 'notify title [text...]: a notification on the phone', async (c) => {
+    if (!c.args.length) throw new Fail('notify title [text...]');
+    const [title, ...rest] = c.args;
+    await phoneAsk(c, 'notifications', `\u201c${title}\u201d ${rest.join(' ')}`, 'notify', { title, text: rest.join(' '), after: 0, from: c.sh.o.user || '' }, 20);
+  });
   cmd('uname', 'uname [-a] [-s] [-n] [-r] [-m]', async (c) => {
     const { o } = opts(c.args, '');
     const d = c.sh.o.device || {};
@@ -11302,8 +12990,8 @@ function noteSettings(text) {
    and what that agent may do here (meta: {agent, agent_id, level, levels}; Settings > Agents > On this phone, kept on
    the computer, which refuses Off itself): (ok, text) as that agent reads it. Ask asks here first (askUser). */
 const TOOL_ITEM = { phone_list_files: 'files', phone_read_file: 'files', phone_write_file: 'files', phone_send_file: 'files',
-  phone_shell: 'terminal', phone_location: 'location', phone_sensors: 'sensors', phone_fetch: 'web', phone_photo: 'camera',
-  phone_record: 'microphone', phone_notify: 'notifications', phone_open: 'open' };
+  phone_shell: 'terminal', phone_location: 'location', phone_sensors: 'sensors', phone_network: 'network', phone_bluetooth: 'bluetooth',
+  phone_nfc: 'nfc', phone_fetch: 'web', phone_photo: 'camera', phone_record: 'microphone', phone_notify: 'notifications', phone_open: 'open' };
 const OUT_MOST = 100000;                           // (the most text agents get back from one request)
 function cut(text, most = OUT_MOST) {
   if (text.length <= most) return text;
@@ -11365,6 +13053,19 @@ async function phoneTool(tool, args, meta) {
     const a = await phoneFiles('sense', {}, 20000);
     return a.ok ? { ok: true, text: sensesText(a) } : { ok: false, text: a.text || 'The phone\'s sensors couldn\'t be read.' };
   }
+  if (tool === 'phone_network') {
+    const a = await phoneFiles('network', {}, 30000);
+    return a.ok ? { ok: true, text: networkText(a) } : { ok: false, text: a.text || 'The phone\'s network couldn\'t be read.' };
+  }
+  if (tool === 'phone_bluetooth') {
+    const seconds = Math.max(1, Math.min(30, Math.round(Number(args.seconds) || 8)));
+    const a = await phoneFiles('bluetooth', { seconds }, (seconds + 25) * 1000);
+    return a.ok ? { ok: true, text: bluetoothText(a, seconds) } : { ok: false, text: a.text || 'The phone couldn\'t look for Bluetooth devices.' };
+  }
+  if (tool === 'phone_nfc') {
+    const a = await phoneFiles('nfc', { why: plain(args.why, 120) || `${meta.agent || 'Your agent'} asks to read a tag` }, 90000);
+    return a.ok ? { ok: true, text: nfcText(a) } : { ok: false, text: a.text || 'No tag was read.' };
+  }
   if (tool === 'phone_fetch') return fetchFromPhone(args);
   if (tool === 'phone_notify') {
     const title = plain(args.title, 80), text = plain(args.text, 400);
@@ -11399,7 +13100,10 @@ function askWhat(tool, args) {
     case 'phone_send_file': return `Put ${p} here (${sizeText(Number(args.size) || 0)})`;
     case 'phone_shell': return `$ ${String(args.command || '')}`;
     case 'phone_location': return '';                 // (the title says it all: "... asks to know where this phone is")
-    case 'phone_sensors': return 'Its motion, compass, air pressure and battery';
+    case 'phone_sensors': return 'Its motion, compass, air pressure, steps and battery';
+    case 'phone_network': return '';                  // (the title says it: "... asks to see this phone's network and Wi-Fi")
+    case 'phone_bluetooth': return `For ${Math.max(1, Math.min(30, Math.round(Number(args.seconds) || 8)))} s`;
+    case 'phone_nfc': return plain(args.why, 120) || 'You hold a tag to the phone';
     case 'phone_fetch': return `${String(args.method || 'GET').toUpperCase()} ${args.url || ''}${args.save ? `, kept as ${args.save}` : ''}`;
     case 'phone_notify': return `\u201c${plain(args.title, 80)}\u201d ${plain(args.text, 120)}${Number(args.after) > 0 ? `, in ${waitWords(Math.round(Number(args.after)))}` : ''}`;
     case 'phone_open': return args.url ? String(args.url) : `${p}: your share list opens`;
@@ -11411,6 +13115,9 @@ const ITEMS = {
   terminal: { name: 'Terminal', asks: 'run a command here', icon: 'terminal' },
   location: { name: 'Location', asks: 'know where this phone is', icon: 'pin' },
   sensors: { name: 'Sensors and battery', asks: 'read this phone\'s sensors', icon: 'gauge' },
+  network: { name: 'Network and Wi-Fi', asks: 'see this phone\'s network and Wi-Fi', icon: 'wifi' },
+  bluetooth: { name: 'Bluetooth', asks: 'look for Bluetooth devices around you', icon: 'bluetooth' },
+  nfc: { name: 'NFC tags', asks: 'read an NFC tag', icon: 'nfc' },
   web: { name: 'Web requests', asks: 'make a web request from this phone', icon: 'globe' },
   camera: { name: 'Camera', asks: 'have a photo', icon: 'camera' },
   microphone: { name: 'Microphone', asks: 'record sound', icon: 'mic' },
@@ -11514,10 +13221,57 @@ function sensesText(a) {
   if (a.battery) lines.push(`Battery: ${a.battery.level >= 0 ? Math.round(a.battery.level * 100) + '%' : 'unknown'}, ${a.battery.state || 'unknown'}` + (a.battery.lowPower != null ? `; Low Power Mode ${a.battery.lowPower ? 'on' : 'off'}.` : '.'));
   if (a.light) lines.push(`Light: ${Math.round(a.light.lux)} lux.`);
   if (a.proximity) lines.push(`Proximity: ${a.proximity.near ? 'something near the screen' : 'nothing near the screen'}.`);
+  if (a.steps) lines.push(`Steps since ${a.steps.since || 'midnight'}: ${a.steps.steps}` + (a.steps.meters != null ? `, ${(a.steps.meters / 1000).toFixed(2)} km` : '') + (a.steps.floors != null ? `, ${a.steps.floors} floors up` : '') + '.');
+  if (a.activity) lines.push(`Moving now: ${a.activity}.`);
   if (a.storage) lines.push(`Storage: ${sizeText(a.storage.free)} free of ${sizeText(a.storage.total)}.`);
+  if (a.memory) lines.push(`Memory: ${sizeText(a.memory.total)} in the phone` + (a.memory.free != null ? `, ${sizeText(a.memory.free)} free` : '') + (a.memory.app != null ? `; PocketGod may use ${sizeText(a.memory.app)} more.` : '.'));
   if (a.device) lines.push(`Phone: ${[a.device.model, a.device.system].filter(Boolean).join(', ')}` + (a.thermal ? `; heat ${a.thermal}.` : '.'));
   if (a.missing && a.missing.length) lines.push(`Not on this phone, or not readable now: ${a.missing.join(', ')}.`);
   return lines.join('\n') || 'The phone said nothing of its sensors.';
+}
+/* The phone's network as agents read it: its connections and addresses, its Wi-Fi, its mobile network, what is around. */
+function networkText(a) {
+  const lines = [];
+  for (const f of a.interfaces || []) {
+    const kind = f.kind ? ` (${f.kind})` : '';
+    lines.push(`${f.name}${kind}: ${(f.addresses || []).map((x) => x.address + (x.prefix != null ? '/' + x.prefix : '')).join(', ') || 'no address'}${f.up === false ? ', down' : ''}.`);
+  }
+  const u = a.active;
+  if (u) lines.push(`In use now: ${u.kind}${u.interface ? ` (${u.interface})` : ''}${u.metered === false ? ', not metered' : u.metered ? ', metered' : ''}`
+    + (u.down > 0 ? `, about ${Math.round(u.down / 1000)} Mbit/s down and ${Math.round((u.up || 0) / 1000)} up` : '') + (u.dns && u.dns.length ? `; DNS ${u.dns.join(', ')}` : '') + '.');
+  const w = a.wifi;
+  if (w) {
+    if (w.ssid || w.bssid) lines.push(`Wi-Fi: ${w.ssid ? `\u201c${w.ssid}\u201d` : 'a network'}${w.bssid ? `, access point ${w.bssid}` : ''}${w.rssi != null ? `, signal ${w.rssi} dBm` : ''}${w.frequency ? `, ${w.frequency} MHz` : ''}${w.speed ? `, ${w.speed} Mbit/s` : ''}.`);
+    else if (w.why) lines.push(`Wi-Fi: ${w.why}`);
+  }
+  const m = a.mobile;
+  if (m) lines.push(`Mobile network: ${[m.operator, (m.kinds || []).join(' and '), m.country].filter(Boolean).join(', ') || 'none seen'}.`);
+  if (a.nearby && a.nearby.length) {
+    lines.push(`Wi-Fi networks around it (${a.nearby.length}):`);
+    for (const n of a.nearby.slice().sort((x, y) => y.rssi - x.rssi).slice(0, 60)) lines.push(`  ${n.ssid ? `\u201c${n.ssid}\u201d` : '(hidden)'} ${n.bssid || ''}, ${n.rssi} dBm, ${n.frequency} MHz${n.security ? ', ' + n.security : ''}${n.age > 30 ? `, heard ${n.age} s ago` : ''}`);
+  } else if (a.nearbyWhy) lines.push(`Wi-Fi networks around it: ${a.nearbyWhy}`);
+  if (a.missing && a.missing.length) lines.push(`Not readable here: ${a.missing.join('; ')}.`);
+  return lines.join('\n') || 'The phone said nothing of its network.';
+}
+function bluetoothText(a, seconds) {
+  const list = (a.devices || []).slice().sort((x, y) => (y.rssi || -999) - (x.rssi || -999));
+  if (!list.length) return `No Bluetooth devices heard in ${seconds} s${a.why ? ` (${a.why})` : ''}.`;
+  const lines = [`${list.length} Bluetooth device${list.length === 1 ? '' : 's'} heard in ${seconds} s (strongest first; RSSI in dBm, -40 is very near, -90 far):`];
+  for (const d of list.slice(0, 120)) {
+    const bits = [d.name ? `\u201c${d.name}\u201d` : '(no name)', d.id, `${d.rssi} dBm`];
+    if (d.tx != null) bits.push(`sends at ${d.tx} dBm`);
+    if (d.services && d.services.length) bits.push(`services ${d.services.join(' ')}`);
+    if (d.maker) bits.push(`maker data ${d.maker}`);
+    if (d.connectable === false) bits.push('not connectable');
+    lines.push('  ' + bits.join(', '));
+  }
+  return lines.join('\n');
+}
+function nfcText(a) {
+  const lines = [`A tag: ${[a.kind, a.id ? `identifier ${a.id}` : '', a.techs && a.techs.length ? `kinds ${a.techs.join(' ')}` : ''].filter(Boolean).join(', ') || 'read'}.`];
+  for (const r of a.records || []) lines.push(`  ${r.type || 'a record'}: ${r.text != null ? r.text : r.uri || r.data || ''}`);
+  if (!(a.records || []).length) lines.push('  No records on it (an empty tag, or one this phone reads only by its identifier).');
+  return lines.join('\n');
 }
 /* A web request made by the phone itself (its own Wi-Fi or mobile data): its answer as text, or kept in Downloads. */
 async function fetchFromPhone(args) {
@@ -11530,7 +13284,12 @@ async function fetchFromPhone(args) {
   const a = await phoneFiles('fetch', { url, method, headers, body: args.body == null ? '' : String(args.body), save, max: OUT_MOST + 1 }, 140000);
   if (!a.ok) return { ok: false, text: a.text || 'It couldn\'t be reached from the phone.' };
   const head = [`HTTP ${a.status} ${a.statusText || ''}`.trim()];
-  for (const k of Object.keys(a.headers || {})) if (/^(content-type|content-length|location|last-modified|etag)$/i.test(k)) head.push(`${k}: ${a.headers[k]}`);
+  let said = 0;
+  for (const k of Object.keys(a.headers || {}).sort()) {          // (all of them since 0.0.26: CORS, cookies, caching...)
+    const line = `${k}: ${a.headers[k]}`;
+    if ((said += line.length) > 16000) { head.push('(... more headers left out)'); break; }
+    head.push(line);
+  }
   if (a.url && a.url !== url) head.push(`(from ${a.url})`);
   if (save) return { ok: true, text: `${head.join('\n')}\n\nKept on the phone as ${a.saved || save} (${sizeText(Number(a.size) || 0)}).` };
   let bytes;

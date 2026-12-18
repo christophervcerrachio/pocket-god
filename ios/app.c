@@ -97,6 +97,7 @@ static bool folded_, motionOn_ = true;
 static double beatAt_ = -1;
 static long motionSent_;
 static char *number(char *s, double v, int places);
+static void conform(Class cls, const char *name);
 static id join(id a, id b);
 typedef struct {
   unsigned long location, length;
@@ -687,13 +688,17 @@ static id windowOf(id self, SEL cmd) {
   return window_;
 }
 
-/* A block, as the runtime lays one out: what it does is at `invoke`, which is given the block first. */
+/* A block, as the runtime lays one out: what it does is at `invoke`, which is given the block first. Its type is each
+   block's own, so `invoke` is called through that (DECIDE, or a cast at the call), from no other: a newer clang's
+   -Wextra (-Wcast-function-type-mismatch, clang 19 and on) stops the build at a cast between two different ones. */
 struct block {
   void *isa;
   int32_t flags;
   int32_t reserved;
-  void (*invoke)(struct block *self, long policy);
+  void (*invoke)(void);
 };
+/* A decision handler taking an NSInteger (WebKit's policies and permissions). */
+#define DECIDE(b, value) ((void (*)(struct block *, long))(b)->invoke)((b), (value))
 
 /*
  * WKNavigationDelegate webView:decidePolicyForNavigationAction:decisionHandler: — the page opens in the web view, as
@@ -713,7 +718,7 @@ static void decide(id self, SEL cmd, id webView, id action, struct block *decide
   else if (!here) say(join(string("a link, to Safari: "), host ? host : scheme));
   if (page && !here) MSG(void, SEL, id, double)(self, sel("performSelector:withObject:afterDelay:"), sel("reopen"), (id)0, 0.0);
   else if (!here && url) MSG(void, id, id, id)(MSG(id)(class("UIApplication"), sel("sharedApplication")), sel("openURL:options:completionHandler:"), url, MSG(id)(class("NSDictionary"), sel("dictionary")), (id)0);
-  decided->invoke(decided, here ? 1 /* WKNavigationActionPolicyAllow */ : 0 /* Cancel */);
+  DECIDE(decided, here ? 1 /* WKNavigationActionPolicyAllow */ : 0 /* Cancel */);
 }
 
 /*
@@ -725,7 +730,7 @@ static void motion(id self, SEL cmd, id webView, id origin, id frame, struct blo
   (void)self, (void)cmd, (void)webView, (void)frame;
   id host = MSG(id)(origin, sel("host"));
   bool ours = host && host_ && MSG(bool, id)(host, sel("isEqualToString:"), host_);
-  decided->invoke(decided, ours ? 1 /* WKPermissionDecisionGrant */ : 2 /* WKPermissionDecisionDeny */);
+  DECIDE(decided, ours ? 1 /* WKPermissionDecisionGrant */ : 2 /* WKPermissionDecisionDeny */);
 }
 
 /* WKNavigationDelegate webView:didCommitNavigation: — the page is under way, whether or not the web view asked first. */
@@ -1551,12 +1556,66 @@ static void pressed(struct global *b, id data, id error) {
   pressure_ = retain(p);
 }
 static struct global pressedBlock_ = GLOBAL_BLOCK(pressed);
+/* (0.0.26) Steps since midnight (CMPedometer: its handler runs on a queue of CoreMotion's own, so the reading is handed
+   to the main thread), and what the phone is doing now (CMMotionActivityManager, on the main queue). */
+static id steps_, activity_, pedometer_, moves_, senseMissing_;
+static void stepsCounted(struct global *b, id data, id error) {
+  (void)b;
+  if (error || !data) return;
+  MSG(void, SEL, id, bool)(delegate_, sel("performSelectorOnMainThread:withObject:waitUntilDone:"), sel("stepsGot:"), data, false);
+}
+static struct global stepsBlock_ = GLOBAL_BLOCK(stepsCounted);
+static void stepsGot(id self, SEL cmd, id data) {
+  (void)self, (void)cmd;
+  id s = dict();
+  put(s, "steps", MSG(id)(data, sel("numberOfSteps")));
+  put(s, "meters", MSG(id)(data, sel("distance")));
+  put(s, "floors", MSG(id)(data, sel("floorsAscended")));
+  put(s, "since", string("midnight"));
+  if (steps_) release(steps_);
+  steps_ = retain(s);
+}
+static void movedNow(struct global *b, id list, id error) {
+  (void)b;
+  if (error || !list) return;
+  id last = MSG(id)(list, sel("lastObject"));
+  if (!last) return;
+  const char *what = MSG(bool)(last, sel("automotive")) ? "in a vehicle" : MSG(bool)(last, sel("cycling")) ? "cycling"
+    : MSG(bool)(last, sel("running")) ? "running" : MSG(bool)(last, sel("walking")) ? "walking"
+    : MSG(bool)(last, sel("stationary")) ? "still" : "unknown";
+  if (activity_) release(activity_);
+  activity_ = retain(string(what));
+}
+static struct global movedBlock_ = GLOBAL_BLOCK(movedNow);
+static void stepsAsk(id missing) {
+  id ped = (id)objc_getClass("CMPedometer");
+  long allowed = ped ? MSG(long)(ped, sel("authorizationStatus")) : 1;
+  if (!ped || !MSG(bool)(ped, sel("isStepCountingAvailable"))) { MSG(void, id)(missing, sel("addObject:"), string("steps (no step counter)")); return; }
+  if (allowed == 1 || allowed == 2) { MSG(void, id)(missing, sel("addObject:"), string("steps (let PocketGod use Motion & Fitness in the phone's Settings, under PocketGod)")); return; }
+  if (allowed == 0) MSG(void, id)(missing, sel("addObject:"), string("steps (the phone is asking about Motion & Fitness now: answer it, then ask again)"));
+  id start = MSG(id, id)(MSG(id)(class("NSCalendar"), sel("currentCalendar")), sel("startOfDayForDate:"), MSG(id)(class("NSDate"), sel("date")));
+  if (!pedometer_) pedometer_ = MSG(id)(MSG(id)(ped, sel("alloc")), sel("init"));
+  MSG(void, id, id, void *)(pedometer_, sel("queryPedometerDataFromDate:toDate:withHandler:"), start, MSG(id)(class("NSDate"), sel("date")), &stepsBlock_);
+  id act = (id)objc_getClass("CMMotionActivityManager");
+  if (act && MSG(bool)(act, sel("isActivityAvailable"))) {
+    if (!moves_) moves_ = MSG(id)(MSG(id)(act, sel("alloc")), sel("init"));
+    id since = MSG(id, double)(class("NSDate"), sel("dateWithTimeIntervalSinceNow:"), -600.0);
+    MSG(void, id, id, id, void *)(moves_, sel("queryActivityStartingFromDate:toDate:toQueue:withHandler:"), since, MSG(id)(class("NSDate"), sel("date")),
+                                  MSG(id)(class("NSOperationQueue"), sel("mainQueue")), &movedBlock_);
+  }
+}
 static void sense(id ident) {
   if (senseAsk_) return refuse(ident, "The phone is already reading its sensors: ask again in a moment.");
   waiting(&senseAsk_, ident);
   if (heading_) release(heading_);
   if (pressure_) release(pressure_);
   heading_ = pressure_ = 0;
+  if (senseMissing_) release(senseMissing_);
+  if (steps_) release(steps_);
+  if (activity_) release(activity_);
+  steps_ = activity_ = 0;
+  senseMissing_ = retain(MSG(id)(class("NSMutableArray"), sel("array")));
+  stepsAsk(senseMissing_);
   MSG(void, bool)(MSG(id)(class("UIDevice"), sel("currentDevice")), sel("setBatteryMonitoringEnabled:"), true);
   if (MSG(bool)((id)&OBJC_CLASS_$_CLLocationManager, sel("headingAvailable"))) MSG(void)(places(), sel("startUpdatingHeading"));
   id altimeter = (id)&OBJC_CLASS_$_CMAltimeter;
@@ -1580,6 +1639,9 @@ static void sensed(id self, SEL cmd) {
   if (altimeter_) MSG(void)(altimeter_, sel("stopRelativeAltitudeUpdates"));
   id d = dict(), missing = MSG(id)(class("NSMutableArray"), sel("array"));
   put(d, "ok", yes(true));
+  if (senseMissing_) MSG(void, id)(missing, sel("addObjectsFromArray:"), senseMissing_);
+  if (steps_) put(d, "steps", steps_);
+  if (activity_) put(d, "activity", activity_);
   id reading = motion_ ? MSG(id)(motion_, sel("deviceMotion")) : 0;
   if (reading) {
     id m = dict();
@@ -1614,12 +1676,324 @@ static void sensed(id self, SEL cmd) {
   put(dev, "model", model);
   put(dev, "system", join(string("iOS "), MSG(id)(device, sel("systemVersion"))));
   put(d, "device", dev);
+  id memory = dict();
+  put(memory, "total", count((long long)MSG(unsigned long long)(process, sel("physicalMemory"))));
+  unsigned long (*avail)(void) = (unsigned long (*)(void))dlsym(RTLD_DEFAULT, "os_proc_available_memory");
+  if (avail) put(memory, "app", count((long long)avail()));
+  put(d, "memory", memory);
   long heat = MSG(long)(process, sel("thermalState"));
   put(d, "thermal", string(heat == 1 ? "fair" : heat == 2 ? "serious" : heat == 3 ? "critical" : "nominal"));
   MSG(void, id)(missing, sel("addObject:"), string("light (iOS doesn't let apps read it)"));
   MSG(void, id)(missing, sel("addObject:"), string("proximity (only by turning the screen off)"));
   put(d, "missing", missing);
   answerOnce(&senseAsk_, d);
+}
+
+/* -- (0.0.26) its network, the Bluetooth devices around it, an NFC tag: each framework loaded the first time it is
+   asked for (dlopen: iOS's own, in its shared cache), so the app starts without them and works where one is missing */
+
+static bool framework(const char *path) { return dlopen(path, RTLD_LAZY) != 0; }
+static bool starts(const char *s, const char *with) {
+  while (*with) if (*s++ != *with++) return false;
+  return true;
+}
+static const char *kindOf(const char *name) {
+  if (starts(name, "en0")) return "Wi-Fi";
+  if (starts(name, "pdp_ip")) return "mobile data";
+  if (starts(name, "utun") || starts(name, "ipsec")) return "tunnel";   /* (a VPN once it has an address of its own) */
+  if (starts(name, "bridge") || starts(name, "ap")) return "hotspot";
+  if (starts(name, "awdl") || starts(name, "llw")) return "AirDrop";
+  if (starts(name, "en")) return "wired or USB";
+  return 0;
+}
+/* How many leading bits a netmask has (its bytes past sa_len count as 0: Darwin keeps a mask that short). */
+static long prefixOf(struct sockaddr *mask, int family) {
+  if (!mask) return -1;
+  int at = family == 30 ? 8 : 4, n = family == 30 ? 16 : 4, have = (int)mask->sa_len - at, bits = 0;
+  const uint8_t *b = (const uint8_t *)mask + at;
+  for (int i = 0; i < n; i++) {
+    uint8_t v = i < have ? b[i] : 0;
+    for (int k = 7; k >= 0; k--) {
+      if (!(v & (1 << k))) return bits;
+      bits++;
+    }
+  }
+  return bits;
+}
+/* An address as text; a link-local one carries its interface's number in its third and fourth bytes here, which
+   ifconfig clears, and so does this. Whether it is link-local in *local. */
+static bool shownAddress(int family, const uint8_t *raw, char *out, uint32_t size, bool *local) {
+  uint8_t bytes[16];
+  int n = family == 2 ? 4 : 16;
+  for (int i = 0; i < n; i++) bytes[i] = raw[i];
+  *local = family == 30 && bytes[0] == 0xfe && (bytes[1] & 0xc0) == 0x80;
+  if (*local) bytes[2] = bytes[3] = 0;
+  return inet_ntop(family, bytes, out, size) != 0;
+}
+static id textIn(const void *bytes, unsigned long n, unsigned long encoding) {
+  id s = MSG(id, const void *, unsigned long, unsigned long)(MSG(id)(class("NSString"), sel("alloc")), sel("initWithBytes:length:encoding:"), bytes, n, encoding);
+  return s ? MSG(id)(s, sel("autorelease")) : 0;
+}
+static id text(const void *bytes, unsigned long n) { return textIn(bytes, n, 4 /* UTF-8 */); }
+/* Bytes as hex; a maker's data as its company (two bytes, low first) and then the rest. */
+static id hexOf(id data, bool maker, unsigned long most) {
+  if (!data) return 0;
+  unsigned long n = MSG(unsigned long)(data, sel("length"));
+  const uint8_t *b = MSG(const void *)(data, sel("bytes"));
+  if (!b) return 0;
+  char out[600];
+  const char *H = "0123456789ABCDEF";
+  int k = 0;
+  unsigned long i = 0;
+  if (maker && n >= 2) {
+    out[k++] = '0'; out[k++] = 'x';
+    out[k++] = H[b[1] >> 4]; out[k++] = H[b[1] & 15]; out[k++] = H[b[0] >> 4]; out[k++] = H[b[0] & 15];
+    out[k++] = ' ';
+    i = 2;
+  }
+  for (; i < n && i < most && k < (int)sizeof out - 4; i++) { out[k++] = H[b[i] >> 4]; out[k++] = H[b[i] & 15]; }
+  if (n > most && k < (int)sizeof out - 4) { out[k++] = '.'; out[k++] = '.'; out[k++] = '.'; }
+  out[k] = 0;
+  return string(out);
+}
+static id item(id d, const char *key) { return d ? MSG(id, id)(d, sel("objectForKey:"), string(key)) : 0; }
+#define SC_PATH "/System/Library/Frameworks/SystemConfiguration.framework/SystemConfiguration"
+#define CT_PATH "/System/Library/Frameworks/CoreTelephony.framework/CoreTelephony"
+#define BT_PATH "/System/Library/Frameworks/CoreBluetooth.framework/CoreBluetooth"
+#define NFC_PATH "/System/Library/Frameworks/CoreNFC.framework/CoreNFC"
+
+/* Each connection and its addresses (getifaddrs), the Wi-Fi it is on (CNCopyCurrentNetworkInfo: only with the TrollStore
+   build's Wi-Fi entitlement and Location allowed), and the mobile network (CTTelephonyNetworkInfo). */
+static void network(id ident) {
+  id d = dict(), order = MSG(id)(class("NSMutableArray"), sel("array")), byName = dict(), missing = MSG(id)(class("NSMutableArray"), sel("array"));
+  put(d, "ok", yes(true));
+  struct ifaddrs *list = 0;
+  if (getifaddrs(&list) == 0) {
+    for (struct ifaddrs *a = list; a; a = a->ifa_next) {
+      if (!a->ifa_addr || !a->ifa_name) continue;
+      int family = a->ifa_addr->sa_family;
+      if ((family != 2 && family != 30) || (a->ifa_flags & 0x8 /* IFF_LOOPBACK */)) continue;
+      char shown[64] = {0};
+      bool local;
+      if (!shownAddress(family, (const uint8_t *)a->ifa_addr + (family == 2 ? 4 : 8), shown, sizeof shown, &local)) continue;
+      id name = string(a->ifa_name);
+      id f = MSG(id, id)(byName, sel("objectForKey:"), name);
+      if (!f) {
+        f = dict();
+        put(f, "name", name);
+        const char *kind = kindOf(a->ifa_name);
+        if (kind) put(f, "kind", string(kind));
+        put(f, "up", yes(a->ifa_flags & 0x1));
+        put(f, "addresses", MSG(id)(class("NSMutableArray"), sel("array")));
+        MSG(void, id, id)(byName, sel("setObject:forKey:"), f, name);
+        MSG(void, id)(order, sel("addObject:"), f);
+      }
+      if (!local && (starts(a->ifa_name, "utun") || starts(a->ifa_name, "ipsec"))) put(f, "kind", string("VPN"));
+      id address = dict();
+      put(address, "address", string(shown));
+      put(address, "prefix", count(prefixOf(a->ifa_netmask, family)));
+      MSG(void, id)(item(f, "addresses"), sel("addObject:"), address);
+    }
+    freeifaddrs(list);
+  } else MSG(void, id)(missing, sel("addObject:"), string("its connections"));
+  put(d, "interfaces", order);
+  id wifi = dict();
+  bool named = false;
+  if (framework(SC_PATH)) {
+    id (*supported)(void) = (id (*)(void))dlsym(RTLD_DEFAULT, "CNCopySupportedInterfaces");
+    id (*current)(id) = (id (*)(id))dlsym(RTLD_DEFAULT, "CNCopyCurrentNetworkInfo");
+    id names = supported ? supported() : 0;
+    unsigned long n = names ? MSG(unsigned long)(names, sel("count")) : 0;
+    for (unsigned long i = 0; i < n && current && !named; i++) {
+      id info = current(MSG(id, unsigned long)(names, sel("objectAtIndex:"), i));
+      if (!info) continue;
+      put(wifi, "ssid", item(info, "SSID"));
+      put(wifi, "bssid", item(info, "BSSID"));
+      named = true;
+      release(info);
+    }
+    if (names) release(names);
+  }
+  if (!named) {
+    int status = MSG(int)(places(), sel("authorizationStatus"));
+    put(wifi, "why", string(status == 3 || status == 4
+      ? "iOS shows an app the Wi-Fi's name only with PocketGod's TrollStore build (its Wi-Fi entitlement), or the phone isn't on Wi-Fi"
+      : "iOS shows an app the Wi-Fi's name only with Location allowed for it (and PocketGod's TrollStore build)"));
+  }
+  put(d, "wifi", wifi);
+  if (framework(CT_PATH) && objc_getClass("CTTelephonyNetworkInfo")) {
+    id info = MSG(id)(MSG(id)((id)objc_getClass("CTTelephonyNetworkInfo"), sel("alloc")), sel("init"));
+    id mobile = dict(), kinds = MSG(id)(class("NSMutableArray"), sel("array"));
+    id techs = MSG(id)(info, sel("serviceCurrentRadioAccessTechnology"));
+    id values = techs ? MSG(id)(techs, sel("allValues")) : 0;
+    unsigned long n = values ? MSG(unsigned long)(values, sel("count")) : 0;
+    for (unsigned long i = 0; i < n; i++) {
+      id t = MSG(id, unsigned long)(values, sel("objectAtIndex:"), i);
+      id kind = MSG(id, id, id)(t, sel("stringByReplacingOccurrencesOfString:withString:"), string("CTRadioAccessTechnology"), string(""));
+      if (is(kind, "NRNSA")) kind = string("5G (NSA)");
+      else if (is(kind, "NR")) kind = string("5G");
+      MSG(void, id)(kinds, sel("addObject:"), kind);
+    }
+    put(mobile, "kinds", kinds);
+    id carriers = MSG(id)(info, sel("serviceSubscriberCellularProviders"));
+    id all = carriers ? MSG(id)(carriers, sel("allValues")) : 0;
+    id carrier = all && MSG(unsigned long)(all, sel("count")) ? MSG(id, unsigned long)(all, sel("objectAtIndex:"), 0) : 0;
+    id named2 = carrier ? MSG(id)(carrier, sel("carrierName")) : 0;
+    if (named2 && !is(named2, "--")) put(mobile, "operator", named2);
+    id country = carrier ? MSG(id)(carrier, sel("isoCountryCode")) : 0;
+    if (country && !is(country, "--")) put(mobile, "country", country);
+    put(d, "mobile", mobile);
+    release(info);
+  }
+  put(d, "nearbyWhy", string("iOS lets no app list the Wi-Fi networks around it (Android does)"));
+  put(d, "missing", missing);
+  answer(ident, d);
+}
+
+/* The Bluetooth Low Energy devices around the phone (CBCentralManager), heard for a few seconds; iOS asks the user the
+   first time (NSBluetoothAlwaysUsageDescription), and the scan starts once Bluetooth says it is on. */
+static id ble_, bleAsk_, bleSeen_;
+static double bleFor_;
+static bool bleScanning_;
+static void bleRefused(const char *why) {
+  notLater("bleLate");
+  notLater("bleDone");
+  refuseOnce(&bleAsk_, why);
+}
+static void bleState(id self, SEL cmd, id central) {
+  (void)self, (void)cmd;
+  if (!bleAsk_ || bleScanning_) return;
+  long state = MSG(long)(central, sel("state"));
+  if (state == 5 /* poweredOn */) {
+    MSG(void, id, id)(central, sel("scanForPeripheralsWithServices:options:"), (id)0, (id)0);
+    bleScanning_ = true;
+    later("bleDone", bleFor_);
+  } else if (state == 3) bleRefused("Bluetooth is off for PocketGod: let it in the phone's Settings, under PocketGod.");
+  else if (state == 4) bleRefused("Bluetooth is turned off on the phone: turn it on in Control Center or Settings.");
+  else if (state == 2) bleRefused("This phone has no Bluetooth Low Energy PocketGod can use.");
+}
+static void bleFound(id self, SEL cmd, id central, id peripheral, id adv, id rssi) {
+  (void)self, (void)cmd, (void)central;
+  if (!bleSeen_ || !peripheral) return;
+  int r = rssi ? MSG(int)(rssi, sel("intValue")) : 127;
+  if (r == 127) return;
+  id key = MSG(id)(MSG(id)(peripheral, sel("identifier")), sel("UUIDString"));
+  if (!key) return;
+  id e = dict();
+  put(e, "id", key);
+  id name = MSG(id)(peripheral, sel("name"));
+  if (!name) name = item(adv, "kCBAdvDataLocalName");
+  put(e, "name", name ? name : string(""));
+  put(e, "rssi", count(r));
+  put(e, "tx", item(adv, "kCBAdvDataTxPowerLevel"));
+  id connectable = item(adv, "kCBAdvDataIsConnectable");
+  if (connectable) put(e, "connectable", yes(MSG(bool)(connectable, sel("boolValue"))));
+  id uuids = item(adv, "kCBAdvDataServiceUUIDs"), services = MSG(id)(class("NSMutableArray"), sel("array"));
+  unsigned long n = uuids ? MSG(unsigned long)(uuids, sel("count")) : 0;
+  for (unsigned long i = 0; i < n && i < 12; i++) {
+    id u = MSG(id, unsigned long)(uuids, sel("objectAtIndex:"), i);
+    id t = u ? MSG(id)(u, sel("UUIDString")) : 0;
+    if (t) MSG(void, id)(services, sel("addObject:"), t);
+  }
+  put(e, "services", services);
+  put(e, "maker", hexOf(item(adv, "kCBAdvDataManufacturerData"), true, 48));
+  MSG(void, id, id)(bleSeen_, sel("setObject:forKey:"), e, key);
+}
+static void bleDone(id self, SEL cmd) {
+  (void)self, (void)cmd;
+  notLater("bleLate");
+  if (ble_ && bleScanning_) MSG(void)(ble_, sel("stopScan"));
+  bleScanning_ = false;
+  if (!bleAsk_) return;
+  id d = dict();
+  put(d, "ok", yes(true));
+  put(d, "devices", bleSeen_ ? MSG(id)(bleSeen_, sel("allValues")) : MSG(id)(class("NSArray"), sel("array")));
+  answerOnce(&bleAsk_, d);
+}
+static void bleLate(id self, SEL cmd) {
+  if (bleScanning_) return bleDone(self, cmd);
+  bleRefused("Bluetooth didn't come on for PocketGod in time (was the phone's question answered?).");
+}
+static void bluetooth(id ident, id ask) {
+  if (bleAsk_) return refuse(ident, "The phone is already looking for Bluetooth devices: ask again in a moment.");
+  if (!framework(BT_PATH) || !objc_getClass("CBCentralManager")) return refuse(ident, "This phone has no Bluetooth PocketGod can use.");
+  conform(MSG(Class)(delegate_, sel("class")), "CBCentralManagerDelegate");
+  long seconds = numberAt(ask, "seconds", 8);
+  bleFor_ = seconds < 1 ? 1 : seconds > 30 ? 30 : seconds;
+  waiting(&bleAsk_, ident);
+  if (bleSeen_) release(bleSeen_);
+  bleSeen_ = retain(dict());
+  bleScanning_ = false;
+  if (!ble_) ble_ = MSG(id, id, id)(MSG(id)((id)objc_getClass("CBCentralManager"), sel("alloc")), sel("initWithDelegate:queue:"), delegate_, (id)0);
+  else bleState(delegate_, 0, ble_);
+  later("bleLate", bleFor_ + 20);
+}
+
+/* One NFC tag's records (NFCNDEFReaderSession: iOS's own sheet; only with the TrollStore build's NFC entitlement). */
+static id nfcAsk_, nfcSession_;
+#define NFC_NONE "This iPhone can't read NFC tags in this PocketGod: its TrollStore build (with the NFC entitlement) can."
+static const char *URI_START[] = {"", "http://www.", "https://www.", "http://", "https://", "tel:", "mailto:", "ftp://anonymous:anonymous@",
+  "ftp://ftp.", "ftps://", "sftp://", "smb://", "nfs://", "ftp://", "dav://", "news:", "telnet://", "imap:", "rtsp://", "urn:",
+  "pop:", "sip:", "sips:", "tftp:", "btspp://", "btl2cap://", "btgoep://", "tcpobex://", "irdaobex://", "file://", "urn:epc:id:",
+  "urn:epc:tag:", "urn:epc:pat:", "urn:epc:raw:", "urn:epc:", "urn:nfc:"};
+static void nfcRead(id self, SEL cmd, id session, id messages) {
+  (void)self, (void)cmd, (void)session;
+  id d = dict(), records = MSG(id)(class("NSMutableArray"), sel("array"));
+  put(d, "ok", yes(true));
+  put(d, "kind", string("NDEF"));
+  unsigned long n = messages ? MSG(unsigned long)(messages, sel("count")) : 0;
+  for (unsigned long i = 0; i < n; i++) {
+    id recs = MSG(id)(MSG(id, unsigned long)(messages, sel("objectAtIndex:"), i), sel("records"));
+    unsigned long m = recs ? MSG(unsigned long)(recs, sel("count")) : 0;
+    for (unsigned long j = 0; j < m && j < 32; j++) {
+      id rec = MSG(id, unsigned long)(recs, sel("objectAtIndex:"), j);
+      uint8_t tnf = MSG(uint8_t)(rec, sel("typeNameFormat"));
+      id type = MSG(id)(rec, sel("type")), payload = MSG(id)(rec, sel("payload"));
+      const uint8_t *t = type ? MSG(const void *)(type, sel("bytes")) : 0;
+      unsigned long tn = type ? MSG(unsigned long)(type, sel("length")) : 0;
+      const uint8_t *p = payload ? MSG(const void *)(payload, sel("bytes")) : 0;
+      unsigned long pn = payload ? MSG(unsigned long)(payload, sel("length")) : 0;
+      id r = dict();
+      if (tnf == 1 && tn == 1 && t[0] == 'U' && pn >= 1) {
+        put(r, "type", string("link"));
+        id rest = text(p + 1, pn - 1);
+        put(r, "uri", join(string(p[0] < sizeof URI_START / sizeof URI_START[0] ? URI_START[p[0]] : ""), rest));
+      } else if (tnf == 1 && tn == 1 && t[0] == 'T' && pn >= 1 && (unsigned long)(1 + (p[0] & 0x3f)) <= pn) {
+        put(r, "type", string("text"));
+        unsigned long skip = 1 + (p[0] & 0x3f);
+        put(r, "text", textIn(p + skip, pn - skip, (p[0] & 0x80) ? 10 /* UTF-16 */ : 4 /* UTF-8 */));
+      } else {
+        put(r, "type", tn ? text(t, tn) : string(tnf == 3 ? "uri" : "data"));
+        put(r, "data", hexOf(payload, false, 240));
+      }
+      MSG(void, id)(records, sel("addObject:"), r);
+    }
+  }
+  put(d, "records", records);
+  answerOnce(&nfcAsk_, d);
+}
+static void nfcGone(id self, SEL cmd, id session, id error) {
+  (void)self, (void)cmd, (void)session;
+  if (nfcSession_) { release(nfcSession_); nfcSession_ = 0; }
+  if (!nfcAsk_) return;
+  long code = error ? MSG(long)(error, sel("code")) : 0;
+  if (code == 200) return refuseOnce(&nfcAsk_, "Put away on the phone: no tag was read.");
+  if (code == 201) return refuseOnce(&nfcAsk_, "No tag came within a minute: nothing was read.");
+  if (code == 1 || code == 2) return refuseOnce(&nfcAsk_, NFC_NONE);
+  id why = said_(error);
+  refuseOnce(&nfcAsk_, why ? MSG(const char *)(why, sel("UTF8String")) : "The tag couldn't be read.");
+}
+static void nfcActive(id self, SEL cmd, id session) { (void)self, (void)cmd, (void)session; }
+static void nfc(id ident, id ask) {
+  if (nfcAsk_) return refuse(ident, "The phone is already waiting for a tag: hold one to it, or put its sheet away.");
+  id reader = framework(NFC_PATH) ? (id)objc_getClass("NFCNDEFReaderSession") : 0;
+  if (!reader || !MSG(bool)(reader, sel("readingAvailable"))) return refuse(ident, NFC_NONE);
+  conform(MSG(Class)(delegate_, sel("class")), "NFCNDEFReaderSessionDelegate");
+  waiting(&nfcAsk_, ident);
+  nfcSession_ = MSG(id, id, id, bool)(MSG(id)(reader, sel("alloc")), sel("initWithDelegate:queue:invalidateAfterFirstRead:"), delegate_, (id)0, true);
+  id why = said(ask, "why");
+  if (why) MSG(void, id)(nfcSession_, sel("setAlertMessage:"), why);
+  MSG(void)(nfcSession_, sel("beginSession"));
 }
 
 /* -- a web request, made by the phone */
@@ -1853,7 +2227,7 @@ static void capture(id self, SEL cmd, id webView, id origin, id frame, long type
   (void)self, (void)cmd, (void)webView, (void)frame, (void)type;
   id host = MSG(id)(origin, sel("host"));
   bool ours = host && host_ && MSG(bool, id)(host, sel("isEqualToString:"), host_);
-  decided->invoke(decided, ours ? 1 /* WKPermissionDecisionGrant */ : 2 /* WKPermissionDecisionDeny */);
+  DECIDE(decided, ours ? 1 /* WKPermissionDecisionGrant */ : 2 /* WKPermissionDecisionDeny */);
 }
 
 static void filesAsked(id self, id ask) {
@@ -1883,6 +2257,9 @@ static void filesAsked(id self, id ask) {
   if (is(op, "trash")) return trash(ident, ask);
   if (is(op, "locate")) return locate(ident);
   if (is(op, "sense")) return sense(ident);
+  if (is(op, "network")) return network(ident);
+  if (is(op, "bluetooth")) return bluetooth(ident, ask);
+  if (is(op, "nfc")) return nfc(ident, ask);
   if (is(op, "fetch")) return fetch(ident, ask);
   if (is(op, "notify")) return notify(ident, ask);
   if (is(op, "open")) return openIt(ident, ask);
@@ -1941,6 +2318,15 @@ int main(int argc, char *argv[]) {
   class_addMethod(scene, sel("locationManager:didUpdateHeading:"), (IMP)headed, "v@:@@");
   class_addMethod(scene, sel("placeLate"), (IMP)placeLate, "v@:");
   class_addMethod(scene, sel("sensed"), (IMP)sensed, "v@:");
+  /* (0.0.26) Steps, Bluetooth and NFC, their frameworks loaded when first asked for. */
+  class_addMethod(scene, sel("stepsGot:"), (IMP)stepsGot, "v@:@");
+  class_addMethod(scene, sel("centralManagerDidUpdateState:"), (IMP)bleState, "v@:@");
+  class_addMethod(scene, sel("centralManager:didDiscoverPeripheral:advertisementData:RSSI:"), (IMP)bleFound, "v@:@@@@");
+  class_addMethod(scene, sel("bleDone"), (IMP)bleDone, "v@:");
+  class_addMethod(scene, sel("bleLate"), (IMP)bleLate, "v@:");
+  class_addMethod(scene, sel("readerSession:didDetectNDEFs:"), (IMP)nfcRead, "v@:@@");
+  class_addMethod(scene, sel("readerSession:didInvalidateWithError:"), (IMP)nfcGone, "v@:@@");
+  class_addMethod(scene, sel("readerSessionDidBecomeActive:"), (IMP)nfcActive, "v@:@");
   class_addMethod(scene, sel("URLSession:dataTask:didReceiveData:"), (IMP)fetchGot, "v@:@@@");
   class_addMethod(scene, sel("URLSession:task:didCompleteWithError:"), (IMP)fetchDone, "v@:@@@");
   class_addMethod(scene, sel("webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:"), (IMP)capture, "v@:@@@q@?");

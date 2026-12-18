@@ -1,6 +1,7 @@
 package app.pocketgod;
 
 import android.Manifest;
+import android.app.ActivityManager;
 import android.app.AlarmManager;
 import android.app.Notification;
 import android.app.NotificationManager;
@@ -11,6 +12,13 @@ import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothManager;
+import android.bluetooth.le.BluetoothLeScanner;
+import android.bluetooth.le.ScanCallback;
+import android.bluetooth.le.ScanRecord;
+import android.bluetooth.le.ScanResult;
+import android.bluetooth.le.ScanSettings;
 import android.content.pm.PackageManager;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
@@ -19,17 +27,34 @@ import android.hardware.SensorManager;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
+import android.net.ConnectivityManager;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
+import android.net.wifi.SupplicantState;
+import android.net.wifi.WifiInfo;
+import android.net.wifi.WifiManager;
+import android.nfc.NdefMessage;
+import android.nfc.NdefRecord;
+import android.nfc.NfcAdapter;
+import android.nfc.Tag;
+import android.nfc.tech.Ndef;
 import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.ParcelUuid;
+import android.os.SystemClock;
 import android.os.PowerManager;
 import android.os.StatFs;
 import android.provider.DocumentsContract;
+import android.telephony.TelephonyManager;
 import android.util.Base64;
+import android.util.SparseArray;
 import android.webkit.MimeTypeMap;
+import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -41,11 +66,17 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.InetAddress;
+import java.net.InterfaceAddress;
+import java.net.NetworkInterface;
 import java.net.URL;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -60,7 +91,18 @@ import java.util.concurrent.Executors;
  *                    network (Android asks the user the first time); 30 s at most
  *   sense {}         {motion: {gravity, acceleration, rotation}, heading: {magnetic, true, accuracy}, pressure: {kPa},
  *                    light: {lux}, proximity: {near}, battery: {level, state, lowPower}, storage: {free, total},
- *                    device: {model, system}, thermal, missing: [...]}: what the phone can tell within a second
+ *                    steps: {steps, since} (0.0.26: the step counter, since the phone started; Android asks the user
+ *                    about physical activity the first time), memory: {total, free}, device: {model, system}, thermal,
+ *                    missing: [...]}: what the phone can tell within a second
+ *   network {}       (0.0.26) {interfaces: [{name, kind, up, addresses: [{address, prefix}]}], active: {kind,
+ *                    interface, metered, down, up (kbit/s), dns}, wifi: {ssid, bssid, rssi, frequency, speed} or {why},
+ *                    mobile: {operator, country, kinds}, nearby: [{ssid, bssid, rssi, frequency, security, age}] or
+ *                    nearbyWhy}: the Wi-Fi's name and the networks around only with Location allowed (Android's rule)
+ *   bluetooth {seconds}  (0.0.26) {devices: [{id, name, rssi, tx, services, maker, connectable}], why}: the Bluetooth
+ *                    Low Energy devices heard in that many seconds (1 to 30); Android asks about nearby devices (Android
+ *                    12 and newer) and Location the first time, and hears them only with Location on
+ *   nfc {why}        (0.0.26) {kind, id, techs, records: [{type, uri | text | data}]}: the first tag held to the phone
+ *                    within a minute (a note on the screen says so)
  *   fetch {url, method, headers, body, save, max}  a web request made by the phone (its own Wi-Fi or mobile data, its
  *                    local network too; http allowed: usesCleartextTraffic): {status, statusText, url, headers, size,
  *                    data: the first max bytes in base64, cut}; or, with save ("Downloads/<name>"), the whole kept there
@@ -74,16 +116,20 @@ import java.util.concurrent.Executors;
  * page's address alone, once Android lets the app have them.
  */
 final class Phone {
-  static final Set<String> OPS = new HashSet<String>(Arrays.asList("locate", "sense", "fetch", "notify", "open"));
-  static final int ASK_PLACE = 31, ASK_NOTES = 32;
+  static final Set<String> OPS = new HashSet<String>(Arrays.asList("locate", "sense", "network", "bluetooth", "nfc", "fetch",
+      "notify", "open"));
+  static final int ASK_PLACE = 31, ASK_NOTES = 32, ASK_STEPS = 33, ASK_BLE = 34;
+  static final String STEPS = "android.permission.ACTIVITY_RECOGNITION", BLE_SCAN = "android.permission.BLUETOOTH_SCAN";
   static final long FETCH_MOST = 100L * 1024 * 1024;
   static final String CHANNEL = "agents";
 
   final PocketGod app;
   final Handler main = new Handler(Looper.getMainLooper());
   final ExecutorService web = Executors.newCachedThreadPool();
-  String placeAsk, senseAsk;
+  String placeAsk, senseAsk, netAsk, bleAsk, nfcAsk;
   JSONObject noteAsk;
+  boolean stepsAsked;
+  int bleFor;
 
   Phone(PocketGod app) {
     this.app = app;
@@ -109,6 +155,9 @@ final class Phone {
   void ask(String id, String op, JSONObject a) {
     if ("locate".equals(op)) locate(id);
     else if ("sense".equals(op)) sense(id);
+    else if ("network".equals(op)) network(id);
+    else if ("bluetooth".equals(op)) bluetooth(id, a);
+    else if ("nfc".equals(op)) nfc(id, a);
     else if ("fetch".equals(op)) fetch(id, a);
     else if ("notify".equals(op)) notify(id, a);
     else if ("open".equals(op)) open(id, a);
@@ -230,7 +279,16 @@ final class Phone {
       if (a == null) return;
       if (yes) show(a);
       else noteRefused("Notifications are off for PocketGod: let them in the phone's Settings, under Apps, PocketGod, Notifications.");
-    }
+    } else if (ask == ASK_BLE) {
+      if (bleAsk == null) return;
+      if (has(bleNeeds())) scan();
+      else bleRefused(BLE_OFF);
+    }                                                      // (ASK_STEPS: the next reading has them)
+  }
+
+  boolean has(String[] permissions) {
+    for (String p : permissions) if (app.checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) return false;
+    return true;
   }
 
   /* -- its senses ------------------------------------------------------------------------------------------------- */
@@ -242,8 +300,18 @@ final class Phone {
     }
     senseAsk = id;
     final SensorManager sm = (SensorManager) app.getSystemService(Context.SENSOR_SERVICE);
+    final JSONArray missing = new JSONArray();
+    // (0.0.26) Steps: the step counter, once Android lets the app count them (it asks the user once).
+    boolean counting = app.checkSelfPermission(STEPS) == PackageManager.PERMISSION_GRANTED;
+    if (!counting) {
+      if (!stepsAsked) {
+        stepsAsked = true;
+        app.requestPermissions(new String[] {STEPS}, ASK_STEPS);
+        missing.put("steps (the phone is asking about physical activity now: answer it, then ask again)");
+      } else missing.put("steps (let PocketGod use Physical activity in the phone's Settings, under Apps, PocketGod, Permissions)");
+    }
     final int[] kinds = {Sensor.TYPE_GRAVITY, Sensor.TYPE_LINEAR_ACCELERATION, Sensor.TYPE_GYROSCOPE, Sensor.TYPE_ACCELEROMETER,
-        Sensor.TYPE_MAGNETIC_FIELD, Sensor.TYPE_PRESSURE, Sensor.TYPE_LIGHT, Sensor.TYPE_PROXIMITY};
+        Sensor.TYPE_MAGNETIC_FIELD, Sensor.TYPE_PRESSURE, Sensor.TYPE_LIGHT, Sensor.TYPE_PROXIMITY, counting ? Sensor.TYPE_STEP_COUNTER : -1};
     final float[][] got = new float[kinds.length][];
     final float[] range = new float[kinds.length];
     final SensorEventListener listen = new SensorEventListener() {
@@ -255,6 +323,7 @@ final class Phone {
       }
     };
     for (int i = 0; i < kinds.length; i++) {
+      if (kinds[i] < 0) continue;
       Sensor s = sm.getDefaultSensor(kinds[i]);
       if (s == null) continue;
       range[i] = s.getMaximumRange();
@@ -264,7 +333,7 @@ final class Phone {
       public void run() {
         sm.unregisterListener(listen);
         senseAsk = null;
-        app.answer(id, sensed(got, range));
+        app.answer(id, sensed(got, range, missing));
       }
     }, 1200);
   }
@@ -281,9 +350,8 @@ final class Phone {
     return a;
   }
 
-  JSONObject sensed(float[][] got, float[] range) {
+  JSONObject sensed(float[][] got, float[] range, JSONArray missing) {
     JSONObject o = Files.answer(true);
-    JSONArray missing = new JSONArray();
     float g = SensorManager.GRAVITY_EARTH;
     if (got[0] != null || got[3] != null) {
       JSONObject m = new JSONObject();
@@ -318,6 +386,12 @@ final class Phone {
       Files.put(p, "near", got[7][0] < range[7]);
       Files.put(o, "proximity", p);
     } else missing.put("proximity");
+    if (got[8] != null) {
+      JSONObject st = new JSONObject();
+      Files.put(st, "steps", (long) got[8][0]);
+      Files.put(st, "since", "the phone started");
+      Files.put(o, "steps", st);
+    } else if (app.checkSelfPermission(STEPS) == PackageManager.PERMISSION_GRANTED) missing.put("steps (no step counter heard)");
     Intent b = app.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
     JSONObject battery = new JSONObject();
     if (b != null) {
@@ -335,6 +409,13 @@ final class Phone {
     Files.put(s, "free", room.getAvailableBytes());
     Files.put(s, "total", room.getTotalBytes());
     Files.put(o, "storage", s);
+    ActivityManager am = (ActivityManager) app.getSystemService(Context.ACTIVITY_SERVICE);
+    ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
+    am.getMemoryInfo(mi);
+    JSONObject mem = new JSONObject();
+    Files.put(mem, "total", mi.totalMem);
+    Files.put(mem, "free", mi.availMem);
+    Files.put(o, "memory", mem);
     JSONObject d = new JSONObject();
     Files.put(d, "model", Build.MANUFACTURER + " " + Build.MODEL);
     Files.put(d, "system", "Android " + Build.VERSION.RELEASE);
@@ -344,6 +425,481 @@ final class Phone {
     Files.put(o, "thermal", h <= 0 ? "nominal" : h == 1 ? "fair" : h == 2 ? "fair" : h == 3 ? "serious" : "critical");
     Files.put(o, "missing", missing);
     return o;
+  }
+
+  /* -- (0.0.26) its network ---------------------------------------------------------------------------------------- */
+
+  static final String WIFI_WHY = "Android shows an app the Wi-Fi's name and the networks around it only with Location allowed for it "
+      + "and on (phone_location asks)";
+
+  boolean seesWifi() {
+    LocationManager lm = (LocationManager) app.getSystemService(Context.LOCATION_SERVICE);
+    Object on = newer(lm, "isLocationEnabled", true);
+    return app.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        && !Boolean.FALSE.equals(on);
+  }
+
+  void network(final String id) {
+    final Object token = id;
+    if (netAsk != null) {
+      app.answer(id, refused("The phone is already reading its network: ask again in a moment."));
+      return;
+    }
+    netAsk = id;
+    final WifiManager wm = (WifiManager) app.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+    if (wm == null || !wm.isWifiEnabled() || !seesWifi()) {
+      networkDone(wm);
+      return;
+    }
+    // A fresh look around (Android allows a few a minute: otherwise its last one), then the answer.
+    final BroadcastReceiver scanned = new BroadcastReceiver() {
+      public void onReceive(Context c, Intent i) {
+        main.removeCallbacksAndMessages(token);
+        try {
+          app.unregisterReceiver(this);
+        } catch (Exception e) {
+          // (already)
+        }
+        networkDone(wm);
+      }
+    };
+    app.registerReceiver(scanned, new IntentFilter(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION));
+    if (!startScan(wm)) {
+      app.unregisterReceiver(scanned);
+      networkDone(wm);
+      return;
+    }
+    main.postAtTime(new Runnable() {
+      public void run() {
+        try {
+          app.unregisterReceiver(scanned);
+        } catch (Exception e) {
+          // (already)
+        }
+        networkDone(wm);
+      }
+    }, token, SystemClock.uptimeMillis() + 5000);
+  }
+
+  @SuppressWarnings("deprecation")
+  static boolean startScan(WifiManager wm) {
+    try {
+      return wm.startScan();
+    } catch (Exception e) {
+      return false;
+    }
+  }
+
+  void networkDone(final WifiManager wm) {
+    final String id = netAsk;
+    if (id == null) return;
+    netAsk = null;
+    web.execute(new Runnable() {
+      public void run() {
+        JSONObject o;
+        try {
+          o = networkRead(wm);
+        } catch (Exception e) {
+          o = refused("The phone's network couldn't be read: " + e.getMessage());
+        }
+        answer(id, o);
+      }
+    });
+  }
+
+  static String kindOf(String name) {
+    if (name.startsWith("wlan")) return "Wi-Fi";
+    if (name.startsWith("rmnet") || name.startsWith("ccmni") || name.startsWith("seth") || name.startsWith("v4-rmnet")) return "mobile data";
+    if (name.startsWith("tun") || name.startsWith("ipsec")) return "VPN";
+    if (name.startsWith("swlan") || name.startsWith("ap") || name.startsWith("softap")) return "hotspot";
+    if (name.startsWith("p2p")) return "Wi-Fi Direct";
+    if (name.startsWith("eth") || name.startsWith("usb") || name.startsWith("rndis")) return "wired or USB";
+    if (name.startsWith("bt-pan")) return "Bluetooth";
+    return null;
+  }
+
+  static String address(InetAddress a) {
+    String s = a.getHostAddress();
+    int scope = s.indexOf('%');
+    return scope >= 0 ? s.substring(0, scope) : s;
+  }
+
+  @SuppressWarnings("deprecation")
+  JSONObject networkRead(WifiManager wm) throws Exception {
+    JSONObject o = Files.answer(true);
+    JSONArray list = new JSONArray(), missing = new JSONArray();
+    try {
+      for (NetworkInterface f : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+        if (f.isLoopback() || f.getInterfaceAddresses().isEmpty()) continue;
+        JSONObject e = new JSONObject();
+        Files.put(e, "name", f.getName());
+        String kind = kindOf(f.getName());
+        if (kind != null) Files.put(e, "kind", kind);
+        Files.put(e, "up", f.isUp());
+        JSONArray as = new JSONArray();
+        for (InterfaceAddress ia : f.getInterfaceAddresses()) {
+          if (ia.getAddress() == null) continue;
+          JSONObject x = new JSONObject();
+          Files.put(x, "address", address(ia.getAddress()));
+          Files.put(x, "prefix", (int) ia.getNetworkPrefixLength());
+          as.put(x);
+        }
+        Files.put(e, "addresses", as);
+        list.put(e);
+      }
+    } catch (Exception e) {
+      missing.put("its connections");
+    }
+    Files.put(o, "interfaces", list);
+    ConnectivityManager cm = (ConnectivityManager) app.getSystemService(Context.CONNECTIVITY_SERVICE);
+    Network n = cm == null ? null : cm.getActiveNetwork();
+    NetworkCapabilities nc = n == null ? null : cm.getNetworkCapabilities(n);
+    if (nc != null) {
+      JSONObject act = new JSONObject();
+      String kind = nc.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ? "VPN" : nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ? "Wi-Fi"
+          : nc.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ? "mobile data" : nc.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ? "wired"
+          : nc.hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH) ? "Bluetooth" : "other";
+      Files.put(act, "kind", kind);
+      LinkProperties lp = cm.getLinkProperties(n);
+      if (lp != null && lp.getInterfaceName() != null) Files.put(act, "interface", lp.getInterfaceName());
+      Files.put(act, "metered", !nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED));
+      Files.put(act, "down", nc.getLinkDownstreamBandwidthKbps());
+      Files.put(act, "up", nc.getLinkUpstreamBandwidthKbps());
+      if (lp != null) {
+        JSONArray dns = new JSONArray();
+        for (InetAddress d : lp.getDnsServers()) dns.put(address(d));
+        Files.put(act, "dns", dns);
+      }
+      Files.put(o, "active", act);
+    }
+    boolean sees = seesWifi();
+    JSONObject wifi = new JSONObject();
+    if (wm == null) Files.put(wifi, "why", "This phone has no Wi-Fi.");
+    else if (!wm.isWifiEnabled()) Files.put(wifi, "why", "Wi-Fi is off on the phone.");
+    else {
+      WifiInfo w = wm.getConnectionInfo();
+      if (w == null || w.getSupplicantState() != SupplicantState.COMPLETED) Files.put(wifi, "why", "The phone isn't on a Wi-Fi network.");
+      else {
+        String ssid = w.getSSID();
+        if (ssid != null && ssid.length() > 1 && ssid.startsWith("\"") && ssid.endsWith("\"")) ssid = ssid.substring(1, ssid.length() - 1);
+        if (ssid != null && !ssid.isEmpty() && !"<unknown ssid>".equals(ssid)) Files.put(wifi, "ssid", ssid);
+        String bssid = w.getBSSID();
+        if (bssid != null && !"02:00:00:00:00:00".equals(bssid)) Files.put(wifi, "bssid", bssid);
+        Files.put(wifi, "rssi", w.getRssi());
+        Files.put(wifi, "frequency", w.getFrequency());
+        Files.put(wifi, "speed", w.getLinkSpeed());
+        if (!wifi.has("ssid") && !sees) Files.put(wifi, "why", WIFI_WHY);
+      }
+    }
+    Files.put(o, "wifi", wifi);
+    TelephonyManager tm = (TelephonyManager) app.getSystemService(Context.TELEPHONY_SERVICE);
+    if (tm != null && tm.getSimState() == TelephonyManager.SIM_STATE_READY) {
+      JSONObject m = new JSONObject();
+      String op = tm.getNetworkOperatorName();
+      if (op != null && !op.isEmpty()) Files.put(m, "operator", op);
+      String country = tm.getNetworkCountryIso();
+      if (country != null && !country.isEmpty()) Files.put(m, "country", country);
+      Object type = newer(tm, "getDataNetworkType", null);     // (Android 11 and newer: only with the phone's own permission)
+      String radio = type instanceof Integer ? radio((Integer) type) : null;
+      JSONArray kinds = new JSONArray();
+      if (radio != null) kinds.put(radio);
+      Files.put(m, "kinds", kinds);
+      Files.put(o, "mobile", m);
+    }
+    if (wm != null && wm.isWifiEnabled() && sees) {
+      Map<String, JSONObject> byBssid = new LinkedHashMap<String, JSONObject>();
+      long now = SystemClock.elapsedRealtime() * 1000;
+      for (android.net.wifi.ScanResult r : wm.getScanResults()) {
+        JSONObject x = new JSONObject();
+        Files.put(x, "ssid", r.SSID == null ? "" : r.SSID);
+        Files.put(x, "bssid", r.BSSID);
+        Files.put(x, "rssi", r.level);
+        Files.put(x, "frequency", r.frequency);
+        Files.put(x, "security", security(r.capabilities));
+        Files.put(x, "age", Math.max(0, (now - r.timestamp) / 1000000));
+        byBssid.put(String.valueOf(r.BSSID), x);
+      }
+      JSONArray near = new JSONArray();
+      for (JSONObject x : byBssid.values()) near.put(x);
+      Files.put(o, "nearby", near);
+      if (near.length() == 0) Files.put(o, "nearbyWhy", "none heard (Android looks again a few times a minute at most)");
+    } else Files.put(o, "nearbyWhy", wm == null || !wm.isWifiEnabled() ? "Wi-Fi is off on the phone" : WIFI_WHY);
+    Files.put(o, "missing", missing);
+    return o;
+  }
+
+  static String radio(int t) {
+    switch (t) {
+      case 20: return "5G";
+      case 13: return "LTE";
+      case 15: case 10: case 9: case 8: return "HSPA";
+      case 3: return "3G";
+      case 2: return "EDGE";
+      case 1: return "GPRS";
+      case 18: return "Wi-Fi calling";
+      default: return null;
+    }
+  }
+
+  static String security(String caps) {
+    if (caps == null) return "";
+    String c = caps.toUpperCase(Locale.ROOT);
+    if (c.contains("SAE")) return "WPA3";
+    if (c.contains("EAP")) return "WPA Enterprise";
+    if (c.contains("OWE")) return "Enhanced Open";
+    if (c.contains("WPA2") || c.contains("RSN")) return "WPA2";
+    if (c.contains("WPA")) return "WPA";
+    if (c.contains("WEP")) return "WEP";
+    return "open";
+  }
+
+  /* -- (0.0.26) the Bluetooth devices around it ---------------------------------------------------------------------- */
+
+  static final String BLE_OFF = "Nearby devices or Location is off for PocketGod: let both in the phone's Settings, under Apps, PocketGod, "
+      + "Permissions.";
+  final Map<String, JSONObject> bleSeen = new LinkedHashMap<String, JSONObject>();
+  final ScanCallback bleHeard = new ScanCallback() {
+    public void onScanResult(int type, final ScanResult r) {
+      main.post(new Runnable() {
+        public void run() {
+          bleFound(r);
+        }
+      });
+    }
+
+    public void onBatchScanResults(final List<ScanResult> rs) {
+      main.post(new Runnable() {
+        public void run() {
+          for (ScanResult r : rs) bleFound(r);
+        }
+      });
+    }
+
+    public void onScanFailed(final int code) {
+      main.post(new Runnable() {
+        public void run() {
+          bleRefused("The phone couldn't look for Bluetooth devices (Android's code " + code + ").");
+        }
+      });
+    }
+  };
+  final Runnable bleDone = new Runnable() {
+    public void run() {
+      if (bleAsk == null) return;
+      bleStop();
+      JSONObject o = Files.answer(true);
+      JSONArray list = new JSONArray();
+      for (JSONObject d : bleSeen.values()) list.put(d);
+      Files.put(o, "devices", list);
+      if (list.length() == 0 && !seesWifi()) Files.put(o, "why", "Android hears them only with Location on");
+      String id = bleAsk;
+      bleAsk = null;
+      app.answer(id, o);
+    }
+  };
+
+  String[] bleNeeds() {
+    return Build.VERSION.SDK_INT >= 31 ? new String[] {BLE_SCAN, Manifest.permission.ACCESS_FINE_LOCATION}
+        : new String[] {Manifest.permission.ACCESS_FINE_LOCATION};
+  }
+
+  BluetoothAdapter adapter() {
+    BluetoothManager bm = (BluetoothManager) app.getSystemService(Context.BLUETOOTH_SERVICE);
+    return bm == null || !app.getPackageManager().hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE) ? null : bm.getAdapter();
+  }
+
+  void bluetooth(String id, JSONObject a) {
+    if (bleAsk != null) {
+      app.answer(id, refused("The phone is already looking for Bluetooth devices: ask again in a moment."));
+      return;
+    }
+    BluetoothAdapter ad = adapter();
+    if (ad == null) {
+      app.answer(id, refused("This phone has no Bluetooth Low Energy PocketGod can use."));
+      return;
+    }
+    if (!ad.isEnabled()) {
+      app.answer(id, refused("Bluetooth is turned off on the phone: turn it on in its quick settings."));
+      return;
+    }
+    bleAsk = id;
+    bleFor = Math.max(1, Math.min(30, a.optInt("seconds", 8)));
+    if (!has(bleNeeds())) {
+      app.requestPermissions(bleNeeds(), ASK_BLE);
+      return;                                              // (the rest once the user answers: permitted)
+    }
+    scan();
+  }
+
+  void scan() {
+    BluetoothAdapter ad = adapter();
+    BluetoothLeScanner sc = ad == null ? null : ad.getBluetoothLeScanner();
+    if (sc == null) {
+      bleRefused("Bluetooth is turned off on the phone: turn it on in its quick settings.");
+      return;
+    }
+    bleSeen.clear();
+    try {
+      sc.startScan(null, new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), bleHeard);
+    } catch (SecurityException e) {
+      bleRefused(BLE_OFF);
+      return;
+    }
+    main.postDelayed(bleDone, bleFor * 1000L);
+  }
+
+  void bleStop() {
+    main.removeCallbacks(bleDone);
+    BluetoothAdapter ad = adapter();
+    BluetoothLeScanner sc = ad == null ? null : ad.getBluetoothLeScanner();
+    try {
+      if (sc != null) sc.stopScan(bleHeard);
+    } catch (Exception e) {
+      // (Bluetooth went off meanwhile)
+    }
+  }
+
+  void bleRefused(String why) {
+    if (bleAsk == null) return;
+    bleStop();
+    String id = bleAsk;
+    bleAsk = null;
+    app.answer(id, refused(why));
+  }
+
+  static final String BASE_UUID = "-0000-1000-8000-00805F9B34FB";
+
+  void bleFound(ScanResult r) {
+    if (bleAsk == null || r == null || r.getDevice() == null) return;
+    String key = r.getDevice().getAddress();
+    JSONObject e = new JSONObject();
+    Files.put(e, "id", key);
+    ScanRecord rec = r.getScanRecord();
+    String name = rec == null ? null : rec.getDeviceName();
+    Files.put(e, "name", name == null ? "" : name);
+    Files.put(e, "rssi", r.getRssi());
+    if (rec != null && rec.getTxPowerLevel() != Integer.MIN_VALUE) Files.put(e, "tx", rec.getTxPowerLevel());
+    JSONArray services = new JSONArray();
+    if (rec != null && rec.getServiceUuids() != null) {
+      for (ParcelUuid u : rec.getServiceUuids()) services.put(shortUuid(u.toString()));
+    }
+    Files.put(e, "services", services);
+    SparseArray<byte[]> maker = rec == null ? null : rec.getManufacturerSpecificData();
+    if (maker != null && maker.size() > 0) {
+      int company = maker.keyAt(0);
+      Files.put(e, "maker", String.format(Locale.ROOT, "0x%04X ", company) + hex(maker.valueAt(0), 46, ""));
+    }
+    Object connectable = newer(r, "isConnectable", null);
+    if (connectable instanceof Boolean) Files.put(e, "connectable", connectable);
+    bleSeen.put(key, e);
+  }
+
+  /* A service's identifier, a short one as an iPhone says it (FE2C, not 0000FE2C-0000-1000-8000-00805F9B34FB). */
+  static String shortUuid(String uuid) {
+    String t = uuid.toUpperCase(Locale.ROOT);
+    return t.startsWith("0000") && t.endsWith(BASE_UUID) && t.length() == 36 ? t.substring(4, 8) : t;
+  }
+
+  static String hex(byte[] b, int most, String between) {
+    if (b == null) return "";
+    StringBuilder s = new StringBuilder();
+    for (int i = 0; i < b.length && i < most; i++) {
+      if (i > 0) s.append(between);
+      s.append(String.format(Locale.ROOT, "%02X", b[i] & 0xff));
+    }
+    if (b.length > most) s.append("...");
+    return s.toString();
+  }
+
+  /* -- (0.0.26) an NFC tag ------------------------------------------------------------------------------------------ */
+
+  final Runnable nfcLate = new Runnable() {
+    public void run() {
+      nfcDone(refused("No tag came within a minute: nothing was read."));
+    }
+  };
+
+  void nfc(String id, JSONObject a) {
+    if (nfcAsk != null) {
+      app.answer(id, refused("The phone is already waiting for a tag: hold one to it, or ask again in a minute."));
+      return;
+    }
+    NfcAdapter nfc = NfcAdapter.getDefaultAdapter(app);
+    if (nfc == null) {
+      app.answer(id, refused("This phone has no NFC."));
+      return;
+    }
+    if (!nfc.isEnabled()) {
+      app.answer(id, refused("NFC is off on the phone: turn it on in its quick settings, or Settings, Connected devices."));
+      return;
+    }
+    nfcAsk = id;
+    nfc.enableReaderMode(app, new NfcAdapter.ReaderCallback() {
+      public void onTagDiscovered(Tag tag) {
+        final JSONObject o = tagRead(tag);
+        main.post(new Runnable() {
+          public void run() {
+            nfcDone(o);
+          }
+        });
+      }
+    }, NfcAdapter.FLAG_READER_NFC_A | NfcAdapter.FLAG_READER_NFC_B | NfcAdapter.FLAG_READER_NFC_F | NfcAdapter.FLAG_READER_NFC_V, null);
+    String why = a.optString("why", "").trim();
+    Toast.makeText(app, (why.isEmpty() ? "An agent asks to read a tag" : why) + ": hold it to the back of the phone.", Toast.LENGTH_LONG).show();
+    main.postDelayed(nfcLate, 60000);
+  }
+
+  void nfcDone(JSONObject o) {
+    if (nfcAsk == null) return;
+    main.removeCallbacks(nfcLate);
+    try {
+      NfcAdapter.getDefaultAdapter(app).disableReaderMode(app);
+    } catch (Exception e) {
+      // (the screen went away meanwhile)
+    }
+    String id = nfcAsk;
+    nfcAsk = null;
+    app.answer(id, o);
+  }
+
+  static JSONObject tagRead(Tag tag) {
+    JSONObject o = Files.answer(true);
+    Files.put(o, "id", hex(tag.getId(), 32, ":"));
+    JSONArray techs = new JSONArray();
+    for (String t : tag.getTechList()) techs.put(t.substring(t.lastIndexOf('.') + 1));
+    Files.put(o, "techs", techs);
+    Ndef ndef = Ndef.get(tag);
+    String type = ndef == null ? null : ndef.getType();
+    Files.put(o, "kind", type == null ? (techs.length() > 0 ? techs.optString(0) : "a tag")
+        : type.startsWith("org.nfcforum.ndef.type") ? "NFC Forum Type " + type.substring(type.length() - 1)
+        : type.contains("mifareclassic") ? "MIFARE Classic" : type);
+    JSONArray records = new JSONArray();
+    NdefMessage m = ndef == null ? null : ndef.getCachedNdefMessage();
+    if (m != null) for (NdefRecord r : m.getRecords()) records.put(recordOf(r));
+    Files.put(o, "records", records);
+    return o;
+  }
+
+  static JSONObject recordOf(NdefRecord r) {
+    JSONObject x = new JSONObject();
+    byte[] type = r.getType(), p = r.getPayload();
+    if (r.getTnf() == NdefRecord.TNF_WELL_KNOWN && Arrays.equals(type, NdefRecord.RTD_TEXT) && p.length > 0) {
+      int lang = p[0] & 0x3f;
+      java.nio.charset.Charset cs = (p[0] & 0x80) != 0 ? java.nio.charset.Charset.forName("UTF-16") : Files.UTF8;
+      Files.put(x, "type", "text");
+      Files.put(x, "text", 1 + lang <= p.length ? new String(p, 1 + lang, p.length - 1 - lang, cs) : "");
+      return x;
+    }
+    Uri u = r.toUri();
+    if (u != null && !"vnd.android.nfc".equals(u.getScheme())) {
+      Files.put(x, "type", "link");
+      Files.put(x, "uri", u.toString());
+      return x;
+    }
+    String mime = r.toMimeType();
+    Files.put(x, "type", mime != null ? mime : type.length > 0 ? new String(type, Files.UTF8) : "data");
+    Files.put(x, "data", mime != null && mime.startsWith("text/") ? new String(p, Files.UTF8) : hex(p, 240, ""));
+    return x;
   }
 
   /* -- a web request, made by the phone --------------------------------------------------------------------------- */

@@ -1,6 +1,6 @@
 {
   "name": "pocket-god",
-  "version": "0.0.25",
+  "version": "0.0.26",
   "private": true,
   "description": "PocketGod: the models and agents on your computer, on your phone, over Tailscale.",
   "type": "module",

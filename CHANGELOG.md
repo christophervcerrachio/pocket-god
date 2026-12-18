@@ -2,6 +2,36 @@
 
 Each version: what changed for you. Installing and updating: the [README](README.md).
 
+## 0.0.26
+
+- **The terminal is a whole shell now, still inside PocketGod's own folder.** Functions, arrays (`a=(x y)`,
+  `${a[@]}`, `declare -A`), `local`, `case`, `[[ ... ]]` with patterns and `=~`, `for ((...))`, `select`, here-strings
+  (`<<<`), `$'...'`, `<(...)`, jobs (`&`, `wait`, `jobs`, `kill`), `trap ... EXIT`, `set -euo pipefail` and `-x`,
+  `read -r -a -p -n -d`, `mapfile`, `getopts`, `printf -v`, `eval`, aliases, every `${...}` form (slices, `/` and
+  `//`, `^^` and `,,`, `@Q`, defaults, `${!name}`), and arithmetic with assignments, `++`, `?:` and bases. New
+  commands: `bc` (exact, `-l` for its math), `factor`, `shuf`, `yes`, `nproc`, `fold`, `fmt`, `expand`, `unexpand`,
+  `comm`, `join`, `split`, `cal`, `mktemp`, `dd`, and `dig`, `host` and `nslookup` (the phone asks DNS over HTTPS):
+  152 in all. 187 of 189 test scripts print what bash prints (the two others: `fmt` fills lines its own way, and bash
+  has no `cal`).
+- **Every sensor of the phone, for your agents and in the terminal.** Three more tools and commands, each with its
+  own level in each agent's **On this phone** (Ask at first): the phone's network (`phone_network`, `network`,
+  `ifconfig`, `ip a`, `wifi`: its connections and addresses, the Wi-Fi it is on, its mobile network; on Android also
+  the connection in use, its DNS servers and the Wi-Fi networks around it), the Bluetooth devices around it
+  (`phone_bluetooth`, `bluetooth`: names, signal, services, makers), and an NFC tag held to it (`phone_nfc`, `nfc`:
+  its links and texts). `phone_sensors` adds steps (since midnight on an iPhone, since the phone started on Android),
+  what the iPhone is doing (still, walking, running, cycling, in a vehicle) and memory. The terminal also has
+  `location`, `sensors`, `battery` and `notify`. The phone asks you once, the first time each is used: Bluetooth and
+  Motion & Fitness on an iPhone; nearby devices, Location and physical activity on Android.
+- **Two iPhone apps.** `PocketGod-0.0.26.ipa` as before, for sideloading or TrollStore. `PocketGod-0.0.26-TrollStore.ipa`
+  is the same app with three entitlements only TrollStore can give it: the Wi-Fi's name, NFC tags, and more memory for
+  the app itself. It keeps its sandbox (never 0.0.20's entitlements, which took it away), so its settings stay where
+  they were; the plain one is the way back.
+- **A web request from the phone gives every header** of its answer (0.0.25 gave five), so your agents see
+  cookies, caching and CORS as the phone got them.
+- **The iPhone app builds with a newer LLVM.** Since 0.0.25 one line of it stopped clang 19 and newer, whose `-Wextra`
+  reports a block called through another block's type: every .ipa so far was made with clang 18. Now each block is
+  called through its own type, so a computer's LLVM 23 builds it too.
+
 ## 0.0.25
 
 - **A terminal on your phone.** PocketGod has a shell of its own, the same on an iPhone and on Android, on its own

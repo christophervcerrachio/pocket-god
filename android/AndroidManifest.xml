@@ -16,11 +16,27 @@
   <uses-permission android:name="android.permission.RECORD_AUDIO" />
   <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <!-- (0.0.26) Its network (the Wi-Fi it is on and the networks around: Android shows their names only with Location
+       allowed), the Bluetooth devices around it (Android 12 and newer ask about nearby devices, and every Android about
+       Location: what a scan hears can tell where the phone is), an NFC tag held to it, and its steps (Android asks about
+       physical activity). -->
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+  <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+  <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+  <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+  <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
+  <uses-permission android:name="android.permission.NFC" />
+  <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
   <!-- An .apk one of your agents puts in Downloads, opened: the package installer is among the apps to pick. -->
   <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
   <uses-feature android:name="android.hardware.camera" android:required="false" />
   <uses-feature android:name="android.hardware.microphone" android:required="false" />
   <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+  <uses-feature android:name="android.hardware.wifi" android:required="false" />
+  <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
+  <uses-feature android:name="android.hardware.nfc" android:required="false" />
+  <uses-feature android:name="android.hardware.sensor.stepcounter" android:required="false" />
   <application
     android:label="PocketGod"
     android:icon="@mipmap/icon"

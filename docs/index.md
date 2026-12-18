@@ -19,7 +19,8 @@ over your private [Tailscale](https://tailscale.com) network. No cloud, no accou
 - **The fence** (Windows): every agent the phone uses runs at low trust with a write-restricted token, changing
   nothing outside one work folder, proven at each start.
 - **Your phone, for your agents, as far as you let them**: a terminal built into the app on its own folder, where the
-  phone is, its sensors, a web request, a photo you take, a recording, a notification: Off, Ask or On for each agent.
+  phone is, its sensors, its network, the Bluetooth devices and NFC tags around it, a web request, a photo you take, a
+  recording, a notification: Off, Ask or On for each agent.
 - **Seventeen worlds**: each palette is a 3D scene of its own behind the app (its sky, floor, ring and particles),
   ray-traced live on the phone.
 - **MIT licensed.**
@@ -37,7 +38,7 @@ over your private [Tailscale](https://tailscale.com) network. No cloud, no accou
   "description": "A phone app for the local LLMs and AI agents on your own computer, private over Tailscale.",
   "applicationCategory": "UtilitiesApplication",
   "operatingSystem": "iOS 16, Android 10",
-  "softwareVersion": "0.0.25",
+  "softwareVersion": "0.0.26",
   "license": "https://opensource.org/licenses/MIT",
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
   "codeRepository": "https://github.com/christophervcerrachio/pocket-god",

@@ -370,9 +370,10 @@ of them when the fence doesn't hold.
 
 **The phone's files** reach agents in the fence as tools of an MCP server: `fenced.py mcp`, started by each agent
 itself (as its settings say: command `<<python>>`, arguments `[<<fenced>>, "mcp"]`, environment
-`POCKET_GOD_DOOR: <<door>>`, `POCKET_GOD_TOOLS_KEY: <<tools_key>>`). Since 0.0.25 it offers twelve tools: the files,
-the phone's shell, and the phone itself (where it is, its sensors, a web request from it, a photo, a recording, a
-notification, opening a link or a file), each as far as that agent's levels in the app let it (Settings > Agents >
+`POCKET_GOD_DOOR: <<door>>`, `POCKET_GOD_TOOLS_KEY: <<tools_key>>`). Since 0.0.25 it offers twelve tools, fifteen
+since 0.0.26: the files, the phone's shell, and the phone itself (where it is, its sensors, its network, the
+Bluetooth devices and NFC tags around it, a web request from it, a photo, a recording, a notification, opening a link
+or a file), each as far as that agent's levels in the app let it (Settings > Agents >
 On this phone), each with its own wait (`phone.WAITS`). See `phone-files.md` and `phone-shell.md`.
 
 ### What agents need beyond the work folder

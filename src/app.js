@@ -4109,8 +4109,8 @@ function noteSettings(text) {
    and what that agent may do here (meta: {agent, agent_id, level, levels}; Settings > Agents > On this phone, kept on
    the computer, which refuses Off itself): (ok, text) as that agent reads it. Ask asks here first (askUser). */
 const TOOL_ITEM = { phone_list_files: 'files', phone_read_file: 'files', phone_write_file: 'files', phone_send_file: 'files',
-  phone_shell: 'terminal', phone_location: 'location', phone_sensors: 'sensors', phone_fetch: 'web', phone_photo: 'camera',
-  phone_record: 'microphone', phone_notify: 'notifications', phone_open: 'open' };
+  phone_shell: 'terminal', phone_location: 'location', phone_sensors: 'sensors', phone_network: 'network', phone_bluetooth: 'bluetooth',
+  phone_nfc: 'nfc', phone_fetch: 'web', phone_photo: 'camera', phone_record: 'microphone', phone_notify: 'notifications', phone_open: 'open' };
 const OUT_MOST = 100000;                           // (the most text agents get back from one request)
 function cut(text, most = OUT_MOST) {
   if (text.length <= most) return text;
@@ -4172,6 +4172,19 @@ async function phoneTool(tool, args, meta) {
     const a = await phoneFiles('sense', {}, 20000);
     return a.ok ? { ok: true, text: sensesText(a) } : { ok: false, text: a.text || 'The phone\'s sensors couldn\'t be read.' };
   }
+  if (tool === 'phone_network') {
+    const a = await phoneFiles('network', {}, 30000);
+    return a.ok ? { ok: true, text: networkText(a) } : { ok: false, text: a.text || 'The phone\'s network couldn\'t be read.' };
+  }
+  if (tool === 'phone_bluetooth') {
+    const seconds = Math.max(1, Math.min(30, Math.round(Number(args.seconds) || 8)));
+    const a = await phoneFiles('bluetooth', { seconds }, (seconds + 25) * 1000);
+    return a.ok ? { ok: true, text: bluetoothText(a, seconds) } : { ok: false, text: a.text || 'The phone couldn\'t look for Bluetooth devices.' };
+  }
+  if (tool === 'phone_nfc') {
+    const a = await phoneFiles('nfc', { why: plain(args.why, 120) || `${meta.agent || 'Your agent'} asks to read a tag` }, 90000);
+    return a.ok ? { ok: true, text: nfcText(a) } : { ok: false, text: a.text || 'No tag was read.' };
+  }
   if (tool === 'phone_fetch') return fetchFromPhone(args);
   if (tool === 'phone_notify') {
     const title = plain(args.title, 80), text = plain(args.text, 400);
@@ -4206,7 +4219,10 @@ function askWhat(tool, args) {
     case 'phone_send_file': return `Put ${p} here (${sizeText(Number(args.size) || 0)})`;
     case 'phone_shell': return `$ ${String(args.command || '')}`;
     case 'phone_location': return '';                 // (the title says it all: "... asks to know where this phone is")
-    case 'phone_sensors': return 'Its motion, compass, air pressure and battery';
+    case 'phone_sensors': return 'Its motion, compass, air pressure, steps and battery';
+    case 'phone_network': return '';                  // (the title says it: "... asks to see this phone's network and Wi-Fi")
+    case 'phone_bluetooth': return `For ${Math.max(1, Math.min(30, Math.round(Number(args.seconds) || 8)))} s`;
+    case 'phone_nfc': return plain(args.why, 120) || 'You hold a tag to the phone';
     case 'phone_fetch': return `${String(args.method || 'GET').toUpperCase()} ${args.url || ''}${args.save ? `, kept as ${args.save}` : ''}`;
     case 'phone_notify': return `\u201c${plain(args.title, 80)}\u201d ${plain(args.text, 120)}${Number(args.after) > 0 ? `, in ${waitWords(Math.round(Number(args.after)))}` : ''}`;
     case 'phone_open': return args.url ? String(args.url) : `${p}: your share list opens`;
@@ -4218,6 +4234,9 @@ const ITEMS = {
   terminal: { name: 'Terminal', asks: 'run a command here', icon: 'terminal' },
   location: { name: 'Location', asks: 'know where this phone is', icon: 'pin' },
   sensors: { name: 'Sensors and battery', asks: 'read this phone\'s sensors', icon: 'gauge' },
+  network: { name: 'Network and Wi-Fi', asks: 'see this phone\'s network and Wi-Fi', icon: 'wifi' },
+  bluetooth: { name: 'Bluetooth', asks: 'look for Bluetooth devices around you', icon: 'bluetooth' },
+  nfc: { name: 'NFC tags', asks: 'read an NFC tag', icon: 'nfc' },
   web: { name: 'Web requests', asks: 'make a web request from this phone', icon: 'globe' },
   camera: { name: 'Camera', asks: 'have a photo', icon: 'camera' },
   microphone: { name: 'Microphone', asks: 'record sound', icon: 'mic' },
@@ -4321,10 +4340,57 @@ function sensesText(a) {
   if (a.battery) lines.push(`Battery: ${a.battery.level >= 0 ? Math.round(a.battery.level * 100) + '%' : 'unknown'}, ${a.battery.state || 'unknown'}` + (a.battery.lowPower != null ? `; Low Power Mode ${a.battery.lowPower ? 'on' : 'off'}.` : '.'));
   if (a.light) lines.push(`Light: ${Math.round(a.light.lux)} lux.`);
   if (a.proximity) lines.push(`Proximity: ${a.proximity.near ? 'something near the screen' : 'nothing near the screen'}.`);
+  if (a.steps) lines.push(`Steps since ${a.steps.since || 'midnight'}: ${a.steps.steps}` + (a.steps.meters != null ? `, ${(a.steps.meters / 1000).toFixed(2)} km` : '') + (a.steps.floors != null ? `, ${a.steps.floors} floors up` : '') + '.');
+  if (a.activity) lines.push(`Moving now: ${a.activity}.`);
   if (a.storage) lines.push(`Storage: ${sizeText(a.storage.free)} free of ${sizeText(a.storage.total)}.`);
+  if (a.memory) lines.push(`Memory: ${sizeText(a.memory.total)} in the phone` + (a.memory.free != null ? `, ${sizeText(a.memory.free)} free` : '') + (a.memory.app != null ? `; PocketGod may use ${sizeText(a.memory.app)} more.` : '.'));
   if (a.device) lines.push(`Phone: ${[a.device.model, a.device.system].filter(Boolean).join(', ')}` + (a.thermal ? `; heat ${a.thermal}.` : '.'));
   if (a.missing && a.missing.length) lines.push(`Not on this phone, or not readable now: ${a.missing.join(', ')}.`);
   return lines.join('\n') || 'The phone said nothing of its sensors.';
+}
+/* The phone's network as agents read it: its connections and addresses, its Wi-Fi, its mobile network, what is around. */
+function networkText(a) {
+  const lines = [];
+  for (const f of a.interfaces || []) {
+    const kind = f.kind ? ` (${f.kind})` : '';
+    lines.push(`${f.name}${kind}: ${(f.addresses || []).map((x) => x.address + (x.prefix != null ? '/' + x.prefix : '')).join(', ') || 'no address'}${f.up === false ? ', down' : ''}.`);
+  }
+  const u = a.active;
+  if (u) lines.push(`In use now: ${u.kind}${u.interface ? ` (${u.interface})` : ''}${u.metered === false ? ', not metered' : u.metered ? ', metered' : ''}`
+    + (u.down > 0 ? `, about ${Math.round(u.down / 1000)} Mbit/s down and ${Math.round((u.up || 0) / 1000)} up` : '') + (u.dns && u.dns.length ? `; DNS ${u.dns.join(', ')}` : '') + '.');
+  const w = a.wifi;
+  if (w) {
+    if (w.ssid || w.bssid) lines.push(`Wi-Fi: ${w.ssid ? `\u201c${w.ssid}\u201d` : 'a network'}${w.bssid ? `, access point ${w.bssid}` : ''}${w.rssi != null ? `, signal ${w.rssi} dBm` : ''}${w.frequency ? `, ${w.frequency} MHz` : ''}${w.speed ? `, ${w.speed} Mbit/s` : ''}.`);
+    else if (w.why) lines.push(`Wi-Fi: ${w.why}`);
+  }
+  const m = a.mobile;
+  if (m) lines.push(`Mobile network: ${[m.operator, (m.kinds || []).join(' and '), m.country].filter(Boolean).join(', ') || 'none seen'}.`);
+  if (a.nearby && a.nearby.length) {
+    lines.push(`Wi-Fi networks around it (${a.nearby.length}):`);
+    for (const n of a.nearby.slice().sort((x, y) => y.rssi - x.rssi).slice(0, 60)) lines.push(`  ${n.ssid ? `\u201c${n.ssid}\u201d` : '(hidden)'} ${n.bssid || ''}, ${n.rssi} dBm, ${n.frequency} MHz${n.security ? ', ' + n.security : ''}${n.age > 30 ? `, heard ${n.age} s ago` : ''}`);
+  } else if (a.nearbyWhy) lines.push(`Wi-Fi networks around it: ${a.nearbyWhy}`);
+  if (a.missing && a.missing.length) lines.push(`Not readable here: ${a.missing.join('; ')}.`);
+  return lines.join('\n') || 'The phone said nothing of its network.';
+}
+function bluetoothText(a, seconds) {
+  const list = (a.devices || []).slice().sort((x, y) => (y.rssi || -999) - (x.rssi || -999));
+  if (!list.length) return `No Bluetooth devices heard in ${seconds} s${a.why ? ` (${a.why})` : ''}.`;
+  const lines = [`${list.length} Bluetooth device${list.length === 1 ? '' : 's'} heard in ${seconds} s (strongest first; RSSI in dBm, -40 is very near, -90 far):`];
+  for (const d of list.slice(0, 120)) {
+    const bits = [d.name ? `\u201c${d.name}\u201d` : '(no name)', d.id, `${d.rssi} dBm`];
+    if (d.tx != null) bits.push(`sends at ${d.tx} dBm`);
+    if (d.services && d.services.length) bits.push(`services ${d.services.join(' ')}`);
+    if (d.maker) bits.push(`maker data ${d.maker}`);
+    if (d.connectable === false) bits.push('not connectable');
+    lines.push('  ' + bits.join(', '));
+  }
+  return lines.join('\n');
+}
+function nfcText(a) {
+  const lines = [`A tag: ${[a.kind, a.id ? `identifier ${a.id}` : '', a.techs && a.techs.length ? `kinds ${a.techs.join(' ')}` : ''].filter(Boolean).join(', ') || 'read'}.`];
+  for (const r of a.records || []) lines.push(`  ${r.type || 'a record'}: ${r.text != null ? r.text : r.uri || r.data || ''}`);
+  if (!(a.records || []).length) lines.push('  No records on it (an empty tag, or one this phone reads only by its identifier).');
+  return lines.join('\n');
 }
 /* A web request made by the phone itself (its own Wi-Fi or mobile data): its answer as text, or kept in Downloads. */
 async function fetchFromPhone(args) {
@@ -4337,7 +4403,12 @@ async function fetchFromPhone(args) {
   const a = await phoneFiles('fetch', { url, method, headers, body: args.body == null ? '' : String(args.body), save, max: OUT_MOST + 1 }, 140000);
   if (!a.ok) return { ok: false, text: a.text || 'It couldn\'t be reached from the phone.' };
   const head = [`HTTP ${a.status} ${a.statusText || ''}`.trim()];
-  for (const k of Object.keys(a.headers || {})) if (/^(content-type|content-length|location|last-modified|etag)$/i.test(k)) head.push(`${k}: ${a.headers[k]}`);
+  let said = 0;
+  for (const k of Object.keys(a.headers || {}).sort()) {          // (all of them since 0.0.26: CORS, cookies, caching...)
+    const line = `${k}: ${a.headers[k]}`;
+    if ((said += line.length) > 16000) { head.push('(... more headers left out)'); break; }
+    head.push(line);
+  }
   if (a.url && a.url !== url) head.push(`(from ${a.url})`);
   if (save) return { ok: true, text: `${head.join('\n')}\n\nKept on the phone as ${a.saved || save} (${sizeText(Number(a.size) || 0)}).` };
   let bytes;

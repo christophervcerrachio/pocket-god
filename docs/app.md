@@ -39,12 +39,17 @@ the computer's address. Everything it asks for goes to that address: PocketGod's
   `pgFiles(id, answer)`: since 0.0.20, PocketGod's own folder (its Documents, On My iPhone › PocketGod), read in
   full, and its Downloads, the one place agents write (`phone-files.md`). Since 0.0.25 the same way: the shell's
   operations on them (`stat`, `get`, `mkdir`, `move`, `copy`, `trash`, `append`: `phone-shell.md`), and the phone
-  itself (`locate`, `sense`, `fetch`, `notify`, `open`: `phone-files.md`, "The phone itself").
+  itself (`locate`, `sense`, `fetch`, `notify`, `open`; since 0.0.26 `network`, `bluetooth`, `nfc`, and steps and
+  memory in `sense`: `phone-files.md`, "The phone itself"). CoreBluetooth, CoreNFC, CoreTelephony and
+  SystemConfiguration are loaded the first time they are asked for (`dlopen`), never linked, so the app starts as
+  before and on a phone without one of them.
 - The camera and the microphone (0.0.25): granted to the page from that address only (`webView:requestMediaCapture
   PermissionForOrigin:...`), after iOS's own question the first time (Info.plist's words, `build.md`); the camera's
   picture plays in the page (`allowsInlineMediaPlayback`).
 - In its sandbox, however it is installed (0.0.21): the app asks for no entitlements (`build.md`), so its settings
-  (`address`, `safe`) and its folder are its own on every iPhone.
+  (`address`, `safe`) and its folder are its own on every iPhone. Since 0.0.26 there are two .ipa files: that one,
+  and `PocketGod-<version>-TrollStore.ipa`, the same app signed with three entitlements only TrollStore can give it,
+  and still in its sandbox (TrollStore's build, below).
 - What it was built for (0.0.7): before the page runs, the app gives it `window.PG_DEVICE` = {model, system, tier},
   from its `Info.plist` (`PGModel`, `PGSystem`, `PGTier`: `devices.json`, at the build; `build.md`).
 - The start, watched (0.0.7). The page posts `{started: true}` once it has started (`guard.js`: app.js done, then two
@@ -192,6 +197,31 @@ own notice, and with no crash or memory report on the phone. Nothing the page us
 - **The paperclip** (0.0.6): a photo (4 at most) or a text file (6 at most, 300 kB each, UTF-8) with a message; a
   file went in the message as `[File: <name>]` and its text in a fenced block. 0.0.17: any kind, size and number
   (below, "What goes with a message").
+
+## In 0.0.26
+
+- **The terminal, whole** (`phone-shell.md`): bash's language (functions, arrays and tables, `local`, `case`,
+  `[[ ]]`, `for ((...))`, `select`, here-strings, `$'...'`, `<(...)`, jobs, traps, `set -euo pipefail`, every
+  `${...}` form, arithmetic), and 152 commands: `bc`, `factor`, `shuf`, `fold`, `fmt`, `comm`, `join`, `split`,
+  `cal`, `mktemp`, `dd`, `dig` and the rest, and the phone's own (`location`, `sensors`, `battery`, `network`,
+  `ifconfig`, `ip a`, `wifi`, `bluetooth`, `nfc`, `notify`).
+- **Every sensor**, for agents and in the terminal: the phone's network (`phone_network`), the Bluetooth devices
+  around it (`phone_bluetooth`), an NFC tag held to it (`phone_nfc`), and in `phone_sensors` steps, what it is doing
+  and memory (`phone-files.md`). Each agent's On this phone has three more rows: **Network and Wi-Fi**,
+  **Bluetooth**, **NFC tags**, Ask at first; the ask sheet: "\<agent> asks to see this phone's network and Wi-Fi",
+  "to look for Bluetooth devices around you" ("For 8 s"), "to read an NFC tag" (its why).
+- **TrollStore's build.** `PocketGod-<version>-TrollStore.ipa` is the plain app signed again (`build.md`) with three
+  entitlements, which TrollStore keeps and an Apple ID's signing can't give: `com.apple.developer.networking.wifi-info`
+  (iOS tells it the Wi-Fi's name and access point, with Location allowed for PocketGod),
+  `com.apple.developer.nfc.readersession.formats` (`NDEF`: reading tags), and
+  `com.apple.developer.kernel.increased-memory-limit` (more memory for the app itself: large files read and kept;
+  the page's own memory is WebKit's process, which it doesn't change). Never 0.0.20's (`no-sandbox`,
+  `platform-application`, `AppDataContainers`): with them the app lost its settings and its page stopped. So both
+  apps keep the same container, and either can replace the other with nothing lost; the plain one is the way back.
+  Installed over the plain one by TrollStore, the app's settings, chats and folder stay.
+- **iOS asks once**, in PocketGod's words, the first time it looks for Bluetooth devices
+  (`NSBluetoothAlwaysUsageDescription`) and counts steps (Motion & Fitness, `NSMotionUsageDescription`); a tag needs no
+  question: its sheet shows why (`NFCReaderUsageDescription`).
 
 ## In 0.0.25
 

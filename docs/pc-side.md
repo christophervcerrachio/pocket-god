@@ -190,7 +190,8 @@ or On, `{"files": "on", "location": "ask", ...}`).
 
 **On this phone** (0.0.25): every agent has one more, whatever its recipe declares: `phone`, a setting of the kind
 `levels` (`agents.PHONE`, added by `with_phone`), what it may use of the phone: Files, Terminal, Location, Sensors and
-battery, Web requests, Camera (Off or Ask only), Microphone, Notifications, Opening links and files
+battery, Network and Wi-Fi, Bluetooth, NFC tags (these three since 0.0.26), Web requests, Camera (Off or Ask only),
+Microphone, Notifications, Opening links and files
 (`phone-files.md`, What each agent may use). It is read at each request (`Desk.phone_call`), so a change never starts
 one again; its own agent holds its tools to it too. Always allow on the phone sends the same change.
 

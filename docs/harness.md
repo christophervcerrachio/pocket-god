@@ -53,7 +53,10 @@ every harness on the computer, when there is such a file.
 | `phone_send_file` | phone | A file of any kind from the computer (`from`, where it may read) into the phone's Downloads (`path`, left out: its own name), in parts of 2 MB (0.0.24) | 100 MB; one outside its read folders refused before anything is sent (`phone-files.md`) |
 | `phone_shell` | phone | A command line in the shell built into PocketGod on the phone (0.0.25), on `/Downloads` (written) and `/PocketGod` (read only); its folder kept from one call to the next (`phone-shell.md`) | 100 s; 100 kB back |
 | `phone_location` | phone | Where the phone is, once (0.0.25) | 30 s on the phone |
-| `phone_sensors` | phone | How it is held and moving, its compass, air pressure, battery, storage, which phone (0.0.25) | a second's reading |
+| `phone_sensors` | phone | How it is held and moving, its compass, air pressure, battery, storage, which phone (0.0.25); its steps and memory, and what an iPhone is doing (0.0.26) | a second's reading |
+| `phone_network` | phone | Its connections and addresses, the Wi-Fi it is on, its mobile network; on Android the connection in use and the Wi-Fi around it (0.0.26) | 40 s |
+| `phone_bluetooth` | phone | The Bluetooth Low Energy devices around it, heard for `seconds` (0.0.26) | 1 to 30 s |
+| `phone_nfc` | phone | One NFC tag held to the phone, with `why` shown (0.0.26; an iPhone needs PocketGod's TrollStore build) | a minute |
 | `phone_fetch` | phone | A web request made from the phone (0.0.25): `url`, `method`, `headers`, `body`; `save` keeps what came back in its Downloads | 100 kB back; 100 MB kept |
 | `phone_photo` | phone | A photo you take on the phone (0.0.25), sent to the computer; its path there comes back | you take it, or turn it down |
 | `phone_record` | phone | A recording on the phone (0.0.25), sent to the computer; its path there comes back | 1 to 120 s |

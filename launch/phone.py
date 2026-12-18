@@ -18,7 +18,8 @@ import threading
 import time
 
 TOOLS = ('phone_list_files', 'phone_read_file', 'phone_write_file', 'phone_send_file', 'phone_shell', 'phone_location',
-         'phone_sensors', 'phone_fetch', 'phone_photo', 'phone_record', 'phone_notify', 'phone_open')
+         'phone_sensors', 'phone_network', 'phone_bluetooth', 'phone_nfc', 'phone_fetch', 'phone_photo', 'phone_record',
+         'phone_notify', 'phone_open')
 LEVELS = ('off', 'ask', 'on')
 # What agents may use on the phone (0.0.25), each Off, Ask (the phone asks the user each time) or On, for each agent:
 # its name on the phone, its default, and the levels it can be (a photo is always taken by the user: Off or Ask).
@@ -27,6 +28,9 @@ ITEMS = {
     'terminal': ('Terminal', 'on', LEVELS),
     'location': ('Location', 'ask', LEVELS),
     'sensors': ('Sensors and battery', 'on', LEVELS),
+    'network': ('Network and Wi-Fi', 'ask', LEVELS),
+    'bluetooth': ('Bluetooth', 'ask', LEVELS),
+    'nfc': ('NFC tags', 'ask', LEVELS),
     'web': ('Web requests', 'ask', LEVELS),
     'camera': ('Camera', 'ask', ('off', 'ask')),
     'microphone': ('Microphone', 'ask', LEVELS),
@@ -35,30 +39,50 @@ ITEMS = {
 }
 TOOL_ITEM = {'phone_list_files': 'files', 'phone_read_file': 'files', 'phone_write_file': 'files',
              'phone_send_file': 'files', 'phone_shell': 'terminal', 'phone_location': 'location',
-             'phone_sensors': 'sensors', 'phone_fetch': 'web', 'phone_photo': 'camera', 'phone_record': 'microphone',
+             'phone_sensors': 'sensors', 'phone_network': 'network', 'phone_bluetooth': 'bluetooth', 'phone_nfc': 'nfc',
+             'phone_fetch': 'web', 'phone_photo': 'camera', 'phone_record': 'microphone',
              'phone_notify': 'notifications', 'phone_open': 'open'}
 # How long a request may wait for the phone's answer (seconds); one the phone asks the user about first, ASK_WAIT more
 # (the phone waits 60 s for an answer there).
-WAITS = {'phone_shell': 150, 'phone_location': 60, 'phone_sensors': 30, 'phone_fetch': 150, 'phone_photo': 300,
+WAITS = {'phone_shell': 150, 'phone_location': 60, 'phone_sensors': 30, 'phone_network': 40, 'phone_bluetooth': 70,
+         'phone_nfc': 100, 'phone_fetch': 150, 'phone_photo': 300,
          'phone_record': 300, 'phone_notify': 30, 'phone_open': 60}
 ASK_WAIT = 90
-# The tools 0.0.25 adds, as agents are told of them (harness.py and fenced.py list them so): what each does, and its
-# arguments ('?': may be left out).
+# The tools 0.0.25 and 0.0.26 add, as agents are told of them (harness.py and fenced.py list them so): what each does,
+# and its arguments ('?': may be left out).
 TOOL_INFO = {
     'phone_shell': (
-        "Run a command in the shell built into PocketGod on the user's phone (the phone, not the computer): ls, cd, "
-        'cat, head, tail, grep, find, wc, sort, uniq, cut, tr, sed, mkdir, cp, mv, rm, touch, echo, unzip, zip, '
-        'sha256sum, base64, curl, open and more (help lists them), with pipes (|), redirects (> >>) and && || ;. '
-        'Its folders: /Downloads, the one place it writes, and /PocketGod, PocketGod\'s own folder there (read only). '
-        'It starts in /Downloads and keeps its folder from one call to the next. rm moves things to PocketGod\'s '
-        'Trash there; curl asks as phone_fetch does, open as phone_open does.', {'command': 'string'}),
+        "Run a command line in the shell built into PocketGod on the user's phone (the phone, not the computer), "
+        "which speaks bash's language: pipes, redirects, && || ;, functions, arrays, case, [[ ]], for ((...)), "
+        '$((...)), here-strings, <(...), jobs (&, wait), traps, set -euo pipefail. 152 commands (help lists them): '
+        'ls, cd, cat, grep, sed, awk, find, sort, cut, tr, jq, bc, unzip, tar, sha256sum, base64, curl, dig and the '
+        "rest, and the phone's own: location, sensors, battery, network, ifconfig, wifi, bluetooth, nfc, notify "
+        "(each asks as its tool does). Its folders: /Downloads, the one place it writes, and /PocketGod, "
+        "PocketGod's own folder there (read only). It starts in /Downloads and keeps its folder from one call to the "
+        'next (its variables and functions too, while PocketGod stays open). rm moves things to PocketGod\'s Trash '
+        'there; curl and dig ask as phone_fetch does, open as phone_open does.', {'command': 'string'}),
     'phone_location': (
         "Where the user's phone is now: latitude, longitude, how close that is, altitude, speed and heading, from its "
         'GPS and networks. The phone may ask the user first.', {}),
     'phone_sensors': (
         "The user's phone's sensors now: how it is held and moving (tilt, turning, acceleration), its compass heading, "
-        'air pressure and relative altitude (barometer), battery level and charging, light and proximity where the '
-        'phone has them, its free storage, and which phone it is.', {}),
+        'air pressure and relative altitude (barometer), steps (an iPhone: steps, distance and floors since midnight, '
+        'and whether it is still, walking, running, cycling or in a vehicle; Android: steps since it started), battery '
+        'level and charging, light and proximity where the phone has them, its free storage and memory, how warm it '
+        'runs, and which phone it is.', {}),
+    'phone_network': (
+        "The user's phone's network now: each connection it has (Wi-Fi, mobile data, a VPN such as Tailscale) with its "
+        'addresses; the Wi-Fi it is on (name, the access point, signal) where the phone lets an app see it; its mobile '
+        "network (operator, kind: LTE, 5G...); and, on Android, the connection in use (metered or not, its speed and DNS "
+        'servers) and the Wi-Fi networks around it. The phone may ask the user first.', {}),
+    'phone_bluetooth': (
+        "The Bluetooth Low Energy devices around the user's phone: each one's name, identifier, signal strength (RSSI), "
+        "the services it offers and its maker's data, as heard over seconds (1 to 30; 8 when left out). The phone may "
+        'ask the user first.', {'seconds': 'integer?'}),
+    'phone_nfc': (
+        "Read an NFC tag with the user's phone: the phone shows why (one line: an iPhone in its own sheet, Android in a "
+        'note) and the user holds a tag to it within a minute; its records (text, links, data) come back, with its '
+        "identifier and kinds on Android. On an iPhone this needs PocketGod's TrollStore build.", {'why': 'string?'}),
     'phone_fetch': (
         "A web request made from the user's phone (its own Wi-Fi or mobile data, so it reaches the phone's local "
         'network too): url (http or https); method (GET when left out); headers (an object); body (text); save: '

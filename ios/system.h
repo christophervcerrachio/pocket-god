@@ -56,6 +56,15 @@ struct ifaddrs {
 };
 extern int getifaddrs(struct ifaddrs **list);
 extern void freeifaddrs(struct ifaddrs *list);
+/* (0.0.26) An address as text (arpa/inet.h: socklen_t is a 32-bit unsigned number). */
+extern const char *inet_ntop(int family, const void *address, char *text, uint32_t size);
+
+/* -- Frameworks loaded when first asked for (dlfcn.h): CoreBluetooth, CoreNFC, CoreTelephony, SystemConfiguration ---- */
+
+#define RTLD_LAZY 0x1
+#define RTLD_DEFAULT ((void *)-2)
+extern void *dlopen(const char *path, int mode);
+extern void *dlsym(void *handle, const char *symbol);
 
 /* -- WebKit -------------------------------------------------------------------------------------------------------- */
 
