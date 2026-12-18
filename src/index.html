@@ -31,6 +31,13 @@
   <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/></symbol>
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2.2"/><path d="M15.5 8.5V6.2a1.7 1.7 0 0 0-1.7-1.7H6.2a1.7 1.7 0 0 0-1.7 1.7v7.6a1.7 1.7 0 0 0 1.7 1.7h2.3"/></symbol>
   <symbol id="i-scan" viewBox="0 0 24 24"><path d="M4 8.5V6A2 2 0 0 1 6 4h2.5M15.5 4H18a2 2 0 0 1 2 2v2.5M20 15.5V18a2 2 0 0 1-2 2h-2.5M8.5 20H6a2 2 0 0 1-2-2v-2.5"/><rect x="8.2" y="8.2" width="3" height="3" rx=".5"/><rect x="12.8" y="12.8" width="3" height="3" rx=".5"/><path d="M12.8 8.2h3v3M8.2 12.8v3h3"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.2"/><path d="m7.5 10 2.5 2.2-2.5 2.2M12.5 15h4"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 20.5s-6-5.6-6-10.2a6 6 0 0 1 12 0c0 4.6-6 10.2-6 10.2z"/><circle cx="12" cy="10.3" r="2.2"/></symbol>
+  <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M4.5 16.5a8 8 0 1 1 15 0"/><path d="m12 13.5 3.5-4.5"/><circle cx="12" cy="14" r="1.2"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c2.4 2.4 3.4 5.2 3.4 8s-1 5.6-3.4 8c-2.4-2.4-3.4-5.2-3.4-8s1-5.6 3.4-8z"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9.2" y="3.8" width="5.6" height="10.4" rx="2.8"/><path d="M6.2 11.5a5.8 5.8 0 0 0 11.6 0M12 17.3v3"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.5 1.5H5z"/><path d="M10.2 20a2 2 0 0 0 3.6 0"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 14.5V4M8.5 7.5 12 4l3.5 3.5"/><path d="M8 10.5H6.5A1.5 1.5 0 0 0 5 12v6.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V12a1.5 1.5 0 0 0-1.5-1.5H16"/></symbol>
   <symbol id="i-retry" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.05-4.95"/><path d="M19.5 4.5v4h-4"/></symbol>
 </svg>
 
@@ -157,7 +164,7 @@
       </div>
       <div class="group" id="power"></div>
       <p class="foot" id="power-foot"></p>
-      <h2 class="section">This phone's files</h2>
+      <h2 class="section">This phone</h2>
       <div class="group" id="phone-files"></div>
       <p class="foot" id="phone-files-foot"></p>
       <h2 class="section">Advanced</h2>
@@ -225,6 +232,20 @@
       </div>
       <div class="group" id="ep-delete-group"><button id="ep-delete" class="row danger" type="button">Delete endpoint</button></div>
     </div>
+  </section>
+
+  <!-- The terminal (0.0.25): the shell built into PocketGod (src/shell.js), on this phone's files: what agents ran in it,
+       and a line to type your own -->
+  <section id="terminal" class="screen" hidden aria-label="Terminal">
+    <header class="bar">
+      <button class="back" type="button" data-back><svg aria-hidden="true"><use href="#i-back"/></svg><span>Settings</span></button>
+      <h1 class="small-title">Terminal</h1>
+      <button id="term-clear" class="text-button" type="button">Clear</button>
+    </header>
+    <div class="scroll" id="term-log" role="log" aria-label="What ran in this phone's shell"></div>
+    <form id="term-form" autocomplete="off">
+      <label class="term-line"><span id="term-where" class="term-where">/Downloads $</span><input id="term-input" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-label="A command for this phone's shell" placeholder="help"></label>
+    </form>
   </section>
 </div>
 
@@ -298,9 +319,55 @@
   </div>
 </section>
 
+<!-- One of your agents asking to use something on this phone (0.0.25): Allow, Always allow it, or Don't allow -->
+<section id="ask-sheet" class="sheet" hidden role="alertdialog" aria-modal="true" aria-labelledby="ask-title" aria-describedby="ask-what">
+  <div class="grabber"></div>
+  <div class="sheet-body ask-body">
+    <div class="ask-icon" id="ask-icon"></div>
+    <h2 id="ask-title" class="ask-title"></h2>
+    <p id="ask-what" class="ask-what"></p>
+    <p id="ask-note" class="foot"></p>
+  </div>
+  <div class="sheet-foot ask-foot">
+    <button id="ask-yes" class="wide" type="button">Allow</button>
+    <button id="ask-always" class="wide quiet" type="button">Always allow</button>
+    <button id="ask-no" class="wide quiet no" type="button">Don't allow</button>
+  </div>
+</section>
+
+<!-- A photo for one of your agents: the camera, on only once you open it -->
+<section id="camera-sheet" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="camera-title">
+  <div class="grabber"></div>
+  <header class="sheet-bar"><button id="camera-no" class="text-button quiet" type="button">Don't</button><h2 id="camera-title">Photo</h2><span></span></header>
+  <div class="sheet-body">
+    <p id="camera-why" class="ask-what"></p>
+    <div class="viewfinder" id="camera-frame"><video id="camera-video" playsinline muted autoplay hidden></video><img id="camera-still" alt="The photo taken" hidden><span class="vf-off"><svg aria-hidden="true"><use href="#i-camera"/></svg></span></div>
+    <p id="camera-note" class="foot" role="status"></p>
+  </div>
+  <div class="sheet-foot">
+    <button id="camera-take" class="wide" type="button"><span class="spinner" aria-hidden="true"></span><span class="label">Open the camera</span></button>
+    <button id="camera-again" class="wide quiet" type="button" hidden>Take another</button>
+  </div>
+</section>
+
+<!-- A recording for one of your agents: the microphone, on only while it records -->
+<section id="record-sheet" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="record-title">
+  <div class="grabber"></div>
+  <header class="sheet-bar"><button id="record-no" class="text-button quiet" type="button">Don't</button><h2 id="record-title">Recording</h2><span></span></header>
+  <div class="sheet-body">
+    <p id="record-why" class="ask-what"></p>
+    <div class="rec-face"><span class="rec-dot" aria-hidden="true"></span><span id="record-time" class="rec-time">0:00</span></div>
+    <p id="record-note" class="foot" role="status"></p>
+  </div>
+  <div class="sheet-foot">
+    <button id="record-go" class="wide" type="button"><span class="spinner" aria-hidden="true"></span><span class="label">Record</span></button>
+  </div>
+</section>
+
 <div id="shade" hidden></div>
 <script src="swatches.js"></script>
 <script src="scene.js"></script>
+<script src="shell.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

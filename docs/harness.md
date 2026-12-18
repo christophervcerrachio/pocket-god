@@ -51,6 +51,18 @@ every harness on the computer, when there is such a file.
 | `phone_read_file` | phone | A file on the phone, as text (else what it is) | 200 kB |
 | `phone_write_file` | phone | A text file on the phone, only in its Downloads | anywhere else is refused, by the phone |
 | `phone_send_file` | phone | A file of any kind from the computer (`from`, where it may read) into the phone's Downloads (`path`, left out: its own name), in parts of 2 MB (0.0.24) | 100 MB; one outside its read folders refused before anything is sent (`phone-files.md`) |
+| `phone_shell` | phone | A command line in the shell built into PocketGod on the phone (0.0.25), on `/Downloads` (written) and `/PocketGod` (read only); its folder kept from one call to the next (`phone-shell.md`) | 100 s; 100 kB back |
+| `phone_location` | phone | Where the phone is, once (0.0.25) | 30 s on the phone |
+| `phone_sensors` | phone | How it is held and moving, its compass, air pressure, battery, storage, which phone (0.0.25) | a second's reading |
+| `phone_fetch` | phone | A web request made from the phone (0.0.25): `url`, `method`, `headers`, `body`; `save` keeps what came back in its Downloads | 100 kB back; 100 MB kept |
+| `phone_photo` | phone | A photo you take on the phone (0.0.25), sent to the computer; its path there comes back | you take it, or turn it down |
+| `phone_record` | phone | A recording on the phone (0.0.25), sent to the computer; its path there comes back | 1 to 120 s |
+| `phone_notify` | phone | A notification on the phone, now or `after` seconds (0.0.25) | 7 days ahead |
+| `phone_open` | phone | A link opened on the phone, or a file in its folder in the share list (0.0.25: an app to install goes this way) | an install link refused |
+
+Each `phone_` tool is held to its levels for the phone (0.0.25: Settings > Agents > PocketGod > On this phone, `phone`
+in `agents.json`): Off refused here, Ask asked on the phone first (`phone-files.md`, What each agent may use). Its
+rules tell the model so: that the phone tools reach the phone, not the computer, within what you allow there.
 
 A tool that fails or is refused comes back to the model as `{"error": "..."}`, and the phone marks it with a cross.
 
@@ -114,13 +126,13 @@ Left out, the list is `agents.py`'s: what deletes a whole folder or drive in cmd
 
 The phone changes these in Settings > Agents (0.0.18; `pc-side.md`, What each agent may do): Commands and Web pages
 ("Ask about each one" or "Allow all": `commands` and `web` in `ask`), Its tools (`tools`), Commands it refuses
-(`refuses`) and Allow once waits (`wait`). Kept on the computer in `agents.json`, they win over its settings, from its
+(`refuses`), Allow once waits (`wait`), and (0.0.25) On this phone (`phone`: what its phone tools may use there). Kept on the computer in `agents.json`, they win over its settings, from its
 next run.
 
 ## The model a chat thinks with
 
 The phone may send, with a message, the endpoint to think with: `POST /v1/runs {"input", "session_id", "model":
-{"endpoint": "<id>"}}` (an id PocketGod has, else 404). The chat keeps it (`"model"` in its file) and the next
+{"endpoint": "\<id>"}}` (an id PocketGod has, else 404). The chat keeps it (`"model"` in its file) and the next
 messages use it; a chat without one uses the settings' `model`. New chat sends the models' own server when you pick
 a launcher's model (and starts that model first), or another model's server by its id.
 
@@ -164,7 +176,7 @@ The `harness` part of `pocket-god.json`:
 | `model` | The id of the endpoint it thinks with | the first model's server among the endpoints |
 | `read` | The folders it may read | your home folder |
 | `write` | The one folder anything it does may write to | (needed: without it, it is off) |
-| `tools` | The groups it has: `files`, `write`, `skills`, `web`, `commands` | all |
+| `tools` | The groups it has: `files`, `write`, `skills`, `web`, `commands`, `phone` | all |
 | `ask` | The groups that wait for Allow once | `commands`, `web` |
 | `steps` | The most tool calls one message may take (1 to 200) | 40 |
 | `rules` | Files whose text it keeps to | none |

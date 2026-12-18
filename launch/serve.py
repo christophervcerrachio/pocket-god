@@ -20,8 +20,10 @@ phone's way to this computer over Tailscale, and nothing else (no page here, no 
                           its commands asked about or allowed, its tools, the commands it refuses, how long Allow
                           once waits; kept in agents.json here. A fenced agent starts again with them once it is
                           idle (no request of the phone's on its way, no run of the phone's going).
-       /phone/next, /phone/answer   the phone takes the agents' requests for its files, and answers (phone.py).
-       /phone-tools/call  (the agents' key, not the phone's) agents in the fence ask for the phone's files.
+       /phone/next, /phone/answer   the phone takes the agents' requests for it, and answers (phone.py): its files,
+                          its shell, and (0.0.25) its location, sensors, web requests, camera, microphone,
+                          notifications, links and files opened, each agent held to what it may use there.
+       /phone-tools/call  (each fenced agent's own key, not the phone's) agents in the fence ask the phone.
        /ping              (no key needed) PocketGod's version, and whether the key sent is right.
        /pair              (0.0.18; no key needed: a pairing code instead) the phone key, for a code from the QR
                           code this window shows (keys.py): once, within its 10 minutes; after 5 wrong codes in
@@ -71,6 +73,7 @@ from models import Models                                                       
 from settings import Settings                                                        # noqa: E402
 from harness import Harness                                                          # noqa: E402
 from fence import Agent, Fence, FENCED                                               # noqa: E402
+import phone as phonefiles                                                           # noqa: E402
 from phone import Phone                                                              # noqa: E402
 from uploads import Uploads                                                          # noqa: E402
 import agents                                                                        # noqa: E402
@@ -137,7 +140,8 @@ class Desk:
         self.pair_misses = []                # (when wrong pairing codes came, the last 10 minutes)
         self.told = set()
         self.phone = Phone()
-        self.tools_key = secrets.token_hex(24)          # (for the agents' phone tools; made at each start, kept here)
+        self.tools_keys = {}                 # fenced agent id -> the key for its phone tools (0.0.25: one each, so the
+                                             # door knows who asks; made at each start, kept here)
         self.fence = Fence(self.settings, self.folder, say, ports=self.fence_ports)
         self.agents = {}                     # fenced agent id -> fence.Agent
         self.agents_lock = threading.Lock()
@@ -188,11 +192,21 @@ class Desk:
             out.append(('your model', port))
         return out
 
+    def tools_key(self, ident):
+        """The key a fenced agent's phone tools give the door: its own, so the door knows which agent asks."""
+        return self.tools_keys.setdefault(ident, secrets.token_hex(24))
+
+    def phone_call(self, who, tool, args, stop=None):
+        """A request to the phone from one of the agents (who: {'id', 'name'}), held to what it may do there
+        (Settings > Agents > On this phone: phone.py's levels, Off refused before the phone hears of it)."""
+        levels = phonefiles.levels_of(self.choices.of(who['id']).get('phone'))
+        return self.phone.call(tool, args, stop=stop, who=who, levels=levels)
+
     def agent_values(self, c, spec):
         slash = lambda p: str(p).replace('\\', '/')             # noqa: E731  (forward slashes: in YAML and JSON alike)
         return dict({'key': self.keys.made('fenced-' + spec['id']), 'write': slash(c['write']),
                      'skills': slash(self.settings.skills()), 'python': slash(sys.executable), 'fenced': slash(FENCED),
-                     'door': f'http://127.0.0.1:{PHONE_PORT}', 'tools_key': self.tools_key},
+                     'door': f'http://127.0.0.1:{PHONE_PORT}', 'tools_key': self.tools_key(spec['id'])},
                     **agents.texts(spec.get('settings') or {}, self.choices.of(spec['id'])))
 
     def keep_agents(self):
@@ -233,7 +247,7 @@ class Desk:
         c = self.settings.harness()
         if c and ident in (None, 'harness'):
             out.append({'id': 'harness', 'name': c['name'], 'own': True, 'now': 'next_answer',
-                        'settings': agents.view(agents.own(c), self.choices.of('harness'))})
+                        'settings': agents.view(agents.with_phone(agents.own(c)), self.choices.of('harness'))})
         f = self.settings.fence()
         for spec in (f['agents'] if f else []):
             if ident not in (None, spec['id']):
@@ -243,7 +257,8 @@ class Desk:
             if a and a.state == 'ready':
                 now = 'in_use' if a.values == self.agent_values(f, spec) else 'waiting'
             out.append({'id': spec['id'], 'name': spec['name'], 'own': False, 'now': now,
-                        'settings': agents.view(spec.get('settings') or {}, self.choices.of(spec['id']))})
+                        'settings': agents.view(agents.with_phone(spec.get('settings') or {}),
+                                                self.choices.of(spec['id']))})
         return out
 
     def set_agent(self, h, ident, body):
@@ -257,9 +272,9 @@ class Desk:
         f = self.settings.fence()
         spec = next((a for a in (f['agents'] if f else []) if a['id'] == ident), None)
         if ident == 'harness' and c:
-            decl, name = agents.own(c), c['name']
+            decl, name = agents.with_phone(agents.own(c)), c['name']
         elif spec:
-            decl, name = spec.get('settings') or {}, spec['name']
+            decl, name = agents.with_phone(spec.get('settings') or {}), spec['name']
         else:
             return h.send_json(404, {'error': {'type': 'not_found', 'message': f'PocketGod has no agent {ident}.'}})
         if ask.get('reset'):
@@ -277,10 +292,15 @@ class Desk:
             if s['kind'] == 'list':
                 gone, added = [x for x in was if x not in v], [x for x in v if x not in was]
                 what = '; '.join([f'added {x}' for x in added] + [f'took away {x}' for x in gone]) or 'the same'
+            elif s['kind'] == 'levels':
+                names = {x['id']: x['name'] for x in s['levels']}
+                what = ', '.join(f"{x['name']} {names[v[x['id']]]}" for x in s['items']
+                                 if v[x['id']] != was.get(x['id'])) or 'the same'
             else:
                 what = agents.words(s, v)
             say(f'{name}: {s["name"]}: {what} (the phone).'
-                + (' It starts again with this once it is idle.' if spec and ident in self.agents else ''))
+                + (' It starts again with this once it is idle.' if spec and ident in self.agents
+                   and s['id'] not in agents.PHONE else ''))
         return h.send_json(200, {'agent': self.agent_settings(ident)[0]})
 
     # ---- endpoints
@@ -559,16 +579,23 @@ class Desk:
         h.wfile.write(data)
 
     def phone_tools(self, h):
-        """A fenced agent asking for the phone's files (fenced.py mcp), with the key PocketGod gave it."""
+        """A fenced agent asking for the phone (fenced.py mcp), with the key PocketGod gave it alone: which agent it is,
+        so it is held to what it may do there (phone_call)."""
         given = h.headers.get('X-PocketGod-Tools-Key') or ''
         body = h.read_body()
-        if not secrets.compare_digest(given, self.tools_key):
+        f = self.settings.fence()
+        who = None
+        for spec in (f['agents'] if f else []):
+            mine = self.tools_keys.get(spec['id'])
+            if mine and secrets.compare_digest(given, mine):
+                who = {'id': spec['id'], 'name': spec['name']}
+        if not who:
             return h.send_json(401, {'error': {'type': 'key', 'message': 'Not one of the agents PocketGod started.'}})
         try:
             a = json.loads(body or b'{}')
         except ValueError:
             a = {}
-        ok, text = self.phone.call(str(a.get('tool') or ''), a.get('args') or {})
+        ok, text = self.phone_call(who, str(a.get('tool') or ''), a.get('args') or {})
         return h.send_json(200, {'ok': ok, 'text': text})
 
     def pass_agent(self, h, method, agent, path, query, body):

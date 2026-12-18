@@ -13,9 +13,9 @@ iPhone or Android                         the computer (over Tailscale)
 |  chats, the model, the    |             |                   /e/<id>/... an endpoint (its key)    |
 |  ring behind (src/), in   |             |                   /e/harness/... its own agent (here)  |
 |  the palette picked       |             |                   /e/<agent>/... agents in the fence   |
-|  the phone's files: read  | <---------- |                   /phone/... the agents' requests for  |
-|  what you let, write only |             |                     the phone's files                  |
-|  in Downloads             |             |                   /models...  the launchers            |
+|  the phone's files, its   | <---------- |                   /phone/... the agents' requests for  |
+|  shell, and the phone     |             |                     the phone, as far as you let each  |
+|  itself as you let them   |             |                   /models...  the launchers            |
 +---------------------------+             |                   /skills, /media, /status             |
         |                                 |  the fence (Windows): every agent's work sandboxed,    |
         +---- an endpoint added on the -->|    writing only its work folder, proven at each start  |
@@ -30,7 +30,8 @@ iPhone or Android                         the computer (over Tailscale)
 | [endpoints.md](endpoints.md) | The two kinds of endpoint (a model's server, or agents with chats and runs), what PocketGod asks of each |
 | [harness.md](harness.md) | PocketGod's own agent: the loop, the tools, what it may read and write, asking first, its chats |
 | [fence.md](fence.md) | The fence: every agent's work at low trust with a write-restricted token, its proof at each start, agents run inside it |
-| [phone-files.md](phone-files.md) | Your phone's files for the agents: what they can do, how a request travels, iPhone and Android |
+| [phone-files.md](phone-files.md) | Your phone for the agents: its files, what each agent may use (Off, Ask or On), the phone itself (where it is, its sensors, a web request, a photo, a recording, a notification, opening), how a request travels, iPhone and Android |
+| [phone-shell.md](phone-shell.md) | The terminal built into PocketGod: its folders, its commands, what it may do, its limits, the Terminal screen |
 | [app.md](app.md) | The app: the iPhone shell, the screens, chats with agents and models, what is kept on the phone |
 | [android.md](android.md) | The Android app: what it does, installing it, how it is built, its key |
 | [building.md](building.md) | Building the page, the iPhone app and the Android app from source |

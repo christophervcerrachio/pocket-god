@@ -335,7 +335,7 @@ one: its home in the work folder, its own settings written there, its own key.
 In `start`, `env` and the files' text, these are filled in inside the fence: `<<port>>` (a free port, picked there),
 `<<key>>` (a key PocketGod made for it and keeps), `<<home>>`, `<<write>>`, `<<skills>>`, `<<python>>` (the Python
 PocketGod runs on), `<<fenced>>` (`fenced.py`), `<<door>>` (`http://127.0.0.1:8095`) and `<<tools_key>>` (for the
-phone's files, below). Paths come with forward slashes (they work in YAML and JSON alike, and on Windows). And
+phone, below: since 0.0.25 a key of that agent's own, made at each start). Paths come with forward slashes (they work in YAML and JSON alike, and on Windows). And
 (0.0.18) `<<setting:ID>>`, each of its `settings`: what the phone may change of it, in its recipe's words
 (`pc-side.md`, What each agent may do); one its `settings` don't declare is left as it is, and the window says so.
 
@@ -370,7 +370,10 @@ of them when the fence doesn't hold.
 
 **The phone's files** reach agents in the fence as tools of an MCP server: `fenced.py mcp`, started by each agent
 itself (as its settings say: command `<<python>>`, arguments `[<<fenced>>, "mcp"]`, environment
-`POCKET_GOD_DOOR: <<door>>`, `POCKET_GOD_TOOLS_KEY: <<tools_key>>`). See `phone-files.md`.
+`POCKET_GOD_DOOR: <<door>>`, `POCKET_GOD_TOOLS_KEY: <<tools_key>>`). Since 0.0.25 it offers twelve tools: the files,
+the phone's shell, and the phone itself (where it is, its sensors, a web request from it, a photo, a recording, a
+notification, opening a link or a file), each as far as that agent's levels in the app let it (Settings > Agents >
+On this phone), each with its own wait (`phone.WAITS`). See `phone-files.md` and `phone-shell.md`.
 
 ### What agents need beyond the work folder
 

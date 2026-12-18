@@ -388,11 +388,11 @@ button.row:active, .model:active { background: var(--fill2); }
 
 /* ---- glass: every panel over the scene */
 .glass, .chat-row, .group, .notice, .status-card, .tool, .approval, .md, .fold > button, .fold .body, .note, #box,
-.pop, .bar.scrolled, #composer, .empty .say, .jump {
+.pop, .bar.scrolled, #composer, .empty .say, .jump, .term-item, .term-empty, .term-day, #terminal .bar {
   background: radial-gradient(130% 95% at var(--sheen-x) var(--sheen-y), var(--sheen), transparent 58%), var(--glass);
   border: 1px solid var(--glass-line); border-bottom-color: var(--glass-low);
   box-shadow: var(--glass-shadow); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); }
-.bar.scrolled { border-width: 0 0 1px; }
+.bar.scrolled, #terminal .bar { border-width: 0 0 1px; }
 #composer { border-width: 1px 0 0; border-radius: 0; }
 .list { display: flex; flex-direction: column; gap: 8px; margin: 6px 12px 0; }
 .chat-row { border-radius: var(--r-l); }
@@ -813,3 +813,76 @@ button.row:active, .model:active { background: var(--fill2); }
 .folder-row .st-text, .folder-pick .st-text { gap: 2px; }
 .folder-row .nm, .folder-pick .nm { overflow-wrap: anywhere; }
 .where { font-size: .765rem; line-height: 1.3; color: var(--label2); overflow-wrap: anywhere; }
+
+/* ---- one of your agents asking to use something on this phone, the camera and the microphone for one (0.0.25) */
+.ask-body { align-items: center; text-align: center; padding: 6px 20px 4px; }
+.ask-icon { width: 56px; height: 56px; border-radius: 16px; display: grid; place-items: center; background: var(--tint-soft);
+            color: var(--tint); margin-top: 6px; flex: none; }
+.ask-icon svg { width: 30px; height: 30px; }
+.ask-title { margin: 4px 0 0; font-size: 1.12rem; font-weight: 600; line-height: 1.3; }
+.ask-what { margin: 2px 16px 0; padding: 10px 12px; border-radius: var(--r-m); background: var(--fill2); font-family: var(--mono);
+            font-size: .82rem; line-height: 1.4; color: var(--label); overflow-wrap: anywhere; white-space: pre-wrap; text-align: left;
+            max-height: 30vh; overflow-y: auto; }
+.ask-body .ask-what { align-self: stretch; margin: 2px 0 0; }
+.ask-body .foot { margin: 2px 4px 0; text-align: center; }
+.ask-foot { gap: 10px; }
+.wide.quiet { background: var(--fill); color: var(--tint); box-shadow: none; }
+.wide.quiet.no { color: var(--red); }
+/* (0.0.25's newcomer's pass: the camera sheet as tall as a sheet may be in every step, up to the status bar as a
+   camera is, and the viewfinder under its words, from the top: neither moves as its keys and its line change) */
+#camera-sheet, #camera-sheet.tall { max-height: none; height: calc(var(--app-h) - var(--safe-t)); }
+#camera-sheet .sheet-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#camera-sheet #camera-why { flex: none; margin-bottom: 14px; }
+#record-note { min-height: 2.7em; }             /* (two lines, before and while it records: the sheet stays where it is) */
+.viewfinder { position: relative; width: min(calc(100% - 32px), 36vh); margin: 0 auto; border-radius: var(--r-l); overflow: hidden;
+              background: #05070d; flex: none; }
+.viewfinder::before { content: ""; display: block; padding-top: 133.33%; }
+.viewfinder video, .viewfinder img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.viewfinder .vf-off { position: absolute; inset: 0; display: grid; place-items: center; color: rgba(255, 255, 255, .42); }
+.viewfinder .vf-off svg { width: 44px; height: 44px; }
+.viewfinder.live .vf-off { display: none; }
+.rec-face { display: flex; align-items: center; justify-content: center; gap: 14px; padding: 18px 0 8px; }
+.rec-dot { width: 14px; height: 14px; border-radius: 50%; background: var(--label3); flex: none; }
+#record-sheet.live .rec-dot { background: #ff453a; animation: rec 1.2s ease-in-out infinite; }
+@keyframes rec { 50% { opacity: .3; } }
+.rec-time { font-family: var(--mono); font-size: 2.2rem; font-weight: 300; font-variant-numeric: tabular-nums; }
+
+/* ---- what each agent may use on this phone (Settings > Agents > its screen): Off, Ask, On, each beside its name */
+.level-row { gap: 10px; }
+.level-row .nm { flex: 1; min-width: 0; }
+.seg { display: inline-flex; flex: none; padding: 2px; border-radius: 9px; background: var(--fill); }
+.seg-b { min-height: 32px; min-width: 46px; padding: 0 10px; border-radius: 7px; font-size: .882rem; color: var(--label); }
+.seg-b.on { background: var(--raised); box-shadow: 0 1px 3px rgba(0, 0, 0, .22); font-weight: 600; }
+.seg-b:active:not(.on) { background: var(--fill2); }
+
+/* ---- the Terminal: what ran in this phone's shell, and a line to type one */
+#terminal { background-color: var(--veil-chat); }
+#terminal::after { display: none; }
+#term-log { padding: 6px calc(12px + var(--safe-r)) 14px calc(12px + var(--safe-l)); font-family: var(--mono); font-size: .8rem;
+            line-height: 1.45; }
+/* (0.0.25's newcomer's pass: each command on the glass, as every panel over the scene is, so its words have the
+   palette's contrast; the title shown from the start, as the screen has no large one) */
+#terminal .small-title { opacity: 1; }
+.term-empty { margin: 22px 0 0; padding: 14px 16px; border-radius: var(--r-l); text-align: center; color: var(--label2);
+              font-family: -apple-system, system-ui, sans-serif; font-size: .9rem; }
+.term-day { display: table; margin: 16px auto 2px; padding: 2px 10px; border-radius: var(--r-pill); color: var(--label2);
+            font-size: .72rem; }
+.term-item { margin: 8px 0 0; padding: 8px 12px 10px; border-radius: var(--r-m); }
+.term-who { color: var(--label3); font-size: .72rem; }
+.term-who span { margin-left: 6px; }
+.term-item.mine .term-who { color: var(--tint); }
+.term-cmd { display: block; width: 100%; padding: 2px 0; text-align: left; color: var(--label); font: inherit; white-space: pre-wrap;
+            overflow-wrap: anywhere; }
+.term-cmd:active { background: var(--fill2); }
+.term-cwd { color: var(--cyan); }
+.term-out { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--label2); font: inherit; }
+.term-out.term-err { color: var(--red); }
+.term-code { color: var(--red); font-size: .72rem; }
+#term-form { padding: 6px calc(10px + var(--safe-r)) calc(6px + var(--safe-b)) calc(10px + var(--safe-l)); background: var(--bar);
+             border-top: .5px solid var(--sep); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); }
+.term-line { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border-radius: var(--r-pill);
+             background: var(--panel); border: .5px solid var(--sep); font-family: var(--mono); }
+.term-where { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--cyan); font-size: .85rem; }
+#term-input { flex: 1; min-width: 0; margin: 0; padding: 0; border: 0; outline: none; background: none; color: var(--label);
+              font-family: var(--mono); font-size: 1rem; }
+#term-form.busy .term-line { opacity: .55; }

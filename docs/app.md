@@ -37,7 +37,12 @@ the computer's address. Everything it asks for goes to that address: PocketGod's
   are asked for or started afresh.
 - This phone's files (0.0.6): the page asks `postMessage({files: {id, op, ...}})` and the app answers
   `pgFiles(id, answer)`: since 0.0.20, PocketGod's own folder (its Documents, On My iPhone › PocketGod), read in
-  full, and its Downloads, the one place agents write (`phone-files.md`).
+  full, and its Downloads, the one place agents write (`phone-files.md`). Since 0.0.25 the same way: the shell's
+  operations on them (`stat`, `get`, `mkdir`, `move`, `copy`, `trash`, `append`: `phone-shell.md`), and the phone
+  itself (`locate`, `sense`, `fetch`, `notify`, `open`: `phone-files.md`, "The phone itself").
+- The camera and the microphone (0.0.25): granted to the page from that address only (`webView:requestMediaCapture
+  PermissionForOrigin:...`), after iOS's own question the first time (Info.plist's words, `build.md`); the camera's
+  picture plays in the page (`allowsInlineMediaPlayback`).
 - In its sandbox, however it is installed (0.0.21): the app asks for no entitlements (`build.md`), so its settings
   (`address`, `safe`) and its folder are its own on every iPhone.
 - What it was built for (0.0.7): before the page runs, the app gives it `window.PG_DEVICE` = {model, system, tier},
@@ -188,6 +193,37 @@ own notice, and with no crash or memory report on the phone. Nothing the page us
   file went in the message as `[File: <name>]` and its text in a fenced block. 0.0.17: any kind, size and number
   (below, "What goes with a message").
 
+## In 0.0.25
+
+- **A terminal on the phone** (Settings > This phone > Terminal; agents: `phone_shell`): the shell built into
+  PocketGod (`src/shell.js`), the same on both phones, on the two folders agents share: `/Downloads`, the one place
+  it writes, and `/PocketGod`, read only; nearly a hundred commands (ls, cat, grep, sed, awk, find, unzip, curl and
+  the rest), pipes and redirections. Every line run on the phone is shown there, agents' and your own, newest last,
+  with the field to type yours at the foot. `phone-shell.md`.
+- **The phone, for agents, as far as you let each one**: where it is, its sensors and battery, a web request made
+  from the phone, a photo you take, a recording, a notification, a link or a file opened (`phone-files.md`). Each
+  agent's screen has **On this phone**: a row for each, Off, Ask or On (the camera Off or Ask: a photo is always
+  yours to take). Usual: files, terminal, sensors and notifications On; the rest Ask.
+- **The ask sheet**: for a request whose level is Ask, a sheet rises over whatever is open, with its icon:
+  "\<agent> asks to know where this phone is" (or to use PocketGod's files, run a command here, read this phone's
+  sensors, make a web request from this phone, record sound, show you a notification, open something on this phone),
+  what it asks in a line (the command, the address, the path; none for where the phone is), where to say what it may
+  do without asking (Settings ›
+  Agents › \<agent> › On this phone), and Allow, Always allow \<agent>, Don't allow. Put away, or a minute with no
+  answer, is a no; a new request puts the last one away.
+- **The camera sheet** ("Photo for \<agent>"), up to the status bar as a camera is: why it asks (its words, quoted),
+  the viewfinder, Open the camera (the camera turns on only then), Take photo, then Send to \<agent> or Take another;
+  Don't at the top. Neither the sheet nor its viewfinder moves from step to step. The photo goes to the computer as a
+  message's photos do, and its path there to its agent. **The recording sheet** ("Recording for \<agent>"): why, the
+  time recorded against the time asked (0:04 / 0:10), Record (at once when its level is On), then Stop and send, its
+  line saying it stops by itself at the time asked; Don't at the top.
+- **This phone** (Settings; "This phone's files" before): Downloads, PocketGod, then the Terminal's row (the last
+  line run, who ran it: "\<agent>: unzip -l App.ipa", or "Its shell, for agents and for you" before any), and under them
+  that what else each agent may use here is in its settings, under Agents.
+- **An app handed over as a file**: to install an app, agents send its .ipa or .apk to Downloads and open it; the
+  share list (Android: its list of apps) comes up for you to pick TrollStore, or the package installer. An install
+  link is refused, and says to do that instead.
+
 ## In 0.0.24
 
 - **A chat deleted stays deleted.** A chat kept by its agent on the computer is deleted there by that agent; before, a
@@ -197,7 +233,7 @@ own notice, and with no crash or memory report on the phone. Nothing the page us
   `"deleted": false`. Now the chat is shown nowhere from the moment it is deleted, and noted on the phone as one to
   delete (`deleting`) until its agent says it has (deleted, or no such chat: its own `session_not_found`): asked at
   once and then each time the chats are listed, a run of it this phone follows stopped first. While one waits, a line
-  under the chats says so ('"Weekend hike plan" is deleted here; <its agent> deletes it on the computer as soon as
+  under the chats says so ('"Weekend hike plan" is deleted here; \<its agent> deletes it on the computer as soon as
   it can.'). A chat kept on the phone (a model's) deleted while its answer is still being written stops it, and that
   answer never saves it again. PocketGod's own agent answers a chat it doesn't have with `session_not_found` too.
 - **Power saving that saves.** "Still" is now the phone held still, however it is tilted: held a moment (a second,
@@ -317,12 +353,12 @@ own notice, and with no crash or memory report on the phone. Nothing the page us
     command twice, in the row and in a card under it, and kept the card after the answer.
   - A message that didn't go: "Not sent: couldn't reach the computer. Is Tailscale on, here and there?" (`notSent()`;
     `errorText()` adds ", so ... didn't happen" only where nothing else says it), its sign on the line of its words,
-    Try again under them. A message waiting: its sign beside "Sends when <model> is ready" (0.0.16's sign sat on a line
+    Try again under them. A message waiting: its sign beside "Sends when \<model> is ready" (0.0.16's sign sat on a line
     of its own, in the type of a readout).
   - The model sheet: while a start or stop asked from here shows its steps, no row says Running or Starting (its
     steps say it), and "The computer got it" shows its time only when it took a second or more (0.0.16: "0.1s"
     beside the steps' "0:00"). A model loading that wasn't started from here: its row says Loading; the line over
-    the models says only "It loads in about a minute." (`modelLook().more`; 0.0.16: "<model> is loading (about a
+    the models says only "It loads in about a minute." (`modelLook().more`; 0.0.16: "\<model> is loading (about a
     minute).").
   - The status card when something is wrong: its name on a line of its own, what to do under it, its button under
     both. Settings' computer row: its name and Try again on one line, its line under them. While the computer can't
@@ -379,7 +415,7 @@ one place, one way to each action:
 - A chat: the box says "Message" (the bar names who it is with). Its sheet: the model one row to tap, Rename only
   once the name is changed.
 - The model sheet: no line saying what the running model's row says.
-- The chats: whose each chat is, only when they aren't all one endpoint's, and as "<name> ·", not "<name>:" (which
+- The chats: whose each chat is, only when they aren't all one endpoint's, and as "\<name> ·", not "\<name>:" (which
   read as if that agent had said the line after it).
 - No line saying to tap what is a button or a row already ("Tap for what it found"), nor what a button says ("Start
   one to chat" beside Start). The fence's sheet never says its state twice (its lead under the headline's line).
@@ -389,12 +425,12 @@ one place, one way to each action:
 
 - **Chats** (the first screen): Settings and New chat at the top; the status card (below: the one thing to know
   now, or the model, with Start when none runs; a tap opens the model sheet); every chat, newest first, from every
-  endpoint, each with its name, when, and how it began, after "<endpoint> ·" only when the chats are more than one
+  endpoint, each with its name, when, and how it began, after "\<endpoint> ·" only when the chats are more than one
   endpoint's (shimmering rows while they come). Pull the list
   down to look again. Swipe a row left for Rename and Delete (Delete asks once more, "Sure?", then the row folds
   away); the row's words get narrower rather than covered. A chat deleted stays deleted (0.0.24: In 0.0.24, above),
   with a line under the chats while its agent on the computer is still to delete it.
-- **A chat**: back (or swipe from the left edge), the chat's name and who it is with ("<agent> · <model>", the
+- **A chat**: back (or swipe from the left edge), the chat's name and who it is with ("\<agent> · \<model>", the
   model's light beside it; a tap opens the chat's sheet), New chat. Under the bar, the strip (below) when something
   is in the way or the chat's model is coming up. Your messages on the right in blue, each saying what became of it
   (Sending, Sent, Sends when ... is ready, Not sent with Try again); the other side's turns: each step's thinking
@@ -402,7 +438,7 @@ one place, one way to each action:
   tools, below), each tool as one line (what it ran, its time and a spinner, then a tick or a cross) that opens to
   what came back, the answer in a bubble, in Markdown (code with Copy, links to Safari, pictures shown), waiting with
   three dots, growing as it is written, Copy under it when done; when your agent asks before a risky command, its
-  question inside the tool's row ("<name> wants to run this on the computer", why, the whole command, Allow once,
+  question inside the tool's row ("\<name> wants to run this on the computer", why, the whole command, Allow once,
   Deny; the row glows until answered), the row saying "Waiting for you" where its spinner and time would be (0.0.16:
   it spun and counted before, as if it already ran); Allow once starts it, its time from then; Deny marks it Denied;
   either way the question folds away (0.0.17); a note when a run stops or fails. New, at the foot, when more came below where you
@@ -415,7 +451,7 @@ one place, one way to each action:
   your computer shares or you added (PocketGod's own among them when it is on); "None" (the model alone) only when
   there is no agent at all. Model: the models PocketGod starts, by their launchers' names, the one running saying so;
   for PocketGod's own agent also the other models' servers PocketGod shares; for None, any model's server. The button
-  says what happens: "Start chat", or "Start <model> and chat" / "Switch to <model> and chat" when the model picked
+  says what happens: "Start chat", or "Start \<model> and chat" / "Switch to \<model> and chat" when the model picked
   isn't running (then it asks "Switch anyway?" while the running one is busy). Then the chat opens at once, as soon
   as the computer says it got it: the strip shows the model coming up, and a message written meanwhile waits for it.
   The last picks are picked again.
@@ -433,8 +469,8 @@ one place, one way to each action:
 - **Settings**: Computer: how it is ("Connected" alone; or what is wrong, with Try again), its address
   (Change), the fence's row, and Models (the model sheet; the one running by name, else how many); the phone key
   (Save key once a new one is typed; it checks it and says so); Colors (the swatch picked is marked: its name isn't
-  over them again); Power saving (0.0.19: a switch; `In 0.0.19`); this phone's files (0.0.20: PocketGod's folder and its Downloads, each with where the Files app
-  shows it, nothing to choose: `phone-files.md`); under Advanced, Endpoints;
+  over them again); Power saving (0.0.19: a switch; `In 0.0.19`); This phone (0.0.20: PocketGod's folder and its Downloads, each with where the Files app
+  shows it, nothing to choose: `phone-files.md`; 0.0.25: the Terminal); under Advanced, Endpoints;
   the app's version and PocketGod's on the computer. Agents (0.0.18), under the phone key: a row for each, what its
   commands do (`In 0.0.18`).
   0.0.15 took out what Settings said twice: the version and the models' count under Connected, the palette's name, a
@@ -443,12 +479,20 @@ one place, one way to each action:
   with a line under it from its declaration. A pick or a wait: radios (Commands: "Ask about risky ones" or "Ask about
   each one", and "Allow all"; Allow once waits: 1 minute, 5 minutes, 15 minutes, 1 hour). Its tools: a switch each.
   Commands it refuses: each in a row with a red button to take it away, then a field, "Add one, like *git push*",
-  with Add (Return adds too; the field empties, for another). Under them, when the changes count: "<agent> starts
+  with Add (Return adds too; the field empties, for another). Under them, when the changes count: "\<agent> starts
   again with these once it isn't working on anything: nothing it is doing is cut off." while a fenced agent waits for
-  that, then nothing; "<agent> uses these from its next start." for one not running; "In use from its next answer."
+  that, then nothing; "\<agent> uses these from its next start." for one not running; "In use from its next answer."
   for PocketGod's own. "Use the usual settings", shown once anything differs from them, asks "Tap again to use the
   usual settings", then takes the changes away. One with nothing declared says running PocketGod's setup on the
-  computer brings them from its recipe.
+  computer brings them from its recipe. Every agent's ends with **On this phone** (0.0.25): a row for each thing of
+  the phone's it may use, its name, and Off, Ask, On side by side (the camera Off and Ask); a tap sends it,
+  and it holds from that agent's next request, with no new start (`phone-files.md`).
+- **The Terminal** (0.0.25; Settings > This phone > Terminal): what ran in the phone's shell, by day, each line with
+  who ran it and when, its folder and the command (a tap puts it back in the field), what it wrote, what it said
+  wrong in red, its exit code when it failed; Clear at the top; the field at the foot after its folder, "help" in it
+  while empty (`phone-shell.md`).
+- **The ask sheet, the camera sheet, the recording sheet** (0.0.25): over whatever is open when one of the agents asks (`In
+  0.0.25`, above). Each has no grip and no Done: its keys answer it.
 - **Endpoints**: those PocketGod on the computer shares (its own agent among them) and those added here, each lit as
   it answers: a tap opens one; Add an endpoint, at the end of the list, adds one (0.0.15: the one way; the + in the
   bar is gone). Under them, what an endpoint is, said once. The models' own server is not among them: you choose
@@ -566,7 +610,7 @@ restarted: it starts again from nothing. A file waiting its turn shows its size;
 ("33% of 9.0 MB") and a bar along its foot.
 
 A message sent before its files are there waits under its bubble, "Sending its files · 42%", and goes once they are
-all there. One that didn't go: "Not sent: <name> didn't reach the computer." with Try again. Its agent reads the
+all there. One that didn't go: "Not sent: \<name> didn't reach the computer." with Try again. Its agent reads the
 words, then a line for each file:
 
 ```

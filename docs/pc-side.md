@@ -33,8 +33,8 @@ never read: `fence.md`), `phone.py` (the phone's files: `phone-files.md`), `setu
 | `/e/<agent>/<path>` | Any agent PocketGod started in the fence, through its relay (`fence.md`) |
 | `GET /agents` (0.0.18) | What the phone may change of each agent (below, What each agent may do): `{"agents": [{"id", "name", "own", "now", "settings": [{"id", "kind", "name", "about", "value", "default", "changed", and "picks" or "switches"}]}]}`, its own agent first (`id` `harness`). `now`: `in_use`; `waiting`, a fenced agent the phone changed, until it is idle; `next_start`, one not running; `next_answer`, its own agent |
 | `POST /agents/<id> {"setting", "value"}`, or `{"reset": true}` (0.0.18) | One change, kept in `agents.json` (below), or all of that agent's taken away: `{"agent": ...}` as `GET /agents` lists it. A value it can't take: `400 bad_value`, nothing kept; no such agent or setting: `404`. The window says each change |
-| `GET /phone/next`, `POST /phone/answer {"id", "ok", "text"}` | The phone takes the agents' requests for its files, one at a time (held 25 s when there is none), and answers (`phone-files.md`) |
-| `POST /phone-tools/call {"tool", "args"}` | (the agents' tools key, `X-PocketGod-Tools-Key`, not the phone's) agents in the fence ask for the phone's files: the phone's answer comes back |
+| `GET /phone/next`, `POST /phone/answer {"id", "ok", "text"}` | The phone takes the agents' requests for it, one at a time (held 25 s when there is none), and answers (`phone-files.md`); since 0.0.25 each carries who asks (`agent`, `agent_id`) and its levels there (`level`, `levels`) |
+| `POST /phone-tools/call {"tool", "args"}` | (a tools key, `X-PocketGod-Tools-Key`, not the phone's: since 0.0.25 one for each agent in the fence, so the key says which agent asks) agents in the fence ask for the phone's files, its shell and the phone itself, as far as each may (`phone-files.md`): the phone's answer comes back; one it may not use is refused here (`403`, its words saying where to change it) |
 
 `/status` also has `fence` (whether it holds, what its proof found, the paths outside the work folder the agents'
 settings let it change: `fence.md`), each endpoint's `fenced`, and
@@ -102,10 +102,10 @@ its recipe names, and which the fence fills with its files at each start and nev
   entry is still on a folder only an administrator may change (0.0.13, once): "The fence needs an administrator,
   once ...", and the `fence-admin.cmd` to double-click.
 - Before each agent first starts in the fence after each setup (0.0.14): the folders it runs from that were given your
-  read and run rights ("<name>: you were given read and run rights on N of the folders it runs from ..."), the paths
-  outside the work folder its settings let the fence change ("<name>: your settings let the fence change N paths
-  outside the work folder too ..."), and anything refused ("<name>: not done: ..."). One whose links can't be
-  made: "<name> (in the fence) would not start: ...".
+  read and run rights ("\<name>: you were given read and run rights on N of the folders it runs from ..."), the paths
+  outside the work folder its settings let the fence change ("\<name>: your settings let the fence change N paths
+  outside the work folder too ..."), and anything refused ("\<name>: not done: ..."). One whose links can't be
+  made: "\<name> (in the fence) would not start: ...".
 
 ## What it finds by itself (`discover.py`)
 
@@ -184,8 +184,15 @@ tools it has, the commands it refuses, and how long Allow once waits. What each 
 says how, with an example): its own agent's there (Commands and Web pages, "Ask about each one" or "Allow all"; Its
 tools; Commands it refuses; Allow once waits: 1, 5 or 15 minutes, or an hour), their defaults its settings'
 (`harness.md`); a fenced agent's by its recipe, carried by the setup into its entry (`fence.agents[].settings`,
-`setup.md`). A setting is one of four kinds: `pick` (one of its picks), `switches` (which are on), `list` (lines of
-words, at most 100 of 200 characters), `seconds` (one of its picks).
+`setup.md`). A setting is one of five kinds: `pick` (one of its picks), `switches` (which are on), `list` (lines of
+words, at most 100 of 200 characters), `seconds` (one of its picks), and (0.0.25) `levels` (each of its items Off, Ask
+or On, `{"files": "on", "location": "ask", ...}`).
+
+**On this phone** (0.0.25): every agent has one more, whatever its recipe declares: `phone`, a setting of the kind
+`levels` (`agents.PHONE`, added by `with_phone`), what it may use of the phone: Files, Terminal, Location, Sensors and
+battery, Web requests, Camera (Off or Ask only), Microphone, Notifications, Opening links and files
+(`phone-files.md`, What each agent may use). It is read at each request (`Desk.phone_call`), so a change never starts
+one again; its own agent holds its tools to it too. Always allow on the phone sends the same change.
 
 What the phone changes is kept in `agents.json` (above), never in `pocket-god.json`, and wins over the defaults;
 "Use the usual settings" on the phone takes that agent's changes away. Its own agent takes them at its next run. A
@@ -203,7 +210,7 @@ it waits). Then it starts it again, and the window says so:
 12:41 My agent (in the fence): answering.
 ```
 
-Only the phone's key changes them: the agents' tools key is turned away, and no agent in the fence can read this
+Only the phone's key changes them: the agents' tools keys are turned away, and no agent in the fence can read this
 folder.
 
 ## Starting and stopping models

@@ -11,8 +11,10 @@
     fenced.py relay     Starts one agent inside the fence (its program, settings files, environment), waits until its
                         API answers, then passes requests to it from its input and the answers back on its output,
                         one JSON line a frame, several at once (relay.md in docs/fence.md).
-    fenced.py mcp       The phone's files as tools for agents (an MCP server on its input and output): it asks
-                        PocketGod's door, which asks the phone.
+    fenced.py mcp       The phone as tools for agents (an MCP server on its input and output): its files, its shell,
+                        and (0.0.25) its location, sensors, web requests, camera, microphone, notifications, links
+                        and files opened; it asks PocketGod's door, which holds each agent to what it may use there
+                        and asks the phone.
 
 Its environment comes from fence.py: TEMP, the home folders and the like point into the work folder. Standard library
 only.
@@ -367,7 +369,7 @@ class Relay:
                 pass
 
 
-# ---- the phone's files, as tools (MCP, on standard input and output)
+# ---- the phone, as tools (MCP, on standard input and output)
 
 PHONE_TOOLS = [
     {'name': 'phone_list_files', 'description': "List a folder on the user's phone: PocketGod's own folder there "
@@ -388,6 +390,23 @@ PHONE_TOOLS = [
 ]
 SEND_MOST = 100 * 1024 * 1024    # (as phone.py: the biggest file sent to the phone, and the bytes of one part)
 SEND_PART = 2 * 1024 * 1024
+
+
+def _more_tools():
+    """The tools 0.0.25 adds (the phone's shell, location, sensors, web requests, camera, microphone, notifications,
+    and opening links and files), as phone.py tells of them, in MCP's words; with how long each may wait (the door's
+    wait for it, and the user's answer on the phone)."""
+    import phone as phonefiles
+    out = []
+    for name, (text, params) in phonefiles.TOOL_INFO.items():
+        props = {k: {'type': v.rstrip('?')} for k, v in params.items()}
+        out.append({'name': name, 'description': text, 'inputSchema': {
+            'type': 'object', 'properties': props, 'required': [k for k, v in params.items() if not v.endswith('?')]}})
+    return out, {name: phonefiles.wait_for(name, 'ask') + 15 for name in phonefiles.TOOLS}
+
+
+MORE_TOOLS, WAITS = _more_tools()
+PHONE_TOOLS += MORE_TOOLS
 
 
 def mcp():
@@ -459,7 +478,7 @@ def ask_door(door, key, name, args):
     req = urllib.request.Request(door.rstrip('/') + '/phone-tools/call', data=data, method='POST',
                                  headers={'Content-Type': 'application/json', 'X-PocketGod-Tools-Key': key})
     try:
-        with urllib.request.urlopen(req, timeout=90) as r:
+        with urllib.request.urlopen(req, timeout=WAITS.get(name, 90)) as r:
             a = json.loads(r.read())
         return bool(a.get('ok')), str(a.get('text') or '')
     except Exception as e:  # noqa: BLE001

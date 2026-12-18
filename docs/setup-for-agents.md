@@ -166,7 +166,7 @@ PocketGod and shown in the window:
 1. `python --version` is 3.10 or newer; `tailscale status` shows this computer and the phone.
 2. A model server answers `GET http://127.0.0.1:<port>/v1/models`.
 3. `python launch/serve.py` (or `play.cmd`) is running in a window the user leaves open; its window shows "Found a
-   model server" (or the settings name one) and "<name> answering".
+   model server" (or the settings name one) and "\<name> answering".
 4. `curl http://127.0.0.1:8095/ping` answers with PocketGod's version.
 5. `tailscale serve status` shows `/pocket-god` to `127.0.0.1:8095` (the user runs that one command as administrator:
    ask them to; don't work around it).
@@ -181,13 +181,13 @@ PocketGod and shown in the window:
 | The phone: "Can't reach your computer" | Tailscale is off on one of them, or Serve doesn't hand `/pocket-god` on (step 3) |
 | The phone: "PocketGod isn't running" | The window was closed: open it again |
 | The phone: "The phone key is wrong" | Type the one the window showed; `new key` in the window makes another |
-| The window: "<name> isn't answering" | That model server isn't running on that port |
+| The window: "\<name> isn't answering" | That model server isn't running on that port |
 | The window: "Nothing new answers on the usual ports here" | Start the model server, then type `find`; or add it to the settings by hand |
 | The window: "Tailscale Serve doesn't hand /pocket-god to PocketGod yet" | Run the command it shows, as administrator |
 | The window: "The fence is NOT ready" | It says what a program inside could write; agents stay off until it holds (`fence.md`) |
 | The window: "The fence needs an administrator, once" | Windows wouldn't let PocketGod open a folder to the fence. Ask the user to double-click the `fence-admin.cmd` it names and say Yes when Windows asks (only they can); PocketGod goes on by itself |
 | The phone shows "Not fenced" | It runs outside the fence: start it inside (`fence.agents`), or set `"required": false` |
-| The window: "<name> (in the fence) didn't start", its last lines saying a file or folder was refused (`[WinError 5]`, `Access is denied`, a module not found) | Its own programs need something outside the work folder: the folders it runs from (`reads`), its packages where it looks for them (`links`), a lock or lease in its install (`writes`). Add what its lines name to its settings (`fence.md`, "What agents need beyond the work folder"); the window lists what was done |
-| The window: "<name> (in the fence) would not start: ... is there, and is not a link to ..." | Something else is at the place one of its `links` names: move it away, or name another place |
+| The window: "\<name> (in the fence) didn't start", its last lines saying a file or folder was refused (`[WinError 5]`, `Access is denied`, a module not found) | Its own programs need something outside the work folder: the folders it runs from (`reads`), its packages where it looks for them (`links`), a lock or lease in its install (`writes`). Add what its lines name to its settings (`fence.md`, "What agents need beyond the work folder"); the window lists what was done |
+| The window: "\<name> (in the fence) would not start: ... is there, and is not a link to ..." | Something else is at the place one of its `links` names: move it away, or name another place |
 | A program run inside stops at once with `<its path>: permission denied`, exit code 1 (clang, ld64.lld: LLVM's tools), though it starts outside | It asks Windows for its own path's long form, which the fence can't give below a folder it may not list. Give its folder a drive letter in that agent's `drives` (0.0.22, from its recipe) and start it from the letter (`L:\bin\clang.exe`): `fence.md`, "Programs that stop as they start" |
-| The window: "<name>: L: not made: ..." | That letter is already something else on this computer (left as it is), or its folder isn't there: name another letter, or free it (`subst L: /d` for one made with `subst`) |
+| The window: "\<name>: L: not made: ..." | That letter is already something else on this computer (left as it is), or its folder isn't there: name another letter, or free it (`subst L: /d` for one made with `subst`) |

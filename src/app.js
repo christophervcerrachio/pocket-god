@@ -918,6 +918,8 @@ function closeSheet(now) {
   if (!sheet) return;
   const s = $(sheet);
   if (sheet === 'model-sheet' && modelTimer) { clearInterval(modelTimer); modelTimer = null; }
+  if (sheet === 'ask-sheet') askGone();                                  // (swiped away, or another over it: no)
+  if (sheet === 'camera-sheet' || sheet === 'record-sheet') mediaGone();
   sheet = null;
   $('shade').classList.remove('on');
   if (now) { s.hidden = true; $('shade').hidden = true; return; }
@@ -951,7 +953,7 @@ $('shade').onclick = () => closeSheet();
 for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => closeSheet();
 for (const s of document.querySelectorAll('.sheet')) {
   let y0 = null;
-  const grip = [s.querySelector('.grabber'), s.querySelector('.sheet-bar')];
+  const grip = [s.querySelector('.grabber'), s.querySelector('.sheet-bar')].filter(Boolean);   // (an ask has no bar)
   for (const g of grip) {
     g.addEventListener('touchstart', (ev) => { y0 = ev.touches[0].clientY; s.style.transition = 'none'; }, { passive: true });
     g.addEventListener('touchmove', (ev) => { if (y0 != null) s.style.transform = `translateY(${Math.max(0, ev.touches[0].clientY - y0)}px)`; }, { passive: true });
@@ -3460,6 +3462,25 @@ function drawAgent() {
           b.onclick = () => setAgent(a, s, on ? s.value.filter((x) => x !== w.id) : s.value.concat([w.id]));
           g.append(b);
         }
+      } else if (s.kind === 'levels') {               // (0.0.25: what it may use on this phone, each Off, Ask or On)
+        for (const it of s.items) {
+          const v = (s.value || {})[it.id];
+          const r = el('div', 'row level-row', `<span class="nm">${esc(it.name)}</span>`);
+          const seg = el('div', 'seg');
+          seg.setAttribute('role', 'radiogroup');
+          seg.setAttribute('aria-label', it.name);
+          for (const lv of it.levels) {
+            const nm = (s.levels.find((x) => x.id === lv) || {}).name || lv;
+            const b = el('button', 'seg-b' + (lv === v ? ' on' : ''), esc(nm));
+            b.type = 'button';
+            b.setAttribute('role', 'radio');
+            b.setAttribute('aria-checked', String(lv === v));
+            b.onclick = () => { if (lv !== v) setAgent(a, s, Object.assign({}, s.value, { [it.id]: lv })); };
+            seg.append(b);
+          }
+          r.append(seg);
+          g.append(r);
+        }
       } else if (s.kind === 'list') {
         for (const line of s.value) {
           const r = el('div', 'row line-row', `<code>${esc(line)}</code>`);
@@ -4043,10 +4064,10 @@ function folderRow(name, where, value) {
   if (value) row.append(el('span', 'value', esc(value)));
   return row;
 }
-/* This phone's files (0.0.20): on every phone, PocketGod's own folder, which agents read in full, and its Downloads,
-   the one place they write; nothing else is shared, and nothing is asked. On an iPhone (installed by TrollStore or
-   signed with an Apple ID alike) it is On My iPhone › PocketGod in the Files app; on Android, the place called
-   PocketGod in Android's Files app and file picker. */
+/* This phone (0.0.20's files; 0.0.25's Terminal): on every phone, PocketGod's own folder, which agents read in full,
+   and its Downloads, the one place they write; nothing else is shared. On an iPhone (installed by TrollStore or signed
+   with an Apple ID alike) it is On My iPhone › PocketGod in the Files app; on Android, the place called PocketGod in
+   Android's Files app and file picker. Then the Terminal: the shell built into PocketGod, on those two. */
 function drawPhoneFiles() {
   const box = $('phone-files');
   const foot = $('phone-files-foot');
@@ -4059,9 +4080,17 @@ function drawPhoneFiles() {
   const g = grants || {};
   box.append(folderRow('Downloads', (g.downloads && g.downloads.where) || (IOS ? 'On My iPhone › PocketGod › Downloads' : 'PocketGod › Downloads'), 'Write'));
   box.append(folderRow('PocketGod', (g.folder && g.folder.where) || (IOS ? 'On My iPhone › PocketGod' : 'Its own place in Android\'s Files app'), 'Read'));
+  const last = termLog[termLog.length - 1];
+  const t = el('button', 'row folder-row', `${icon('terminal')}<span class="st-text"><span class="nm">Terminal</span><span class="where">${esc(last
+    ? `${last.who === 'you' ? 'You' : last.who}: ${plain(last.cmd, 40)}` : 'Its shell, for agents and for you')}</span></span><svg aria-hidden="true" class="chev"><use href="#i-next"/></svg>`);
+  t.type = 'button';
+  t.id = 'go-terminal';
+  t.onclick = openTerminal;
+  box.append(t);
   if (!foot.dataset.hold) {                          // (what the app just said stays its 5 s: noteSettings)
     foot.className = 'foot';
     foot.textContent = 'Agents on the computer read PocketGod\'s folder and write only in its Downloads, while PocketGod is open on this phone. '
+      + 'What else each may use here is in its settings, under Agents. '
       + (IOS ? 'To give them a file, put it in PocketGod\'s folder in the Files app.'
         : 'To give them a file, save or copy it to PocketGod in Android\'s Files app or in any app\'s file picker.');
   }
@@ -4075,10 +4104,45 @@ function noteSettings(text) {
   clearTimeout(noteSettings.timer);
   noteSettings.timer = setTimeout(() => { delete n.dataset.hold; drawPhoneFiles(); }, 5000);
 }
-/* One of the agents' requests for this phone's files: (ok, text) as that agent reads it. */
-async function phoneTool(tool, args) {
+/* One of the agents' requests for this phone (0.0.25: its files, its shell, its location and sensors, a web request
+   made from it, a photo, a recording, a notification, something opened), as the computer passes it on with who asks
+   and what that agent may do here (meta: {agent, agent_id, level, levels}; Settings > Agents > On this phone, kept on
+   the computer, which refuses Off itself): (ok, text) as that agent reads it. Ask asks here first (askUser). */
+const TOOL_ITEM = { phone_list_files: 'files', phone_read_file: 'files', phone_write_file: 'files', phone_send_file: 'files',
+  phone_shell: 'terminal', phone_location: 'location', phone_sensors: 'sensors', phone_fetch: 'web', phone_photo: 'camera',
+  phone_record: 'microphone', phone_notify: 'notifications', phone_open: 'open' };
+const OUT_MOST = 100000;                           // (the most text agents get back from one request)
+function cut(text, most = OUT_MOST) {
+  if (text.length <= most) return text;
+  const head = Math.floor(most * 0.7);
+  return `${text.slice(0, head)}\n(... ${text.length - most} characters left out ...)\n${text.slice(text.length - (most - head))}`;
+}
+/* Where a path agents give goes on the phone: "Downloads/<name>", as the computer's phone_path has it. */
+function inDownloads(p) {
+  p = String(p || '').trim().replace(/\\/g, '/').replace(/^\/+/, '');
+  if (!p) return '';
+  if (p.split('/')[0] === 'Downloads') return p === 'Downloads' ? '' : p;
+  return p.includes('/') ? null : 'Downloads/' + p;
+}
+const sendsAllowed = new Map();                    // (a file being put here in parts: asked once, at its first part)
+async function phoneTool(tool, args, meta) {
   if (!native) return { ok: false, text: 'PocketGod is open in a browser on the phone, which can\'t reach its files.' };
-  const path = String((args || {}).path || '').replace(/^\/+/, '');
+  args = args || {};
+  meta = meta || {};
+  const item = TOOL_ITEM[tool];
+  if (!item) return { ok: false, text: `No phone tool ${tool}.` };
+  const level = meta.level || (meta.levels || {})[item] || 'on';        // (an older computer says nothing: as before)
+  const who = meta.agent || 'Your agent';
+  if (level === 'off') return { ok: false, text: `${who} may not use this phone's ${ITEMS[item].name.toLowerCase()}: it is off for it (Settings > Agents > On this phone).` };
+  const path = String(args.path || '').replace(/^\/+/, '');
+  if (level === 'ask' && tool !== 'phone_photo' && tool !== 'phone_record') {
+    const key = tool === 'phone_send_file' ? `${meta.agent_id}|${path}` : '';
+    if (!(key && Number(args.part) > 0 && sendsAllowed.get(key) > Date.now())) {
+      const yes = await askUser(meta, item, askWhat(tool, args));
+      if (!yes) return { ok: false, text: yes === null ? 'No answer on the phone within a minute: it wasn\'t done.' : 'Not allowed on the phone: it wasn\'t done.' };
+      if (key) sendsAllowed.set(key, Date.now() + 10 * 60000);
+    }
+  }
   if (tool === 'phone_list_files') {
     const a = await phoneFiles('list', { path });
     if (!a.ok) return { ok: false, text: a.text || 'It couldn\'t be listed.' };
@@ -4091,20 +4155,401 @@ async function phoneTool(tool, args) {
     return { ok: true, text: a.kind === 'text' ? a.text : `Not text: a ${a.type || 'file'} of ${a.size} bytes.` };
   }
   if (tool === 'phone_write_file') {
-    const a = await phoneFiles('write', { path, text: String((args || {}).content || '') });
+    const a = await phoneFiles('write', { path, text: String(args.content || '') });
     return { ok: !!a.ok, text: a.text || (a.ok ? 'Written.' : 'It couldn\'t be written.') };
   }
   if (tool === 'phone_send_file') {                // (0.0.24: one part of a file of any kind, its bytes in base64)
-    const g = args || {};
-    const a = await phoneFiles('put', { path, data: String(g.data || ''), part: Number(g.part) || 0,
-      parts: Number(g.parts) || 1, size: Number.isFinite(Number(g.size)) ? Number(g.size) : -1 }, 60000);
+    const a = await phoneFiles('put', { path, data: String(args.data || ''), part: Number(args.part) || 0,
+      parts: Number(args.parts) || 1, size: Number.isFinite(Number(args.size)) ? Number(args.size) : -1 }, 60000);
     return { ok: !!a.ok, text: a.text || (a.ok ? 'Written.' : 'It couldn\'t be written.') };
   }
+  if (tool === 'phone_shell') return runShell(meta, String(args.command || ''));
+  if (tool === 'phone_location') {
+    const a = await phoneFiles('locate', {}, 45000);
+    return a.ok ? { ok: true, text: placeText(a) } : { ok: false, text: a.text || 'The phone couldn\'t tell where it is.' };
+  }
+  if (tool === 'phone_sensors') {
+    const a = await phoneFiles('sense', {}, 20000);
+    return a.ok ? { ok: true, text: sensesText(a) } : { ok: false, text: a.text || 'The phone\'s sensors couldn\'t be read.' };
+  }
+  if (tool === 'phone_fetch') return fetchFromPhone(args);
+  if (tool === 'phone_notify') {
+    const title = plain(args.title, 80), text = plain(args.text, 400);
+    if (!title && !text) return { ok: false, text: 'A notification needs a title or a text.' };
+    const after = Math.max(0, Math.min(7 * 86400, Math.round(Number(args.after) || 0)));
+    const a = await phoneFiles('notify', { title: title || 'PocketGod', text, after, from: meta.agent || '' }, 20000);
+    return { ok: !!a.ok, text: a.text || (a.ok ? (after ? `Set for ${new Date(Date.now() + after * 1000).toLocaleString()}.` : 'Shown.') : 'It couldn\'t be shown.') };
+  }
+  if (tool === 'phone_open') {
+    if (args.url) {
+      const url = String(args.url).trim();
+      if (PGShell.installLink(url)) return { ok: false, text: 'Refused: to hand over an app, send its .ipa or .apk with phone_send_file, then open the file (phone_open with its path): the user picks the app in the share list.' };
+      if (!/^[a-z][a-z0-9+.-]*:/i.test(url)) return { ok: false, text: 'A link needs its kind, like https:, mailto: or tel:.' };
+      const a = await phoneFiles('open', { url }, 20000);
+      return { ok: !!a.ok, text: a.text || (a.ok ? `Opened on the phone: ${url}` : 'The phone has nothing that opens it.') };
+    }
+    if (!path) return { ok: false, text: 'Name a file (path: Downloads/<name>) or a link (url).' };
+    const a = await phoneFiles('open', { path }, 20000);
+    return { ok: !!a.ok, text: a.ok ? `The share list is open on the phone for ${path}: the user picks the app to open it in.` : a.text || 'It couldn\'t be opened.' };
+  }
+  if (tool === 'phone_photo') return takePhoto(meta, plain(args.why, 160));
+  if (tool === 'phone_record') return recordSound(meta, Math.max(1, Math.min(120, Math.round(Number(args.seconds) || 10))), plain(args.why, 160), level);
   return { ok: false, text: `No phone tool ${tool}.` };
 }
+/* What each agent asks, in a line read on the phone before saying yes. */
+function askWhat(tool, args) {
+  const p = String(args.path || '');
+  switch (tool) {
+    case 'phone_list_files': return `List ${p || 'its folders'}`;
+    case 'phone_read_file': return `Read ${p}`;
+    case 'phone_write_file': return `Write ${p}`;
+    case 'phone_send_file': return `Put ${p} here (${sizeText(Number(args.size) || 0)})`;
+    case 'phone_shell': return `$ ${String(args.command || '')}`;
+    case 'phone_location': return '';                 // (the title says it all: "... asks to know where this phone is")
+    case 'phone_sensors': return 'Its motion, compass, air pressure and battery';
+    case 'phone_fetch': return `${String(args.method || 'GET').toUpperCase()} ${args.url || ''}${args.save ? `, kept as ${args.save}` : ''}`;
+    case 'phone_notify': return `\u201c${plain(args.title, 80)}\u201d ${plain(args.text, 120)}${Number(args.after) > 0 ? `, in ${waitWords(Math.round(Number(args.after)))}` : ''}`;
+    case 'phone_open': return args.url ? String(args.url) : `${p}: your share list opens`;
+  }
+  return tool;
+}
+const ITEMS = {
+  files: { name: 'Files', asks: 'use PocketGod\'s files', icon: 'folder' },
+  terminal: { name: 'Terminal', asks: 'run a command here', icon: 'terminal' },
+  location: { name: 'Location', asks: 'know where this phone is', icon: 'pin' },
+  sensors: { name: 'Sensors and battery', asks: 'read this phone\'s sensors', icon: 'gauge' },
+  web: { name: 'Web requests', asks: 'make a web request from this phone', icon: 'globe' },
+  camera: { name: 'Camera', asks: 'have a photo', icon: 'camera' },
+  microphone: { name: 'Microphone', asks: 'record sound', icon: 'mic' },
+  notifications: { name: 'Notifications', asks: 'show you a notification', icon: 'bell' },
+  open: { name: 'Opening links and files', asks: 'open something on this phone', icon: 'share' },
+};
+
+// ---- asking you, here: one request at a time, a minute to answer; Always makes it On for that agent
+
+let asking = null;                                 // {resolve, timer}
+function askUser(meta, item, what) {
+  if (asking) asking.resolve(false);
+  const who = meta.agent || 'Your agent';
+  return new Promise((resolve) => {
+    const done = (v) => { if (!asking || asking.resolve !== finish) return; clearTimeout(asking.timer); asking = null; closeSheet(); resolve(v); };
+    const finish = (v) => done(v);
+    asking = { resolve: finish, timer: setTimeout(() => done(null), 60000) };
+    $('ask-icon').innerHTML = icon(ITEMS[item].icon);
+    $('ask-title').textContent = `${who} asks to ${ITEMS[item].asks}`;
+    $('ask-what').textContent = what;
+    $('ask-what').hidden = !what;
+    $('ask-note').textContent = `Settings \u203a Agents \u203a ${who} \u203a On this phone says what it may do here without asking.`;
+    label($('ask-always'), `Always allow ${who}`);
+    $('ask-always').hidden = !meta.agent_id;
+    $('ask-yes').onclick = () => { buzz('success'); done(true); };
+    $('ask-no').onclick = () => { buzz('select'); done(false); };
+    $('ask-always').onclick = () => { buzz('success'); alwaysAllow(meta, item); done(true); };
+    openSheet('ask-sheet');
+    buzz('warning');
+  });
+}
+/* The sheet put away some other way (swiped down, another opened over it): no. */
+function askGone() { if (asking) asking.resolve(false); }
+async function alwaysAllow(meta, item) {
+  if (!meta.levels) meta.levels = {};
+  meta.levels[item] = 'on';                        // (its shell's own levels too, for the rest of this request)
+  const r = await call(null, 'POST', `/agents/${encodeURIComponent(meta.agent_id)}`, { setting: 'phone', value: Object.assign({}, meta.levels) });
+  if (r.ok && r.data && r.data.agent && agentsNow) {
+    const k = agentsNow.findIndex((a) => a.id === meta.agent_id);
+    if (k >= 0) agentsNow[k] = r.data.agent;
+  }
+}
+
+// ---- the shell (src/shell.js): one session for each agent, its folder kept between requests, and one for you
+
+const shells = {};
+const termLog = store.get('terminal', []);         // [{at, who, cwd, cmd, out, err, code}]: what ran here, newest last
+function shellFor(meta) {
+  const id = meta.agent_id || meta.agent || 'agent';
+  let sh = shells[id];
+  if (!sh) {
+    sh = shells[id] = PGShell.session((op, a, t) => phoneFiles(op, a, t), { user: meta.agent || 'agent', device: DEVICE ? { model: DEVICE.model, system: DEVICE.system } : null,
+      cwd: store.get('shell.cwd.' + id, '/Downloads') });
+  }
+  sh.o.levels = meta.levels || {};
+  sh.o.ask = (item, what) => askUser(meta, item, what);
+  return sh;
+}
+async function runShell(meta, command) {
+  const sh = shellFor(meta);
+  const cwd = sh.cwd;
+  const r = await sh.run(command, 100);
+  store.set('shell.cwd.' + (meta.agent_id || meta.agent || 'agent'), r.cwd);
+  logTerminal({ at: Date.now(), who: meta.agent || 'Your agent', cwd, cmd: command, out: r.out, err: r.err, code: r.code });
+  let text = r.out.replace(/\x1b\[2J\x1b\[H/g, '');
+  if (r.err) text += (text && !text.endsWith('\n') ? '\n' : '') + r.err;
+  if (r.code) text += (text && !text.endsWith('\n') ? '\n' : '') + `(exit code ${r.code})`;
+  return { ok: true, text: cut(text.trimEnd()) || '(no output)' };
+}
+function logTerminal(e) {
+  const keep = (s) => (s.length > 20000 ? s.slice(0, 14000) + `\n(... ${s.length - 20000} characters left out ...)\n` + s.slice(-6000) : s);
+  termLog.push(Object.assign(e, { out: keep(e.out), err: keep(e.err) }));
+  if (termLog.length > 200) termLog.splice(0, termLog.length - 200);
+  store.set('terminal', termLog);
+  if (topScreen() === 'terminal') drawTerminal(true);
+  else if (topScreen() === 'settings') drawPhoneFiles();
+}
+
+// ---- where the phone is, and what its sensors say, as agents read it
+
+function placeText(a) {
+  const f = (n, d) => Number(n).toFixed(d);
+  const lines = [`Latitude ${f(a.lat, 6)}, longitude ${f(a.lon, 6)}` + (a.accuracy >= 0 ? ` (within ${Math.round(a.accuracy)} m)` : '') + '.'];
+  if (a.altitude != null && a.altitudeAccuracy >= 0) lines.push(`Altitude ${Math.round(a.altitude)} m (within ${Math.round(a.altitudeAccuracy)} m).`);
+  if (a.speed >= 0) lines.push(`Moving ${f(a.speed, 1)} m/s` + (a.course >= 0 ? `, heading ${Math.round(a.course)}\u00b0 from north.` : '.'));
+  if (a.at) lines.push(`Read at ${new Date(a.at).toString()}.`);
+  lines.push(`On a map: https://www.openstreetmap.org/?mlat=${f(a.lat, 6)}&mlon=${f(a.lon, 6)}#map=17/${f(a.lat, 6)}/${f(a.lon, 6)}`);
+  return lines.join('\n');
+}
+function sensesText(a) {
+  const lines = [];
+  const m = a.motion;
+  if (m) {
+    const g = m.gravity || [0, 0, 0];
+    const pitch = Math.round(Math.atan2(-g[1], -g[2]) * 180 / Math.PI), roll = Math.round(Math.atan2(g[0], Math.hypot(g[1], g[2])) * 180 / Math.PI);
+    lines.push(`Held: tipped ${Math.abs(pitch)}\u00b0 ${pitch >= 0 ? 'up' : 'down'} from lying flat, ${Math.abs(roll)}\u00b0 to the ${roll >= 0 ? 'right' : 'left'} (gravity ${g.map((x) => Number(x).toFixed(2)).join(', ')} g).`);
+    if (m.acceleration) lines.push(`Moving: ${Math.hypot(...m.acceleration).toFixed(2)} g besides gravity; turning ${Math.hypot(...(m.rotation || [0, 0, 0])).toFixed(2)} rad/s.`);
+  }
+  if (a.heading) lines.push(`Compass: ${Math.round(a.heading.magnetic)}\u00b0 from magnetic north` + (a.heading.true >= 0 ? ` (${Math.round(a.heading.true)}\u00b0 from true north)` : '') + (a.heading.accuracy >= 0 ? `, within ${Math.round(a.heading.accuracy)}\u00b0.` : '.'));
+  if (a.pressure) lines.push(`Air pressure: ${Number(a.pressure.kPa).toFixed(2)} kPa` + (a.pressure.relativeAltitude != null ? `; ${Number(a.pressure.relativeAltitude).toFixed(1)} m up or down since it was first read.` : '.'));
+  if (a.battery) lines.push(`Battery: ${a.battery.level >= 0 ? Math.round(a.battery.level * 100) + '%' : 'unknown'}, ${a.battery.state || 'unknown'}` + (a.battery.lowPower != null ? `; Low Power Mode ${a.battery.lowPower ? 'on' : 'off'}.` : '.'));
+  if (a.light) lines.push(`Light: ${Math.round(a.light.lux)} lux.`);
+  if (a.proximity) lines.push(`Proximity: ${a.proximity.near ? 'something near the screen' : 'nothing near the screen'}.`);
+  if (a.storage) lines.push(`Storage: ${sizeText(a.storage.free)} free of ${sizeText(a.storage.total)}.`);
+  if (a.device) lines.push(`Phone: ${[a.device.model, a.device.system].filter(Boolean).join(', ')}` + (a.thermal ? `; heat ${a.thermal}.` : '.'));
+  if (a.missing && a.missing.length) lines.push(`Not on this phone, or not readable now: ${a.missing.join(', ')}.`);
+  return lines.join('\n') || 'The phone said nothing of its sensors.';
+}
+/* A web request made by the phone itself (its own Wi-Fi or mobile data): its answer as text, or kept in Downloads. */
+async function fetchFromPhone(args) {
+  const url = String(args.url || '').trim();
+  if (!/^https?:\/\//i.test(url)) return { ok: false, text: 'Only http and https addresses.' };
+  const method = String(args.method || 'GET').toUpperCase();
+  const headers = args.headers && typeof args.headers === 'object' ? args.headers : {};
+  let save = '';
+  if (args.save) { save = inDownloads(args.save); if (!save) return { ok: false, text: 'Refused: what comes back is kept only in Downloads (save: Downloads/<name>).' }; }
+  const a = await phoneFiles('fetch', { url, method, headers, body: args.body == null ? '' : String(args.body), save, max: OUT_MOST + 1 }, 140000);
+  if (!a.ok) return { ok: false, text: a.text || 'It couldn\'t be reached from the phone.' };
+  const head = [`HTTP ${a.status} ${a.statusText || ''}`.trim()];
+  for (const k of Object.keys(a.headers || {})) if (/^(content-type|content-length|location|last-modified|etag)$/i.test(k)) head.push(`${k}: ${a.headers[k]}`);
+  if (a.url && a.url !== url) head.push(`(from ${a.url})`);
+  if (save) return { ok: true, text: `${head.join('\n')}\n\nKept on the phone as ${a.saved || save} (${sizeText(Number(a.size) || 0)}).` };
+  let bytes;
+  try { const s = atob(a.data || ''); bytes = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) bytes[i] = s.charCodeAt(i); } catch { bytes = new Uint8Array(0); }
+  const binary = bytes.indexOf(0) >= 0;
+  const body = binary ? `(not text: ${sizeText(Number(a.size) || bytes.length)}; save: 'Downloads/<name>' keeps it on the phone)`
+    : new TextDecoder().decode(bytes.subarray(0, OUT_MOST)) + (a.cut || bytes.length > OUT_MOST ? `\n(... cut at ${sizeText(OUT_MOST)} of ${sizeText(Number(a.size) || 0)})` : '');
+  return { ok: true, text: `${head.join('\n')}\n\n${body}` };
+}
+
+// ---- a photo and a recording for agents: taken here, in PocketGod's own sheets, then sent to the computer
+
+/* A file made here to the computer (its attachments, where agents open it, as a message's files go): its path there. */
+async function toComputer(blob, name) {
+  const r = await call(null, 'POST', '/files', { name, size: blob.size, type: blob.type }, 20000, { tries: 1 });
+  if (!r.ok || !r.data || !r.data.id) return { ok: false, text: `It couldn't be sent to the computer (${errorText(r, null, 'sending it')}).` };
+  let have = r.data.have || 0, path = r.data.path || '', misses = 0;
+  while (have < blob.size) {
+    let res;
+    try {
+      const x = await fetch(`${DOOR}/files/${r.data.id}?at=${have}`, { method: 'PUT', headers: { 'X-PocketGod-Key': key, 'Content-Type': 'application/octet-stream' },
+        body: blob.slice(have, Math.min(blob.size, have + PIECE)) });
+      res = { ok: x.ok, status: x.status, data: await x.json().catch(() => null) };
+    } catch { res = { ok: false, status: 0, data: null }; }
+    if (res.ok && res.data) { have = res.data.have; path = res.data.path || path; misses = 0; continue; }
+    if (res.status === 409 && res.data && typeof res.data.have === 'number') { have = res.data.have; continue; }
+    if (++misses > 4) return { ok: false, text: 'It couldn\'t be sent to the computer: the connection kept dropping.' };
+    await pause(1000 * misses);
+  }
+  return { ok: true, path };
+}
+function stamp() { const d = new Date(); const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; }
+function stopStream(s) { if (s) for (const t of s.getTracks()) t.stop(); }
+function mediaWhy(e, what) {
+  const n = e && e.name;
+  if (n === 'NotAllowedError' || n === 'SecurityError') return `PocketGod may not use the ${what}: let it in the phone's Settings, under PocketGod.`;
+  if (n === 'NotFoundError' || n === 'OverconstrainedError') return `This phone has no ${what} PocketGod can use.`;
+  return `The ${what} couldn't be started (${(e && e.message) || n || 'no reason given'}).`;
+}
+let capturing = null;                                  // {kind, stream, finish} while the camera or the microphone is on
+function mediaGone() { if (capturing) capturing.finish({ ok: false, text: 'The user put it away on the phone: nothing was sent.' }); }
+function takePhoto(meta, why) {
+  const who = meta.agent || 'Your agent';
+  return new Promise((resolve) => {
+    let stream = null, shot = null, timer = null;
+    const finish = (r) => {
+      if (!capturing || capturing.finish !== finish) return;
+      clearTimeout(timer);
+      stopStream(stream);
+      capturing = null;
+      $('camera-video').srcObject = null;
+      closeSheet();
+      resolve(r);
+    };
+    if (capturing) capturing.finish({ ok: false, text: 'Another request came.' });
+    if (asking) asking.resolve(false);
+    capturing = { kind: 'camera', finish };
+    timer = setTimeout(() => finish({ ok: false, text: 'No photo within three minutes: nothing was sent.' }), 180000);
+    const take = $('camera-take'), again = $('camera-again'), note = $('camera-note'), video = $('camera-video'), still = $('camera-still');
+    $('camera-title').textContent = `Photo for ${who}`;
+    $('camera-why').textContent = why ? `\u201c${why}\u201d` : `${who} asks for a photo.`;
+    note.textContent = 'The camera turns on only when you open it, and goes off once the photo is sent.';
+    note.className = 'foot';
+    video.hidden = true; still.hidden = true; again.hidden = true;
+    $('camera-frame').classList.remove('live');
+    label(take, 'Open the camera');
+    busy(take, false);
+    $('camera-no').onclick = () => { buzz('select'); finish({ ok: false, text: 'No photo: it was turned down on the phone.' }); };
+    const open = async () => {
+      busy(take, true);
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1440 } }, audio: false });
+      } catch (e) {
+        busy(take, false);
+        note.textContent = mediaWhy(e, 'camera');
+        note.className = 'foot bad';
+        buzz('error');
+        return;
+      }
+      if (!capturing || capturing.finish !== finish) { stopStream(stream); return; }
+      video.srcObject = stream;
+      video.hidden = false;
+      $('camera-frame').classList.add('live');
+      try { await video.play(); } catch { /* (it shows its first frame anyway) */ }
+      busy(take, false);
+      label(take, 'Take photo');
+      note.textContent = '';
+      take.onclick = snap;
+    };
+    const snap = () => {
+      const w = video.videoWidth, h = video.videoHeight;
+      if (!w || !h) return;
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      c.getContext('2d').drawImage(video, 0, 0, w, h);
+      buzz('medium');
+      c.toBlob((b) => {
+        shot = { blob: b, w, h };
+        still.src = URL.createObjectURL(b);
+        still.hidden = false;
+        video.hidden = true;
+        again.hidden = false;
+        label(take, `Send to ${who}`);
+        take.onclick = send;
+      }, 'image/jpeg', 0.9);
+    };
+    again.onclick = () => { buzz('select'); still.hidden = true; video.hidden = false; again.hidden = true; label(take, 'Take photo'); take.onclick = snap; };
+    const send = async () => {
+      if (!shot) return;
+      stopStream(stream);
+      stream = null;
+      busy(take, true);
+      again.hidden = true;
+      const r = await toComputer(shot.blob, `photo-${stamp()}.jpg`);
+      busy(take, false);
+      if (!r.ok) { note.textContent = r.text; note.className = 'foot bad'; buzz('error'); finish(r); return; }
+      buzz('success');
+      finish({ ok: true, text: `The photo is on the computer: ${r.path} (JPEG, ${shot.w} x ${shot.h}, ${sizeText(shot.blob.size)}).` });
+    };
+    take.onclick = open;
+    openSheet('camera-sheet');
+    buzz('warning');
+  });
+}
+function recordKind() {
+  for (const t of ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg']) if (window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) return t;
+  return '';
+}
+function recordSound(meta, seconds, why, level) {
+  const who = meta.agent || 'Your agent';
+  return new Promise((resolve) => {
+    let stream = null, rec = null, timer = null, tickTimer = null, started = 0;
+    const chunks = [];
+    const finish = (r) => {
+      if (!capturing || capturing.finish !== finish) return;
+      clearTimeout(timer);
+      clearInterval(tickTimer);
+      try { if (rec && rec.state !== 'inactive') rec.stop(); } catch { /* already */ }
+      stopStream(stream);
+      capturing = null;
+      $('record-sheet').classList.remove('live');
+      closeSheet();
+      resolve(r);
+    };
+    if (capturing) capturing.finish({ ok: false, text: 'Another request came.' });
+    if (asking) asking.resolve(false);
+    capturing = { kind: 'microphone', finish };
+    timer = setTimeout(() => finish({ ok: false, text: 'No answer on the phone within three minutes: nothing was recorded.' }), 180000);
+    const go = $('record-go'), note = $('record-note');
+    $('record-title').textContent = `Recording for ${who}`;
+    $('record-why').textContent = why ? `\u201c${why}\u201d` : `${who} asks to record ${seconds} s of sound.`;
+    $('record-time').textContent = `0:00 / ${clockOf(seconds)}`;
+    const live = `It stops by itself at ${clockOf(seconds)}, or when you tap Stop and send.`;   // (the line kept while it records, so the sheet doesn't move)
+    note.textContent = level === 'on' ? live : `The microphone turns on only when you tap Record, for ${seconds} s at most.`;
+    note.className = 'foot';
+    label(go, 'Record');
+    busy(go, false);
+    $('record-no').onclick = () => { buzz('select'); finish({ ok: false, text: 'Nothing recorded: it was turned down on the phone.' }); };
+    const start = async () => {
+      if (!window.MediaRecorder) { note.textContent = 'This phone\'s browser can\'t record here.'; note.className = 'foot bad'; return; }
+      busy(go, true);
+      try { stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false }); } catch (e) {
+        busy(go, false);
+        note.textContent = mediaWhy(e, 'microphone');
+        note.className = 'foot bad';
+        buzz('error');
+        return;
+      }
+      if (!capturing || capturing.finish !== finish) { stopStream(stream); return; }
+      const type = recordKind();
+      rec = type ? new MediaRecorder(stream, { mimeType: type }) : new MediaRecorder(stream);
+      rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+      rec.onstop = send;
+      rec.start(1000);
+      started = Date.now();
+      busy(go, false);
+      label(go, 'Stop and send');
+      go.onclick = () => { try { rec.stop(); } catch { /* already */ } };
+      $('record-sheet').classList.add('live');
+      note.textContent = live;
+      buzz('medium');
+      clearTimeout(timer);
+      timer = setTimeout(() => { try { rec.stop(); } catch { /* already */ } }, seconds * 1000);
+      tickTimer = setInterval(() => { $('record-time').textContent = `${clockOf(Math.min(seconds, (Date.now() - started) / 1000))} / ${clockOf(seconds)}`; }, 250);
+    };
+    const send = async () => {
+      clearInterval(tickTimer);
+      clearTimeout(timer);
+      stopStream(stream);
+      stream = null;
+      $('record-sheet').classList.remove('live');
+      const took = Math.round((Date.now() - started) / 100) / 10;
+      const type = (rec && rec.mimeType) || recordKind() || 'audio/mp4';
+      const blob = new Blob(chunks, { type });
+      busy(go, true);
+      const r = await toComputer(blob, `recording-${stamp()}.${/webm/.test(type) ? 'webm' : /ogg/.test(type) ? 'ogg' : 'm4a'}`);
+      busy(go, false);
+      if (!r.ok) { buzz('error'); finish(r); return; }
+      buzz('success');
+      finish({ ok: true, text: `The recording is on the computer: ${r.path} (${type.split(';')[0]}, ${took} s, ${sizeText(blob.size)}).` });
+    };
+    go.onclick = start;
+    openSheet('record-sheet');
+    buzz('warning');
+    if (level === 'on') start();
+  });
+}
+function clockOf(s) { s = Math.floor(s); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
+
 let phoneWorking = false;
 /* While the app is open and PocketGod on the computer takes the key: ask its door for the agents' next request for
-   this phone's files (it waits up to 25 s for one), do it, answer. */
+   this phone (it waits up to 25 s for one), do it, answer. */
 async function phoneWork() {
   if (phoneWorking || SETUP || !native) return;
   phoneWorking = true;
@@ -4113,13 +4558,75 @@ async function phoneWork() {
       const r = await call(null, 'GET', '/phone/next', undefined, 35000);
       if (!r.ok || !r.data) { await new Promise((ok) => setTimeout(ok, 4000)); continue; }
       if (r.data.none || !r.data.id) continue;
-      const a = await phoneTool(r.data.tool, r.data.args);
+      let a;
+      try { a = await phoneTool(r.data.tool, r.data.args, r.data); } catch (e) { a = { ok: false, text: `The phone stumbled: ${(e && e.message) || e}` }; }
       await call(null, 'POST', '/phone/answer', { id: r.data.id, ok: a.ok, text: a.text });
     }
   } finally {
     phoneWorking = false;
   }
 }
+
+// ---- the Terminal (Settings > This phone > Terminal): what agents ran in this phone's shell, and yours
+
+let myOwn = null;
+function myShell() {
+  if (!myOwn) myOwn = PGShell.session((op, a, t) => phoneFiles(op, a, t), { user: 'you', levels: { web: 'on', open: 'on' }, device: DEVICE ? { model: DEVICE.model, system: DEVICE.system } : null, cwd: store.get('shell.cwd.you', '/Downloads') });
+  return myOwn;
+}
+function openTerminal() { push('terminal'); drawTerminal(true); }
+function drawTerminal(toEnd) {
+  const box = $('term-log');
+  const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  box.innerHTML = '';
+  if (!termLog.length) box.append(el('p', 'term-empty', native ? 'Nothing has run here yet. Agents' + "'" + ' commands show here as they run; type one of your own below (help lists them).' : 'Open PocketGod\'s app to use this phone\'s terminal.'));
+  let day = '';
+  for (const e of termLog) {
+    const d = new Date(e.at);
+    const dayNow = d.toDateString();
+    if (dayNow !== day) { day = dayNow; box.append(el('div', 'term-day', esc(d.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })))); }
+    const item = el('div', 'term-item' + (e.who === 'you' ? ' mine' : ''));
+    item.append(el('div', 'term-who', `${esc(e.who === 'you' ? 'You' : e.who)} <span>${esc(d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }))}</span>`));
+    const line = el('button', 'term-cmd', `<span class="term-cwd">${esc(e.cwd)} $</span> ${esc(e.cmd)}`);
+    line.type = 'button';
+    line.setAttribute('aria-label', `Put ${e.cmd} in the line below`);
+    line.onclick = () => { $('term-input').value = e.cmd; $('term-input').focus(); buzz('select'); };
+    item.append(line);
+    const out = e.out.replace(/\x1b\[2J\x1b\[H/g, '');
+    if (out) item.append(el('pre', 'term-out', esc(out.replace(/\n$/, ''))));
+    if (e.err) item.append(el('pre', 'term-out term-err', esc(e.err.replace(/\n$/, ''))));
+    if (e.code) item.append(el('div', 'term-code', `exit code ${e.code}`));
+    box.append(item);
+  }
+  $('term-where').textContent = `${myShell().cwd} $`;
+  if (toEnd || atEnd) box.scrollTop = box.scrollHeight;
+}
+let termBusy = false;
+$('term-form').onsubmit = async (ev) => {
+  ev.preventDefault();
+  const input = $('term-input');
+  const cmd = input.value.trim();
+  if (!cmd || termBusy) return;
+  input.value = '';
+  if (!native) { drawTerminal(true); return; }
+  termBusy = true;
+  $('term-form').classList.add('busy');
+  const sh = myShell();
+  const cwd = sh.cwd;
+  try {
+    const r = await sh.run(cmd, 120);
+    store.set('shell.cwd.you', r.cwd);
+    if (r.out.includes('\x1b[2J')) termLog.splice(0, termLog.length);
+    else logTerminal({ at: Date.now(), who: 'you', cwd, cmd, out: r.out, err: r.err, code: r.code });
+    store.set('terminal', termLog);
+    buzz(r.code ? 'error' : 'select');
+  } finally {
+    termBusy = false;
+    $('term-form').classList.remove('busy');
+    drawTerminal(true);
+  }
+};
+$('term-clear').onclick = () => { termLog.splice(0, termLog.length); store.set('terminal', termLog); buzz('select'); drawTerminal(true); };
 
 // ---- a pairing code (0.0.18)
 

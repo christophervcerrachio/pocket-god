@@ -2,6 +2,31 @@
 
 Each version: what changed for you. Installing and updating: the [README](README.md).
 
+## 0.0.25
+
+- **A terminal on your phone.** PocketGod has a shell of its own, the same on an iPhone and on Android, on its own
+  folder there: `/Downloads`, the one place it writes, and `/PocketGod`, read only. Your agents run command lines in
+  it (`phone_shell`: ls, cat, grep, sed, awk, find, unzip, tar, jq, sha256sum, curl and nearly a hundred more, with
+  pipes, redirections, if, for and while), keeping their folder from one call to the next; you type yours in Settings
+  > This phone > Terminal, where every line run on the phone shows, newest last. It runs inside the app, as a-Shell's
+  commands do: no program is started on the phone, so it works however the app is installed (TrollStore, or signed
+  with an Apple ID), jailbroken or not, and on Android it can't read what PocketGod keeps. `rm` moves things to
+  PocketGod's Trash, never deleting them.
+- **Your phone, for your agents, as far as you let each one.** Seven more tools: where the phone is
+  (`phone_location`), its sensors and battery (`phone_sensors`), a web request made from the phone, which reaches your
+  home network as the phone does (`phone_fetch`, kept in Downloads if asked), a photo you take (`phone_photo`), a
+  recording (`phone_record`, up to 2 minutes), a notification now or later (`phone_notify`), and a link or a file
+  opened (`phone_open`: a file shows the share list). Each agent's screen in Settings > Agents has **On this phone**:
+  Off, Ask or On for files, terminal, location, sensors, web requests, camera (Off or Ask: you always take the photo),
+  microphone, notifications and opening. On Ask, the phone shows who asks and what, with Allow, Always allow and Don't
+  allow; Off is refused on the computer before the phone hears of it. The photo and the recording go to the computer
+  as a message's files do, and your agent gets their path there.
+- **An app goes to the phone as a file.** To install one, your agent sends its .ipa or .apk to Downloads
+  (`phone_send_file`) and opens it (`phone_open`); you pick TrollStore in the share list, or Android's installer. An
+  install link (TrollStore's `apple-magnifier://`) is refused, saying to do that instead.
+- **iOS and Android ask once, in PocketGod's words**, the first time it uses the camera, the microphone, where the
+  phone is, the barometer or the local network.
+
 ## 0.0.24
 
 - **Your agents can put any file on your phone.** A new tool, `phone_send_file`, sends a file from the computer into
@@ -25,7 +50,7 @@ Each version: what changed for you. Installing and updating: the [README](README
 ## 0.0.23
 
 - **A drive letter PocketGod could not make is named once in its window, with why**: "L: not made: it is already a
-  drive for <another folder> on this computer (left as it is)", and the same for a folder that isn't there or a
+  drive for \<another folder> on this computer (left as it is)", and the same for a folder that isn't there or a
   refusal from Windows, which named the letter twice in 0.0.22. `/status` gives each why without its letter.
 
 ## 0.0.22

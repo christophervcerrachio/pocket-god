@@ -3,7 +3,8 @@
  * src/guard.js (first: the start watched, so a part a phone can't run never leaves a blank screen), src/ring.js (the
  * ring, drawn, for the notice guard.js shows should the start fail), src/style.css,
  * src/palettes.js (in the head: the colours chosen, before anything is drawn), src/swatches.js (each palette's world, as
- * the scene draws it, for Settings), src/scene.js (the scene's shaders and its renderer) and src/app.js put inside it
+ * the scene draws it, for Settings), src/scene.js (the scene's shaders and its renderer), src/shell.js (0.0.25: the shell
+ * built into PocketGod, on the phone's files) and src/app.js put inside it
  * and the version put in (the phone's app opens one file, with nothing else to fetch).
  *
  * First, the page's own files are held to the phones it is built for (devices.json; scripts/floor.mjs): a feature
@@ -30,7 +31,7 @@ try {
   console.error(e.message);
   process.exit(1);
 }
-const own = [['guard.js', 'js'], ['ring.js', 'js'], ['palettes.js', 'js'], ['swatches.js', 'js'], ['scene.js', 'js'], ['app.js', 'js'],
+const own = [['guard.js', 'js'], ['ring.js', 'js'], ['palettes.js', 'js'], ['swatches.js', 'js'], ['scene.js', 'js'], ['shell.js', 'js'], ['app.js', 'js'],
   ['style.css', 'css'], ['index.html', 'html']]
   .map(([name, kind]) => ({ name: `src/${name}`, text: read(name), kind }));
 const late = beyond(own, phones.iphone.safari, phones.android.chrome);
@@ -51,6 +52,7 @@ const parts = [
   ['<script src="palettes.js"></script>', () => `<script>\n${read('palettes.js').replaceAll('</script', '<\\/script')}</script>`],
   ['<script src="swatches.js"></script>', () => `<script>\n${read('swatches.js')}</script>`],
   ['<script src="scene.js"></script>', () => `<script>\n${read('scene.js').replaceAll('</script', '<\\/script')}</script>`],
+  ['<script src="shell.js"></script>', () => `<script>\n${read('shell.js').replaceAll('</script', '<\\/script')}</script>`],
   ['<script src="app.js"></script>', () => `<script>\n${read('app.js').replaceAll('</script', '<\\/script')}</script>`],
 ];
 for (const [tag, inside] of parts) {

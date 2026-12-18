@@ -70,7 +70,7 @@ Your agent keeps the chats; PocketGod sends messages as runs and reads each run'
 The events: `message.delta` (text), `message.interim`, `tool.started` (`tool`, `preview`), `tool.completed`
 (`duration`, `error`), `subagent.start`, `subagent.complete`, `approval.request` (`prompt_id`,
 `execution_generation`, `command`, `description`, and `ask`: what it wants to do, as "run this command"; the card
-then reads "<name> wants to <ask>", or "wants to run this on your computer" without it), and the end:
+then reads "\<name> wants to \<ask>", or "wants to run this on your computer" without it), and the end:
 `run.completed`, `run.cancelled`, `run.failed`, `run.interrupted`.
 
 Its answers may name a file it made as `MEDIA:<path>`: shown as a picture through PocketGod on the computer

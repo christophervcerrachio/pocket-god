@@ -1,5 +1,8 @@
 """What the phone may change of each agent, in Settings > Agents: its commands (ask about them, or allow them all), its
-tools, the commands it refuses, and how long Allow once waits for an answer.
+tools, the commands it refuses, and how long Allow once waits for an answer; and, for every agent alike (0.0.25), what
+it may use on the phone itself (PHONE: its files, its shell, location, sensors, web requests, the camera, the
+microphone, notifications, opening links and files, each Off, Ask or On), which the door holds it to (phone.py) and
+which never starts one of them again.
 
 What each agent has to set is declared: PocketGod's own agent's here (own()), a fenced agent's by its recipe, which
 the setup carries into its entry in the settings (fence.agents[].settings). The phone's choices are kept in
@@ -25,7 +28,9 @@ A declaration (JSON; its settings shown in the order given):
 pick: one of its picks; <<setting:ID>> is that pick's "gives", as written (quoted as its file needs it). switches:
 which of its switches are on; <<setting:ID>> is a JSON list (a YAML list too) of those off with always_off ("gives":
 "off", the default), or of those on ("on"). list: lines of words, at most 100 of 200 characters each; <<setting:ID>>
-is them as a JSON list. seconds: one of its picks; <<setting:ID>> is the number.
+is them as a JSON list. seconds: one of its picks; <<setting:ID>> is the number. levels (0.0.25): for each of its
+items, one of the levels that item takes, as {"items": {id: {"name", "default", "levels": [...]}}, "levels": {id:
+name}}; its value {item: level}; <<setting:ID>> is that as JSON.
 """
 
 import fnmatch
@@ -34,7 +39,9 @@ import os
 import re
 import threading
 
-KINDS = ('pick', 'switches', 'list', 'seconds')
+import phone as phonefiles
+
+KINDS = ('pick', 'switches', 'list', 'seconds', 'levels')
 ID = re.compile(r'^[a-z][a-z0-9_-]{0,39}$')
 SWITCH = re.compile(r'^[A-Za-z0-9_.:-]{1,64}$')
 MAX_LINES, MAX_LINE = 100, 200
@@ -45,7 +52,7 @@ WAITS = [60, 300, 900, 3600]
 REFUSES = ['*rm -r*', '*rm -fr*', '*rmdir /s*', '*rd /s*', '*del /s*', '*remove-item*-recurse*', '*format-volume*',
            '*diskpart*']
 GROUP_NAMES = {'files': 'Reading files', 'write': 'Writing files', 'skills': 'Skills', 'web': 'Web pages',
-               'commands': 'Commands', 'phone': "The phone's files"}
+               'commands': 'Commands', 'phone': 'The phone'}
 
 
 def _text(v):
@@ -108,6 +115,25 @@ def declared(raw, note=lambda line: None, where='settings'):
             d['always_off'] = [x for x in (s.get('always_off') or []) if isinstance(x, str) and SWITCH.match(x)
                                and x not in ids] if isinstance(s.get('always_off'), list) else []
             d['gives'] = 'on' if s.get('gives') == 'on' else 'off'
+        elif kind == 'levels':
+            names = s.get('levels') if isinstance(s.get('levels'), dict) else {}
+            d['levels'] = [{'id': str(k), 'name': _text(n) or str(k)} for k, n in names.items() if ID.match(str(k))]
+            known = [x['id'] for x in d['levels']]
+            raw_items = s.get('items') if isinstance(s.get('items'), dict) else {}
+            d['items'] = []
+            for k, it in raw_items.items():
+                if not (ID.match(str(k)) and isinstance(it, dict)):
+                    continue
+                lv = it.get('levels')
+                ways = [x for x in (lv if isinstance(lv, list) else known) if x in known]
+                if not ways:
+                    continue
+                d['items'].append({'id': str(k), 'name': _text(it.get('name')) or str(k), 'levels': ways,
+                                   'default': it['default'] if it.get('default') in ways else ways[0]})
+            if len(known) < 2 or not d['items']:
+                note(f'{where}.{sid}: levels need two levels and an item at least: left out.')
+                continue
+            d['default'] = {x['id']: x['default'] for x in d['items']}
         elif kind == 'list':
             got, why = lines(s.get('default', []))
             if got is None:
@@ -142,6 +168,12 @@ def clean(s, v):
     if kind == 'list':
         got, why = lines(v)
         return (True, got) if got is not None else (False, why)
+    if kind == 'levels':
+        items = {x['id']: x for x in s['items']}
+        if not (isinstance(v, dict) and all(k in items and x in items[k]['levels'] for k, x in v.items())):
+            return False, 'for each of ' + ', '.join(items) + ', one of its levels (' + ', '.join(
+                x['id'] for x in s['levels']) + ')'
+        return True, {k: v.get(k, it['default']) for k, it in items.items()}
     ok = isinstance(v, int) and not isinstance(v, bool) and v in s['picks']
     return (True, v) if ok else (False, 'one of ' + ', '.join(str(x) for x in s['picks']) + ' (seconds)')
 
@@ -164,7 +196,7 @@ def texts(decl, chosen):
         elif s['kind'] == 'switches':
             off = [x['id'] for x in s['switches'] if x['id'] not in v]
             text = json.dumps(v if s['gives'] == 'on' else s['always_off'] + off)
-        elif s['kind'] == 'list':
+        elif s['kind'] in ('list', 'levels'):
             text = json.dumps(v)
         else:
             text = str(v)
@@ -185,6 +217,9 @@ def view(decl, chosen):
             row['switches'] = s['switches']
         elif s['kind'] == 'seconds':
             row['picks'] = s['picks']
+        elif s['kind'] == 'levels':
+            row['items'] = [{'id': x['id'], 'name': x['name'], 'levels': x['levels']} for x in s['items']]
+            row['levels'] = s['levels']
         out.append(row)
     return out
 
@@ -198,6 +233,9 @@ def words(s, v):
         return ', '.join(on) + ' on' if on else 'all off'
     if s['kind'] == 'seconds':
         return minutes(v)
+    if s['kind'] == 'levels':
+        names = {x['id']: x['name'] for x in s['levels']}
+        return ', '.join(f"{x['name']} {names.get(v.get(x['id']), v.get(x['id']))}" for x in s['items'])
     return f'{len(v)} line{"s" if len(v) != 1 else ""}'
 
 
@@ -216,6 +254,21 @@ def refused(patterns, command):
         if fnmatch.fnmatchcase(cmd, ' '.join(p.split()).lower()):
             return p
     return ''
+
+
+# What every agent may use on the phone (0.0.25): phone.py's items, each Off, Ask or On; the door holds each agent to
+# its own (serve.py), and a change never starts one again.
+PHONE = declared({'phone': {
+    'kind': 'levels', 'name': 'On this phone',
+    'about': 'While PocketGod is open on your phone. Ask: the phone asks you each time (Always there makes it On). '
+             'Opening a file shows your share list, and a photo is always yours to take.',
+    'levels': {'off': 'Off', 'ask': 'Ask', 'on': 'On'},
+    'items': {k: {'name': n, 'default': d, 'levels': list(w)} for k, (n, d, w) in phonefiles.ITEMS.items()}}})
+
+
+def with_phone(decl):
+    """Each agent's declaration with what it may use on the phone after its own settings."""
+    return dict(decl, **PHONE)
 
 
 def own(c):
@@ -241,7 +294,8 @@ def with_choices(c, chosen):
     d = own(c)
     v = {sid: value(s, chosen.get(sid)) for sid, s in d.items()}
     ask = [g for g in c['ask'] if g not in ('commands', 'web')] + [g for g in ('commands', 'web') if v[g] == 'ask']
-    return dict(c, ask=ask, tools=v['tools'], refuses=v['refuses'], wait=v['wait'])
+    return dict(c, ask=ask, tools=v['tools'], refuses=v['refuses'], wait=v['wait'],
+                phone=value(PHONE['phone'], chosen.get('phone')))
 
 
 class Choices:

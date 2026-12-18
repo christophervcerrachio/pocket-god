@@ -8,12 +8,26 @@
   <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="34" />
   <!-- The computer, over the tailnet. -->
   <uses-permission android:name="android.permission.INTERNET" />
+  <!-- What one of your agents may use on the phone once you let it (0.0.25: java/app/pocketgod/Phone.java; Settings >
+       Agents in the app says which may use what): Android asks you, once, for each the first time it is used. -->
+  <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+  <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+  <uses-permission android:name="android.permission.CAMERA" />
+  <uses-permission android:name="android.permission.RECORD_AUDIO" />
+  <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <!-- An .apk one of your agents puts in Downloads, opened: the package installer is among the apps to pick. -->
+  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+  <uses-feature android:name="android.hardware.camera" android:required="false" />
+  <uses-feature android:name="android.hardware.microphone" android:required="false" />
+  <uses-feature android:name="android.hardware.location.gps" android:required="false" />
   <application
     android:label="PocketGod"
     android:icon="@mipmap/icon"
     android:theme="@style/Page"
     android:allowBackup="false"
     android:hardwareAccelerated="true"
+    android:usesCleartextTraffic="true"
     android:supportsRtl="true">
     <activity
       android:name=".PocketGod"
@@ -36,6 +50,8 @@
     </activity>
     <!-- PocketGod's own folder (0.0.20): a place called PocketGod in Android's Files app and file picker, which agents
          on the computer read, writing only in its Downloads (java/app/pocketgod/Folder.java, Files.java). -->
+    <!-- A notification one of your agents set for later (Phone.java), shown when its alarm comes. -->
+    <receiver android:name=".Phone$Reminder" android:exported="false" />
     <provider
       android:name=".Folder"
       android:authorities="app.pocketgod.folder"

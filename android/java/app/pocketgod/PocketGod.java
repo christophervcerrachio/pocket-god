@@ -22,6 +22,7 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -41,8 +42,10 @@ import java.io.InputStream;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
 import java.nio.charset.Charset;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -57,18 +60,22 @@ import java.util.Map;
  * page has given an address it is opened as if from a name that never resolves (.invalid), where it asks for one.
  *
  * The page talks to the app through window.PocketGodAndroid.post(message): the computer's address (a string), or
- * {haptic: kind}, or {files: {...}} (this phone's files: Files.java). How the phone turns is read here (the gyroscope,
+ * {haptic: kind}, or {files: {...}} (this phone's files: Files.java; and, 0.0.25, the phone itself: Phone.java). How the phone turns is read here (the gyroscope,
  * with gravity) and given to the page at each frame the screen draws, as pgMotion(...), as the iPhone app gives it.
  */
 public class PocketGod extends Activity {
   /* Where the page is opened from before the computer's address is known: a name that never resolves. */
   static final String NOWHERE = "https://pocketgod.invalid/index.html";
   static final int CHOOSE = 7;
+  static final int ASK_MEDIA = 33;                  // (Android's question for the camera or the microphone: 0.0.25)
 
   WebView web;
   SharedPreferences settings;
   Files files;
+  Phone phone;
   Motion motion;
+  /* The page's request for the camera or the microphone, waiting for Android's question to the user (0.0.25). */
+  PermissionRequest media;
   byte[] page;
   /* What the app was built for (devices.json, at the build: the manifest's pg.model, pg.system and pg.tier), as the
      script the page is given before its own: window.PG_DEVICE. Empty when the manifest says nothing. */
@@ -117,6 +124,7 @@ public class PocketGod extends Activity {
     setContentView(root);
 
     files = new Files(this);
+    phone = new Phone(this);
     motion = new Motion();
     takeLink(getIntent());
     open();
@@ -208,6 +216,7 @@ public class PocketGod extends Activity {
   @Override
   protected void onDestroy() {
     files.close();
+    phone.close();
     if (web != null) web.destroy();
     web = null;
     super.onDestroy();
@@ -217,6 +226,27 @@ public class PocketGod extends Activity {
   @Override
   public void onBackPressed() {
     moveTaskToBack(true);
+  }
+
+  /* Android's answer to a question the app asked the user: where the phone is and notifications (Phone.java), the
+     camera or the microphone for the page (onPermissionRequest, below). */
+  @Override
+  public void onRequestPermissionsResult(int ask, String[] asked, int[] answers) {
+    boolean any = false, all = answers.length > 0;
+    for (int a : answers) {
+      if (a == PackageManager.PERMISSION_GRANTED) any = true;
+      else all = false;
+    }
+    if (ask == ASK_MEDIA) {
+      PermissionRequest r = media;
+      media = null;
+      if (r != null) {
+        if (all) r.grant(r.getResources());
+        else r.deny();
+      }
+      return;
+    }
+    if (phone != null) phone.permitted(ask, any);
   }
 
   @Override
@@ -398,8 +428,43 @@ public class PocketGod extends Activity {
     }
   }
 
-  /* A file for the page (its paperclip): the phone's own picker. */
+  /* A file for the page (its paperclip): the phone's own picker. The camera and the microphone (0.0.25: a photo or a
+     recording one of the agents asks for, in the page's own sheets): granted to the page's own address alone, once
+     Android lets the app have them (it asks the user the first time). */
   class Chrome extends WebChromeClient {
+    @Override
+    public void onPermissionRequest(PermissionRequest r) {
+      Uri from = r.getOrigin();
+      String h = host;
+      if (from == null || h == null || !h.equals(from.getHost())) {
+        r.deny();
+        return;
+      }
+      List<String> need = new ArrayList<String>();
+      for (String k : r.getResources()) {
+        if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(k)) need.add(android.Manifest.permission.CAMERA);
+        else if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(k)) need.add(android.Manifest.permission.RECORD_AUDIO);
+        else {
+          r.deny();
+          return;
+        }
+      }
+      List<String> missing = new ArrayList<String>();
+      for (String p : need) if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) missing.add(p);
+      if (missing.isEmpty()) {
+        r.grant(r.getResources());
+        return;
+      }
+      if (media != null) media.deny();
+      media = r;
+      requestPermissions(missing.toArray(new String[0]), ASK_MEDIA);
+    }
+
+    @Override
+    public void onPermissionRequestCanceled(PermissionRequest r) {
+      if (media == r) media = null;
+    }
+
     @Override
     public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
       if (choosing != null) choosing.onReceiveValue(null);

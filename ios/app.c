@@ -19,7 +19,8 @@
  * phone from the first frame, with no tap first, as a page reading it itself would need (see "The phone's motion",
  * below). The page may also ask for a tap back (a haptic), and for this phone's files (see "The phone's files", below):
  * PocketGod's own folder (On My iPhone > PocketGod in the Files app), which agents read, and its Downloads, the one
- * place they may write here.
+ * place they may write here; and (0.0.25, see "The phone itself") for where the phone is, its senses, a web request
+ * made from it, a notification, and something opened, as agents ask once the user lets them.
  *
  * The page never stays blank (see "The page's start, watched", below): it tells the app when it has started; should it
  * say nothing within 10 seconds while the app is in front, or its web process stop before it started, the app opens
@@ -222,6 +223,7 @@ static void tick(id self, SEL cmd) {
 }
 
 static void forgetOldFolders(void);           /* (the phone's files: below) */
+static id app_;                               /* (the app's delegate: the phone itself, below) */
 
 /* UIApplicationDelegate application:didFinishLaunchingWithOptions: — the page, read from the app. */
 static bool launched(id self, SEL cmd, id application, id options) {
@@ -231,6 +233,10 @@ static bool launched(id self, SEL cmd, id application, id options) {
   if (!page_) sayC("the page isn't in the app (index.html)");
   else say(join(join(string("app launched; the page in it: "), numberText(MSG(unsigned long)(page_, sel("length")) / 1024.0, 0)), string(" kB")));
   forgetOldFolders();
+  /* (0.0.25) Notifications agents ask for show while PocketGod is open too (noteShow): the center's delegate is
+     this one, set as the app starts, as iOS asks. */
+  app_ = self;
+  MSG(void, id)(MSG(id)((id)&OBJC_CLASS_$_UNUserNotificationCenter, sel("currentNotificationCenter")), sel("setDelegate:"), self);
   return true;
 }
 
@@ -610,6 +616,9 @@ static id foreword(void) {
    told what it was built for before the page runs, and taking the page's messages. */
 static id webView(id self, Rect frame) {
   id configuration = make("WKWebViewConfiguration");
+  /* (0.0.25) The camera's picture, in the page's own sheet, plays in place (not full screen), and without a tap. */
+  MSG(void, bool)(configuration, sel("setAllowsInlineMediaPlayback:"), true);
+  MSG(void, unsigned long)(configuration, sel("setMediaTypesRequiringUserActionForPlayback:"), 0 /* WKAudiovisualMediaTypeNone */);
   id pool = make("WKProcessPool");
   MSG(void, id)(configuration, sel("setProcessPool:"), pool);
   release(pool);
@@ -939,6 +948,15 @@ static void fold(id self, SEL cmd) {
  *                    parts, each its bytes in base64; put together beside it (".<name>.part") and, after the last
  *                    part, checked against its size and put in its place
  *
+ * And, for the shell built into PocketGod (0.0.25, the page's src/shell.js), on the same two folders, by the same rules:
+ *
+ *   stat {path}      {dir, size, mtime}; list's entries carry mtime too (ms since 1970)
+ *   get {path, at, max}  bytes of a file of any kind, from at (4 MB a time at most), in base64: {data, size, at, count}
+ *   mkdir {path}     a folder in Downloads, and the folders it goes in
+ *   write {path, text, append}, put {..., append}  added to the end of the file there (the shell's >>)
+ *   move, copy {from, to}  to a path in Downloads (moved only from Downloads); a file there replaced, never a folder
+ *   trash {path}     from Downloads to PocketGod's Trash (PocketGod > Trash), never deleted
+ *
  * Before 0.0.20 the user could also let agents read folders picked in Files or typed as paths, kept in the app's
  * settings (files.read, files.write): forgetOldFolders removes those as the app starts.
  */
@@ -1049,9 +1067,34 @@ static void listRoots(id ident) {
   answer(ident, d);
 }
 
-/* list, read and write, on one path. */
-static void onPath(id ident, id op, id path, id ask) {
-  path = MSG(id, id, id)(path, sel("stringByReplacingOccurrencesOfString:withString:"), string("\\"), string("/"));
+/* A number for the page (JSON has no NaN or infinity: those, -1, as "not known"). */
+static id real(double v) {
+  if (v != v || v > 1e300 || v < -1e300) v = -1;
+  return MSG(id, double)(class("NSNumber"), sel("numberWithDouble:"), v);
+}
+static id retain(id object) { return object ? MSG(id)(object, sel("retain")) : 0; }
+static id said_(id error) { return error ? MSG(id)(error, sel("localizedDescription")) : 0; }
+/* A file's size, and when it last changed (ms since 1970), from its attributes. */
+static long long sizeOf(id attrs) {
+  id n = attrs ? MSG(id, id)(attrs, sel("objectForKey:"), string("NSFileSize")) : 0;
+  return n ? MSG(long long)(n, sel("longLongValue")) : 0;
+}
+static double changedOf(id attrs) {
+  id d = attrs ? MSG(id, id)(attrs, sel("objectForKey:"), string("NSFileModificationDate")) : 0;
+  return d ? MSG(double)(d, sel("timeIntervalSince1970")) * 1000.0 : 0;
+}
+static bool isFolder(id url) {
+  bool dir = false;
+  return MSG(bool, id, bool *)(fileManager(), sel("fileExistsAtPath:isDirectory:"), MSG(id)(url, sel("path")), &dir) && dir;
+}
+static bool there(id url) { return MSG(bool, id)(fileManager(), sel("fileExistsAtPath:"), MSG(id)(url, sel("path"))); }
+
+/*
+ * A path the page gives ("Downloads/..." or "PocketGod/..."), as a URL inside its folder; its parts, the folder's name
+ * first; whether it is in Downloads, the one place written. Or nothing, and why not: write asks for Downloads.
+ */
+static id where(id path, bool write, id *partsOut, bool *inDownloads, const char **why) {
+  path = MSG(id, id, id)(path ? path : string(""), sel("stringByReplacingOccurrencesOfString:withString:"), string("\\"), string("/"));
   id all = MSG(id, id)(path, sel("componentsSeparatedByString:"), string("/"));
   id parts = MSG(id)(class("NSMutableArray"), sel("array"));
   unsigned long given = MSG(unsigned long)(all, sel("count"));
@@ -1059,18 +1102,42 @@ static void onPath(id ident, id op, id path, id ask) {
     id part = MSG(id, unsigned long)(all, sel("objectAtIndex:"), i);
     if (MSG(unsigned long)(part, sel("length"))) MSG(void, id)(parts, sel("addObject:"), part);
   }
-  if (!MSG(unsigned long)(parts, sel("count"))) {
-    if (is(op, "list")) return listRoots(ident);
-    return refuse(ident, "Name a file in Downloads or PocketGod.");
-  }
+  if (partsOut) *partsOut = parts;
+  if (!MSG(unsigned long)(parts, sel("count"))) { *why = "Name a file in Downloads or PocketGod."; return 0; }
   id first = MSG(id, unsigned long)(parts, sel("objectAtIndex:"), 0);
   bool writable = is(first, "Downloads");
-  if (!writable && !is(first, "PocketGod")) return refuse(ident, "No such folder here: agents see Downloads and PocketGod on this phone.");
-  if ((is(op, "write") || is(op, "put")) && !writable) return refuse(ident, "Refused: agents may write only in Downloads on this phone.");
+  if (inDownloads) *inDownloads = writable;
+  if (!writable && !is(first, "PocketGod")) { *why = "No such folder here: agents see Downloads and PocketGod on this phone."; return 0; }
+  if (write && !writable) { *why = "Refused: agents may write only in Downloads on this phone."; return 0; }
   id root = writable ? ownDownloads() : ownFolder();
-  if (!root) return refuse(ident, "PocketGod's folder couldn't be opened.");
+  if (!root) { *why = "PocketGod's folder couldn't be opened."; return 0; }
   id url = inside(root, parts, 1);
-  if (!url) return refuse(ident, "Refused: that path leads outside its folder.");
+  if (!url) { *why = "Refused: that path leads outside its folder."; return 0; }
+  return url;
+}
+
+/* list, stat, read, get, write, put and mkdir, on one path. */
+static void onPath(id ident, id op, id path, id ask) {
+  bool writes = is(op, "write") || is(op, "put") || is(op, "mkdir");
+  id parts = 0;
+  bool writable = false;
+  const char *why = 0;
+  id url = where(path, writes, &parts, &writable, &why);
+  if (!url) {
+    if (!MSG(unsigned long)(parts, sel("count"))) {
+      if (is(op, "list")) return listRoots(ident);
+      if (is(op, "stat")) {
+        id d = dict();
+        put(d, "ok", yes(true));
+        put(d, "dir", yes(true));
+        put(d, "size", count(0));
+        put(d, "mtime", count(0));
+        return answer(ident, d);
+      }
+    }
+    return refuse(ident, why);
+  }
+  path = MSG(id, id)(parts, sel("componentsJoinedByString:"), string("/"));
   id fm = fileManager();
   id d = dict();
   id error = 0;
@@ -1080,24 +1147,31 @@ static void onPath(id ident, id op, id path, id ask) {
     bool top = MSG(unsigned long)(parts, sel("count")) == 1;
     id out = MSG(id)(class("NSMutableArray"), sel("array"));
     unsigned long n = MSG(unsigned long)(items, sel("count"));
-    for (unsigned long i = 0; i < n && i < 500; i++) {
+    for (unsigned long i = 0; i < n && i < 5000; i++) {
       id item = MSG(id, unsigned long)(items, sel("objectAtIndex:"), i);
       id name = MSG(id)(item, sel("lastPathComponent"));
       if (!writable && top && is(name, "Downloads")) continue;     /* (listed on its own) */
-      bool dir = false;
-      MSG(bool, id, bool *)(fm, sel("fileExistsAtPath:isDirectory:"), MSG(id)(item, sel("path")), &dir);
       id attrs = MSG(id, id, id *)(fm, sel("attributesOfItemAtPath:error:"), MSG(id)(item, sel("path")), (id *)0);
       id e = dict();
       put(e, "name", name);
-      put(e, "dir", yes(dir));
-      put(e, "size", attrs ? MSG(id, id)(attrs, sel("objectForKey:"), string("NSFileSize")) : count(0));
+      put(e, "dir", yes(isFolder(item)));
+      put(e, "size", count(sizeOf(attrs)));
+      put(e, "mtime", real(changedOf(attrs)));                     /* (0.0.25: for the shell's ls -l, find -mtime) */
       MSG(void, id)(out, sel("addObject:"), e);
     }
     put(d, "ok", yes(true));
     put(d, "entries", out);
+  } else if (is(op, "stat")) {
+    /* (0.0.25) Whether it is there, a folder or a file, its size and when it last changed. */
+    if (!there(url)) return refuse(ident, "No such file or folder.");
+    id attrs = MSG(id, id, id *)(fm, sel("attributesOfItemAtPath:error:"), MSG(id)(url, sel("path")), (id *)0);
+    put(d, "ok", yes(true));
+    put(d, "dir", yes(isFolder(url)));
+    put(d, "size", count(sizeOf(attrs)));
+    put(d, "mtime", real(changedOf(attrs)));
   } else if (is(op, "read")) {
     id attrs = MSG(id, id, id *)(fm, sel("attributesOfItemAtPath:error:"), MSG(id)(url, sel("path")), (id *)0);
-    long long size = attrs ? MSG(long long)(MSG(id, id)(attrs, sel("objectForKey:"), string("NSFileSize")), sel("longLongValue")) : -1;
+    long long size = attrs ? sizeOf(attrs) : -1;
     id max = MSG(id, id)(ask, sel("objectForKey:"), string("max"));
     long long most = max ? MSG(long long)(max, sel("longLongValue")) : 200000;
     if (size < 0) return refuse(ident, "No such file.");
@@ -1125,17 +1199,63 @@ static void onPath(id ident, id op, id path, id ask) {
       put(d, "kind", string("binary"));
       put(d, "type", MSG(id)(url, sel("pathExtension")));
     }
+  } else if (is(op, "get")) {
+    /* (0.0.25) Bytes of a file of any kind, from at, at most max (4 MB a time), in base64: for the shell. */
+    if (!there(url)) return refuse(ident, "No such file.");
+    if (isFolder(url)) return refuse(ident, "A folder, not a file.");
+    id data = MSG(id, id, unsigned long, id *)(class("NSData"), sel("dataWithContentsOfURL:options:error:"), url, 1 /* mapped if safe */, &error);
+    if (!data) return refuse(ident, "It couldn't be read.");
+    unsigned long length = MSG(unsigned long)(data, sel("length"));
+    long long at = numberAt(ask, "at", 0), most = numberAt(ask, "max", 2 * 1024 * 1024);
+    if (at < 0) at = 0;
+    if (most < 0 || most > 4 * 1024 * 1024) most = 4 * 1024 * 1024;
+    unsigned long from = (unsigned long)at > length ? length : (unsigned long)at;
+    unsigned long take = length - from < (unsigned long)most ? length - from : (unsigned long)most;
+    id piece = MSG(id, Range)(data, sel("subdataWithRange:"), (Range){from, take});
+    put(d, "ok", yes(true));
+    put(d, "data", MSG(id, unsigned long)(piece, sel("base64EncodedStringWithOptions:"), 0));
+    put(d, "size", count((long long)length));
+    put(d, "at", count((long long)from));
+    put(d, "count", count((long long)take));
+  } else if (is(op, "mkdir")) {
+    /* (0.0.25) A folder in Downloads, and the folders it goes in. */
+    if (MSG(unsigned long)(parts, sel("count")) < 2) {
+      put(d, "ok", yes(true));
+      put(d, "text", string("Downloads is there."));
+    } else {
+      id near = url;
+      while (!there(near)) near = MSG(id)(near, sel("URLByDeletingLastPathComponent"));
+      if (!isFolder(near)) return refuse(ident, "A file has that name there.");
+      bool ok = MSG(bool, id, bool, id, id *)(fm, sel("createDirectoryAtURL:withIntermediateDirectories:attributes:error:"), url, true, (id)0, &error);
+      if (!ok) return refuse(ident, "It couldn't be made.");
+      put(d, "ok", yes(true));
+      put(d, "text", join(string("Made on the phone: "), path));
+    }
   } else if (is(op, "write")) {
     id text = said(ask, "text");
     if (!text) text = string("");
+    if (MSG(unsigned long)(parts, sel("count")) < 2) return refuse(ident, "Name a file in Downloads.");
+    if (isFolder(url)) return refuse(ident, "A folder has that name there: it was left as it is.");
     MSG(bool, id, bool, id, id *)(fm, sel("createDirectoryAtURL:withIntermediateDirectories:attributes:error:"), MSG(id)(url, sel("URLByDeletingLastPathComponent")), true, (id)0, (id *)0);
-    bool ok = MSG(bool, id, bool, unsigned long, id *)(text, sel("writeToURL:atomically:encoding:error:"), url, true, 4, &error);
+    bool ok;
+    bool append = false;
+    if (yesFor(ask, "append", &append) && append && there(url)) {
+      /* (0.0.25) Added at its end (the shell's >>). */
+      id handle = MSG(id, id, id *)(class("NSFileHandle"), sel("fileHandleForWritingToURL:error:"), url, &error);
+      unsigned long long end = 0;
+      ok = handle && MSG(bool, unsigned long long *, id *)(handle, sel("seekToEndReturningOffset:error:"), &end, &error)
+           && MSG(bool, id, id *)(handle, sel("writeData:error:"), MSG(id, unsigned long)(text, sel("dataUsingEncoding:"), 4), &error);
+      if (handle) MSG(bool, id *)(handle, sel("closeAndReturnError:"), (id *)0);
+    } else {
+      ok = MSG(bool, id, bool, unsigned long, id *)(text, sel("writeToURL:atomically:encoding:error:"), url, true, 4, &error);
+    }
     put(d, "ok", yes(ok));
-    put(d, "text", ok ? MSG(id, id)(string("Written on the phone: "), sel("stringByAppendingString:"), path) : string("It couldn't be written."));
+    put(d, "text", ok ? join(string("Written on the phone: "), path) : string("It couldn't be written."));
   } else if (is(op, "put")) {
-    /* One part of a file sent from the computer (0.0.24): its bytes, from base64, at the end of the file being put
-       together beside it (".<name>.part", started afresh by the first part); after the last, the whole is checked
-       against its size and put in its place, replacing any file there. */
+    /* One part of a file sent from the computer (0.0.24), or written by the shell (0.0.25): its bytes, from base64,
+       at the end of the file being put together beside it (".<name>.part", started afresh by the first part, or, with
+       append, from a copy of the file there); after the last, the whole is checked against its size (none given:
+       not checked) and put in its place, replacing any file there. */
     bool folderThere = false;
     if (MSG(unsigned long)(parts, sel("count")) < 2) return refuse(ident, "Name a file in Downloads.");
     if (MSG(bool, id, bool *)(fm, sel("fileExistsAtPath:isDirectory:"), MSG(id)(url, sel("path")), &folderThere) && folderThere)
@@ -1144,14 +1264,26 @@ static void onPath(id ident, id op, id path, id ask) {
     id bytes = given ? MSG(id, id, unsigned long)(MSG(id)(class("NSData"), sel("alloc")), sel("initWithBase64EncodedString:options:"), given, 0) : 0;
     if (!bytes) return refuse(ident, "That part didn't come whole (not base64).");
     long long part = numberAt(ask, "part", 0), total = numberAt(ask, "parts", 1), size = numberAt(ask, "size", -1);
+    bool append = false;
+    yesFor(ask, "append", &append);
     id folder = MSG(id)(url, sel("URLByDeletingLastPathComponent"));
     id name = join(join(string("."), MSG(id)(url, sel("lastPathComponent"))), string(".part"));
     id partial = MSG(id, id)(folder, sel("URLByAppendingPathComponent:"), name);
     MSG(bool, id, bool, id, id *)(fm, sel("createDirectoryAtURL:withIntermediateDirectories:attributes:error:"), folder, true, (id)0, (id *)0);
     bool ok;
-    if (part <= 0) {
+    if (part <= 0 && !(append && there(url))) {
       ok = MSG(bool, id, unsigned long, id *)(bytes, sel("writeToURL:options:error:"), partial, 1 /* atomically */, &error);
     } else {
+      if (part <= 0) {
+        MSG(bool, id, id *)(fm, sel("removeItemAtURL:error:"), partial, (id *)0);
+        if (!MSG(bool, id, id, id *)(fm, sel("copyItemAtURL:toURL:error:"), url, partial, &error)) {
+          release(bytes);
+          return refuse(ident, "It couldn't be added to.");
+        }
+      } else if (!there(partial)) {
+        release(bytes);
+        return refuse(ident, "A part came without the ones before it: send it again from the start.");
+      }
       id handle = MSG(id, id, id *)(class("NSFileHandle"), sel("fileHandleForWritingToURL:error:"), partial, &error);
       unsigned long long end = 0;
       ok = handle && MSG(bool, unsigned long long *, id *)(handle, sel("seekToEndReturningOffset:error:"), &end, &error)
@@ -1168,7 +1300,7 @@ static void onPath(id ident, id op, id path, id ask) {
       put(d, "text", join(join(string("Part "), numberText((double)(part + 1), 0)), join(join(string(" of "), numberText((double)total, 0)), string(" on the phone."))));
     } else {
       id attrs = MSG(id, id, id *)(fm, sel("attributesOfItemAtPath:error:"), MSG(id)(partial, sel("path")), (id *)0);
-      long long got = attrs ? MSG(long long)(MSG(id, id)(attrs, sel("objectForKey:"), string("NSFileSize")), sel("longLongValue")) : -1;
+      long long got = attrs ? sizeOf(attrs) : -1;
       if (size >= 0 && got != size) {
         MSG(bool, id, id *)(fm, sel("removeItemAtURL:error:"), partial, (id *)0);
         return refuse(ident, "It came short on the phone and was let go: send it again.");
@@ -1192,6 +1324,538 @@ static void onPath(id ident, id op, id path, id ask) {
   answer(ident, d);
 }
 
+/*
+ * (0.0.25) move and copy {from, to}: a file or a folder to a path in Downloads (moved only from Downloads; copied from
+ * PocketGod's folder too), replacing a file there, never a folder; never into itself. trash {path}: a file or a
+ * folder in Downloads moved to PocketGod's Trash (its own folder, beside Downloads: "Trash", a number added to a name
+ * taken), never deleted.
+ */
+static void twoPaths(id ident, id op, id ask) {
+  bool move = is(op, "move");
+  const char *why = 0;
+  id fromParts = 0, toParts = 0;
+  id from = where(said(ask, "from"), move, &fromParts, 0, &why);
+  if (!from) return refuse(ident, why);
+  id to = where(said(ask, "to"), true, &toParts, 0, &why);
+  if (!to) return refuse(ident, why);
+  if (MSG(unsigned long)(fromParts, sel("count")) < 2) return refuse(ident, "Name a file or a folder in it, not the folder itself.");
+  if (MSG(unsigned long)(toParts, sel("count")) < 2) return refuse(ident, "Name where it goes, in Downloads.");
+  if (!there(from)) return refuse(ident, "No such file or folder.");
+  if (!isFolder(MSG(id)(to, sel("URLByDeletingLastPathComponent")))) return refuse(ident, "The folder it goes in isn't there.");
+  if (isFolder(to)) return refuse(ident, "A folder has that name there: it was left as it is.");
+  id a = followed(from), b = MSG(id)(MSG(id)(MSG(id)(to, sel("URLByDeletingLastPathComponent")), sel("URLByResolvingSymlinksInPath")), sel("path"));
+  b = join(join(b, string("/")), MSG(id)(to, sel("lastPathComponent")));
+  if (MSG(bool, id)(b, sel("isEqualToString:"), a) || MSG(bool, id)(b, sel("hasPrefix:"), join(a, string("/"))))
+    return refuse(ident, "It can't go into itself.");
+  id fm = fileManager();
+  id error = 0;
+  MSG(bool, id, id *)(fm, sel("removeItemAtURL:error:"), to, (id *)0);
+  bool ok = MSG(bool, id, id, id *)(fm, sel(move ? "moveItemAtURL:toURL:error:" : "copyItemAtURL:toURL:error:"), from, to, &error);
+  if (!ok) return refuse(ident, move ? "It couldn't be moved." : "It couldn't be copied.");
+  id d = dict();
+  put(d, "ok", yes(true));
+  put(d, "text", join(string(move ? "Moved on the phone: " : "Copied on the phone: "), MSG(id, id)(toParts, sel("componentsJoinedByString:"), string("/"))));
+  answer(ident, d);
+}
+static void trash(id ident, id ask) {
+  const char *why = 0;
+  id parts = 0;
+  id url = where(said(ask, "path"), true, &parts, 0, &why);
+  if (!url) return refuse(ident, why);
+  if (MSG(unsigned long)(parts, sel("count")) < 2) return refuse(ident, "Downloads stays where it is.");
+  if (!there(url)) return refuse(ident, "No such file or folder.");
+  id fm = fileManager();
+  id bin = MSG(id, id)(ownFolder(), sel("URLByAppendingPathComponent:"), string("Trash"));
+  MSG(bool, id, bool, id, id *)(fm, sel("createDirectoryAtURL:withIntermediateDirectories:attributes:error:"), bin, true, (id)0, (id *)0);
+  id name = MSG(id)(url, sel("lastPathComponent"));
+  id stem = MSG(id)(name, sel("stringByDeletingPathExtension")), ext = MSG(id)(name, sel("pathExtension"));
+  id to = MSG(id, id)(bin, sel("URLByAppendingPathComponent:"), name);
+  for (int n = 2; there(to) && n < 1000; n++) {
+    id other = join(join(stem, string(" ")), numberText(n, 0));
+    if (MSG(unsigned long)(ext, sel("length"))) other = join(join(other, string(".")), ext);
+    to = MSG(id, id)(bin, sel("URLByAppendingPathComponent:"), other);
+  }
+  id error = 0;
+  if (!MSG(bool, id, id, id *)(fm, sel("moveItemAtURL:toURL:error:"), url, to, &error)) return refuse(ident, "It couldn't be moved to the Trash.");
+  id d = dict();
+  put(d, "ok", yes(true));
+  put(d, "text", join(string("Moved to PocketGod \u203a Trash: "), MSG(id)(to, sel("lastPathComponent"))));
+  answer(ident, d);
+}
+
+/* -- The phone itself (0.0.25) ------------------------------------------------------------------------------------ */
+
+/*
+ * What agents may use on the phone besides its files, as the page asks for it once the user lets each one (the
+ * page asks first, where its settings say Ask): where the phone is, its senses, a web request it makes itself, a
+ * notification, and something opened. Each answers as the files do, pgFiles(id, answer):
+ *
+ *   locate {}        {lat, lon, accuracy, altitude, altitudeAccuracy, speed, course, at}: CoreLocation, once (iOS
+ *                    asks the user the first time: Info.plist's NSLocationWhenInUseUsageDescription); 30 s at most
+ *   sense {}         {motion: {gravity, acceleration, rotation}, heading: {magnetic, true, accuracy}, pressure: {kPa,
+ *                    relativeAltitude}, battery: {level, state, lowPower}, storage: {free, total}, device: {model,
+ *                    system}, thermal, missing: [...]}: what the phone can tell within a second
+ *   fetch {url, method, headers, body, save, max}  a web request made by the phone (NSURLSession: its own Wi-Fi or
+ *                    mobile data, its local network too: NSLocalNetworkUsageDescription, NSAllowsArbitraryLoads for
+ *                    http): {status, statusText, url, headers, size, data: the first max bytes in base64, cut}; or,
+ *                    with save ("Downloads/<name>"), the whole kept there (100 MB at most): {saved, size}
+ *   notify {title, text, after}  a notification, now or after that many seconds (UserNotifications; iOS asks the
+ *                    user the first time); shown while PocketGod is open too
+ *   open {url} or {path}  a link, to the app the phone has for it; a file in PocketGod's folder, with the share list
+ *                    (UIActivityViewController), where the user picks the app to open it in
+ *
+ * The camera and the microphone are the page's own (getUserMedia, in its sheets): granted here to the page's address
+ * alone (capture, below), and played in place (allowsInlineMediaPlayback).
+ */
+
+/* CLLocationCoordinate2D (two doubles, returned in registers on 64-bit ARM). */
+typedef struct {
+  double latitude, longitude;
+} Coord;
+
+/* A block that captures nothing, laid out as the compiler lays one out (a global one: never copied, never freed), for
+   the few calls that take one: what it does is at invoke. */
+struct descriptor {
+  unsigned long reserved, size;
+};
+struct global {
+  void *isa;
+  int32_t flags, reserved;
+  void *invoke;
+  struct descriptor *descriptor;
+};
+static struct descriptor globalSize_ = {0, sizeof(struct global)};
+#define GLOBAL_BLOCK(fn) {(void *)_NSConcreteGlobalBlock, 1 << 28 /* BLOCK_IS_GLOBAL */, 0, (void *)(fn), &globalSize_}
+
+static id waiting(id *slot, id ident) {
+  if (*slot) release(*slot);
+  *slot = retain(ident);
+  return ident;
+}
+static void answerOnce(id *slot, id body) {
+  id ident = *slot;
+  if (!ident) return;
+  *slot = 0;
+  answer(ident, body);
+  release(ident);
+}
+static void refuseOnce(id *slot, const char *why) {
+  id d = dict();
+  put(d, "ok", yes(false));
+  put(d, "text", string(why));
+  answerOnce(slot, d);
+}
+static void later(const char *what, double seconds) {
+  MSG(void, SEL, id, double)(delegate_, sel("performSelector:withObject:afterDelay:"), sel(what), (id)0, seconds);
+}
+static void notLater(const char *what) {
+  MSG(void, id, SEL, id)(class("NSObject"), sel("cancelPreviousPerformRequestsWithTarget:selector:object:"), delegate_, sel(what), (id)0);
+}
+
+/* -- where the phone is, and its compass */
+
+static id places_;              /* (CLLocationManager: where the phone is, and which way it points) */
+static id placeAsk_, senseAsk_;  /* the page's requests waiting for a place, and for the senses */
+static id heading_, pressure_;  /* what the compass and the barometer last said, as the senses are gathered */
+static id altimeter_;
+static id places(void) {
+  if (!places_) {
+    places_ = MSG(id)(MSG(id)((id)&OBJC_CLASS_$_CLLocationManager, sel("alloc")), sel("init"));
+    MSG(void, id)(places_, sel("setDelegate:"), delegate_);
+    MSG(void, double)(places_, sel("setDesiredAccuracy:"), -1.0 /* kCLLocationAccuracyBest */);
+  }
+  return places_;
+}
+#define PLACE_OFF "Location is off for PocketGod: let it in the phone's Settings, under PocketGod, Location."
+static void locate(id ident) {
+  if (placeAsk_) return refuse(ident, "The phone is already finding where it is: ask again in a moment.");
+  id m = places();
+  int status = MSG(int)(m, sel("authorizationStatus"));
+  if (status == 1 || status == 2) return refuse(ident, PLACE_OFF);
+  waiting(&placeAsk_, ident);
+  later("placeLate", 30.0);
+  sayC("where the phone is: asked of CoreLocation");
+  if (status == 0) MSG(void)(m, sel("requestWhenInUseAuthorization"));     /* (the rest once the user answers) */
+  else MSG(void)(m, sel("requestLocation"));
+}
+static void placeDone(id body) {
+  notLater("placeLate");
+  answerOnce(&placeAsk_, body);
+}
+static void placeRefused(const char *why) {
+  notLater("placeLate");
+  refuseOnce(&placeAsk_, why);
+}
+/* CLLocationManagerDelegate locationManagerDidChangeAuthorization: — iOS's question answered. */
+static void placeLet(id self, SEL cmd, id manager) {
+  (void)self, (void)cmd;
+  if (!placeAsk_) return;
+  int status = MSG(int)(manager, sel("authorizationStatus"));
+  if (status == 0) return;
+  if (status == 1 || status == 2) return placeRefused(PLACE_OFF);
+  MSG(void)(manager, sel("requestLocation"));
+}
+/* locationManager:didUpdateLocations: — the newest place. */
+static void placeFound(id self, SEL cmd, id manager, id locations) {
+  (void)self, (void)cmd, (void)manager;
+  id where = locations ? MSG(id)(locations, sel("lastObject")) : 0;
+  if (!where || !placeAsk_) return;
+  Coord c = MSG(Coord)(where, sel("coordinate"));
+  id d = dict();
+  put(d, "ok", yes(true));
+  put(d, "lat", real(c.latitude));
+  put(d, "lon", real(c.longitude));
+  put(d, "accuracy", real(MSG(double)(where, sel("horizontalAccuracy"))));
+  put(d, "altitude", real(MSG(double)(where, sel("altitude"))));
+  put(d, "altitudeAccuracy", real(MSG(double)(where, sel("verticalAccuracy"))));
+  put(d, "speed", real(MSG(double)(where, sel("speed"))));
+  put(d, "course", real(MSG(double)(where, sel("course"))));
+  put(d, "at", real(MSG(double)(MSG(id)(where, sel("timestamp")), sel("timeIntervalSince1970")) * 1000.0));
+  sayC("where the phone is: found");
+  placeDone(d);
+}
+/* locationManager:didFailWithError: — no place (kCLErrorDenied 1: not let; else: none to be had in time). */
+static void placeFailed(id self, SEL cmd, id manager, id error) {
+  (void)self, (void)cmd, (void)manager;
+  long code = error ? MSG(long)(error, sel("code")) : 0;
+  placeRefused(code == 1 ? PLACE_OFF : "The phone couldn't tell where it is (no signal it could use).");
+}
+static void placeLate(id self, SEL cmd) {
+  (void)self, (void)cmd;
+  if (places_) MSG(void)(places_, sel("stopUpdatingLocation"));
+  refuseOnce(&placeAsk_, "The phone couldn't tell where it is within 30 s (indoors, or no signal?).");
+}
+/* locationManager:didUpdateHeading: — which way the phone points, once: then the compass is let go. */
+static void headed(id self, SEL cmd, id manager, id heading) {
+  (void)self, (void)cmd;
+  if (!heading) return;
+  id h = dict();
+  put(h, "magnetic", real(MSG(double)(heading, sel("magneticHeading"))));
+  put(h, "true", real(MSG(double)(heading, sel("trueHeading"))));
+  put(h, "accuracy", real(MSG(double)(heading, sel("headingAccuracy"))));
+  if (heading_) release(heading_);
+  heading_ = retain(h);
+  MSG(void)(manager, sel("stopUpdatingHeading"));
+}
+
+/* -- its senses */
+
+/* CMAltimeter's handler (on the main queue): the air's pressure (kPa) and the altitude gained since reading began. */
+static void pressed(struct global *b, id data, id error) {
+  (void)b;
+  if (error || !data) return;
+  id p = dict();
+  put(p, "kPa", MSG(id)(data, sel("pressure")));
+  put(p, "relativeAltitude", MSG(id)(data, sel("relativeAltitude")));
+  if (pressure_) release(pressure_);
+  pressure_ = retain(p);
+}
+static struct global pressedBlock_ = GLOBAL_BLOCK(pressed);
+static void sense(id ident) {
+  if (senseAsk_) return refuse(ident, "The phone is already reading its sensors: ask again in a moment.");
+  waiting(&senseAsk_, ident);
+  if (heading_) release(heading_);
+  if (pressure_) release(pressure_);
+  heading_ = pressure_ = 0;
+  MSG(void, bool)(MSG(id)(class("UIDevice"), sel("currentDevice")), sel("setBatteryMonitoringEnabled:"), true);
+  if (MSG(bool)((id)&OBJC_CLASS_$_CLLocationManager, sel("headingAvailable"))) MSG(void)(places(), sel("startUpdatingHeading"));
+  id altimeter = (id)&OBJC_CLASS_$_CMAltimeter;
+  if (MSG(bool)(altimeter, sel("isRelativeAltitudeAvailable"))) {
+    if (!altimeter_) altimeter_ = MSG(id)(MSG(id)(altimeter, sel("alloc")), sel("init"));
+    MSG(void, id, void *)(altimeter_, sel("startRelativeAltitudeUpdatesToQueue:withHandler:"), MSG(id)(class("NSOperationQueue"), sel("mainQueue")), &pressedBlock_);
+  }
+  later("sensed", 1.2);
+}
+static id triple(Triple t) {
+  id a = MSG(id)(class("NSMutableArray"), sel("array"));
+  MSG(void, id)(a, sel("addObject:"), real(t.x));
+  MSG(void, id)(a, sel("addObject:"), real(t.y));
+  MSG(void, id)(a, sel("addObject:"), real(t.z));
+  return a;
+}
+static void sensed(id self, SEL cmd) {
+  (void)self, (void)cmd;
+  if (!senseAsk_) return;
+  if (places_) MSG(void)(places_, sel("stopUpdatingHeading"));
+  if (altimeter_) MSG(void)(altimeter_, sel("stopRelativeAltitudeUpdates"));
+  id d = dict(), missing = MSG(id)(class("NSMutableArray"), sel("array"));
+  put(d, "ok", yes(true));
+  id reading = motion_ ? MSG(id)(motion_, sel("deviceMotion")) : 0;
+  if (reading) {
+    id m = dict();
+    put(m, "gravity", triple(MSG(Triple)(reading, sel("gravity"))));
+    put(m, "acceleration", triple(MSG(Triple)(reading, sel("userAcceleration"))));
+    put(m, "rotation", triple(MSG(Triple)(reading, sel("rotationRate"))));
+    put(d, "motion", m);
+  } else MSG(void, id)(missing, sel("addObject:"), string("motion (read only while PocketGod shows, its motion on)"));
+  if (heading_) put(d, "heading", heading_); else MSG(void, id)(missing, sel("addObject:"), string("compass"));
+  if (pressure_) put(d, "pressure", pressure_); else MSG(void, id)(missing, sel("addObject:"), string("barometer"));
+  id device = MSG(id)(class("UIDevice"), sel("currentDevice"));
+  float level = MSG(float)(device, sel("batteryLevel"));
+  long state = MSG(long)(device, sel("batteryState"));
+  id process = MSG(id)(class("NSProcessInfo"), sel("processInfo"));
+  id battery = dict();
+  put(battery, "level", real(level));
+  put(battery, "state", string(state == 2 ? "charging" : state == 3 ? "full" : state == 1 ? "on battery" : "unknown"));
+  put(battery, "lowPower", yes(MSG(bool)(process, sel("isLowPowerModeEnabled"))));
+  put(d, "battery", battery);
+  id docs = ownFolder();
+  id room = docs ? MSG(id, id, id *)(fileManager(), sel("attributesOfFileSystemForPath:error:"), MSG(id)(docs, sel("path")), (id *)0) : 0;
+  if (room) {
+    id s = dict();
+    put(s, "free", MSG(id, id)(room, sel("objectForKey:"), string("NSFileSystemFreeSize")));
+    put(s, "total", MSG(id, id)(room, sel("objectForKey:"), string("NSFileSystemSize")));
+    put(d, "storage", s);
+  }
+  char machine[64] = {0};
+  unsigned long size = sizeof machine - 1;
+  id model = sysctlbyname("hw.machine", machine, &size, 0, 0) == 0 ? string(machine) : MSG(id)(device, sel("model"));
+  id dev = dict();
+  put(dev, "model", model);
+  put(dev, "system", join(string("iOS "), MSG(id)(device, sel("systemVersion"))));
+  put(d, "device", dev);
+  long heat = MSG(long)(process, sel("thermalState"));
+  put(d, "thermal", string(heat == 1 ? "fair" : heat == 2 ? "serious" : heat == 3 ? "critical" : "nominal"));
+  MSG(void, id)(missing, sel("addObject:"), string("light (iOS doesn't let apps read it)"));
+  MSG(void, id)(missing, sel("addObject:"), string("proximity (only by turning the screen off)"));
+  put(d, "missing", missing);
+  answerOnce(&senseAsk_, d);
+}
+
+/* -- a web request, made by the phone */
+
+static id session_, fetches_;    /* (NSURLSession, its delegate the scene's; each task's {ident, data, max, save, size}) */
+#define FETCH_MOST (100.0 * 1024 * 1024)
+static void fetch(id ident, id ask) {
+  id given = said(ask, "url");
+  id url = given ? MSG(id, id)(class("NSURL"), sel("URLWithString:"), given) : 0;
+  id scheme = url ? MSG(id)(MSG(id)(url, sel("scheme")), sel("lowercaseString")) : 0;
+  if (!url || !(is(scheme, "http") || is(scheme, "https")) || !MSG(id)(url, sel("host"))) return refuse(ident, "Only http and https addresses.");
+  id save = said(ask, "save"), saveUrl = 0;
+  if (save && MSG(unsigned long)(save, sel("length"))) {
+    const char *why = 0;
+    id parts = 0;
+    saveUrl = where(save, true, &parts, 0, &why);
+    if (!saveUrl) return refuse(ident, why);
+    if (MSG(unsigned long)(parts, sel("count")) < 2) return refuse(ident, "Name a file in Downloads.");
+    if (isFolder(saveUrl)) return refuse(ident, "A folder has that name there: it was left as it is.");
+    save = MSG(id, id)(parts, sel("componentsJoinedByString:"), string("/"));
+  } else save = 0;
+  if (!session_) {
+    id config = MSG(id)(class("NSURLSessionConfiguration"), sel("ephemeralSessionConfiguration"));
+    session_ = retain(MSG(id, id, id, id)(class("NSURLSession"), sel("sessionWithConfiguration:delegate:delegateQueue:"), config, delegate_,
+                                          MSG(id)(class("NSOperationQueue"), sel("mainQueue"))));
+    fetches_ = MSG(id)(MSG(id)(class("NSMutableDictionary"), sel("alloc")), sel("init"));
+  }
+  id request = MSG(id, id)(class("NSMutableURLRequest"), sel("requestWithURL:"), url);
+  id method = said(ask, "method");
+  method = method && MSG(unsigned long)(method, sel("length")) ? MSG(id)(method, sel("uppercaseString")) : string("GET");
+  MSG(void, id)(request, sel("setHTTPMethod:"), method);
+  MSG(void, double)(request, sel("setTimeoutInterval:"), 60.0);
+  id headers = MSG(id, id)(ask, sel("objectForKey:"), string("headers"));
+  if (headers && MSG(bool, id)(headers, sel("isKindOfClass:"), class("NSDictionary"))) {
+    id keys = MSG(id)(headers, sel("allKeys"));
+    unsigned long n = MSG(unsigned long)(keys, sel("count"));
+    for (unsigned long i = 0; i < n; i++) {
+      id k = MSG(id, unsigned long)(keys, sel("objectAtIndex:"), i);
+      id v = MSG(id, id)(headers, sel("objectForKey:"), k);
+      if (MSG(bool, id)(k, sel("isKindOfClass:"), class("NSString")) && MSG(bool, id)(v, sel("isKindOfClass:"), class("NSString")))
+        MSG(void, id, id)(request, sel("setValue:forHTTPHeaderField:"), v, k);
+    }
+  }
+  id body = said(ask, "body");
+  if (body && MSG(unsigned long)(body, sel("length")) && !is(method, "GET") && !is(method, "HEAD"))
+    MSG(void, id)(request, sel("setHTTPBody:"), MSG(id, unsigned long)(body, sel("dataUsingEncoding:"), 4));
+  id task = MSG(id, id)(session_, sel("dataTaskWithRequest:"), request);
+  id entry = dict();
+  put(entry, "ident", ident);
+  put(entry, "data", MSG(id)(class("NSMutableData"), sel("data")));
+  put(entry, "max", count(numberAt(ask, "max", 100001)));
+  put(entry, "size", count(0));
+  if (saveUrl) put(entry, "saveUrl", saveUrl), put(entry, "save", save);
+  MSG(void, id, id)(fetches_, sel("setObject:forKey:"), entry, count((long long)MSG(unsigned long)(task, sel("taskIdentifier"))));
+  say(join(string("a web request for one of the agents: "), MSG(id)(url, sel("host"))));
+  MSG(void)(task, sel("resume"));
+}
+static id entryOf(id task) {
+  return fetches_ && task ? MSG(id, id)(fetches_, sel("objectForKey:"), count((long long)MSG(unsigned long)(task, sel("taskIdentifier")))) : 0;
+}
+/* NSURLSessionDataDelegate URLSession:dataTask:didReceiveData: — what came, kept (all of it to save; else the first
+   max bytes, the rest counted). */
+static void fetchGot(id self, SEL cmd, id session, id task, id data) {
+  (void)self, (void)cmd, (void)session;
+  id entry = entryOf(task);
+  if (!entry) return;
+  long long size = numberAt(entry, "size", 0) + (long long)MSG(unsigned long)(data, sel("length"));
+  put(entry, "size", count(size));
+  id kept = MSG(id, id)(entry, sel("objectForKey:"), string("data"));
+  if (MSG(id, id)(entry, sel("objectForKey:"), string("saveUrl"))) {
+    if ((double)size > FETCH_MOST) { put(entry, "tooBig", yes(true)); MSG(void)(task, sel("cancel")); return; }
+    MSG(void, id)(kept, sel("appendData:"), data);
+    return;
+  }
+  long long max = numberAt(entry, "max", 100001), have = (long long)MSG(unsigned long)(kept, sel("length"));
+  if (have < max) {
+    unsigned long n = MSG(unsigned long)(data, sel("length"));
+    unsigned long take = (long long)n < max - have ? n : (unsigned long)(max - have);
+    MSG(void, id)(kept, sel("appendData:"), take == n ? data : MSG(id, Range)(data, sel("subdataWithRange:"), (Range){0, take}));
+  }
+}
+/* NSURLSessionTaskDelegate URLSession:task:didCompleteWithError: — the answer, or why there is none. */
+static void fetchDone(id self, SEL cmd, id session, id task, id error) {
+  (void)self, (void)cmd, (void)session;
+  id entry = entryOf(task);
+  if (!entry) return;
+  MSG(id)(entry, sel("retain"));
+  MSG(void, id)(fetches_, sel("removeObjectForKey:"), count((long long)MSG(unsigned long)(task, sel("taskIdentifier"))));
+  id ident = MSG(id, id)(entry, sel("objectForKey:"), string("ident"));
+  bool tooBig = false;
+  yesFor(entry, "tooBig", &tooBig);
+  if (tooBig) { refuse(ident, "Too big to keep on the phone (100 MB at most)."); release(entry); return; }
+  if (error) {
+    id d = dict();
+    put(d, "ok", yes(false));
+    put(d, "text", join(string("It couldn't be reached from the phone: "), said_(error)));
+    answer(ident, d);
+    release(entry);
+    return;
+  }
+  id response = MSG(id)(task, sel("response"));
+  id d = dict();
+  long status = 0;
+  if (response && MSG(bool, id)(response, sel("isKindOfClass:"), class("NSHTTPURLResponse"))) {
+    status = MSG(long)(response, sel("statusCode"));
+    put(d, "headers", MSG(id)(response, sel("allHeaderFields")));
+    put(d, "statusText", MSG(id, long)(class("NSHTTPURLResponse"), sel("localizedStringForStatusCode:"), status));
+  }
+  put(d, "ok", yes(true));
+  put(d, "status", count(status));
+  if (response) put(d, "url", MSG(id)(MSG(id)(response, sel("URL")), sel("absoluteString")));
+  long long size = numberAt(entry, "size", 0);
+  put(d, "size", count(size));
+  id kept = MSG(id, id)(entry, sel("objectForKey:"), string("data"));
+  id saveUrl = MSG(id, id)(entry, sel("objectForKey:"), string("saveUrl"));
+  if (saveUrl) {
+    id e = 0;
+    MSG(bool, id, bool, id, id *)(fileManager(), sel("createDirectoryAtURL:withIntermediateDirectories:attributes:error:"), MSG(id)(saveUrl, sel("URLByDeletingLastPathComponent")), true, (id)0, (id *)0);
+    if (!MSG(bool, id, unsigned long, id *)(kept, sel("writeToURL:options:error:"), saveUrl, 1 /* atomically */, &e)) {
+      refuse(ident, "It came, but couldn't be kept on the phone.");
+      release(entry);
+      return;
+    }
+    put(d, "saved", MSG(id, id)(entry, sel("objectForKey:"), string("save")));
+  } else {
+    put(d, "data", MSG(id, unsigned long)(kept, sel("base64EncodedStringWithOptions:"), 0));
+    put(d, "cut", yes(size > (long long)MSG(unsigned long)(kept, sel("length"))));
+  }
+  answer(ident, d);
+  release(entry);
+}
+
+/* -- a notification */
+
+static id noteAsk_, note_;            /* the page's request waiting for iOS's answer, and what it asked for */
+/* requestAuthorizationWithOptions:completionHandler:'s block (on another thread): its answer, to the main one. */
+static void noteLet(struct global *b, bool granted, id error) {
+  (void)b, (void)error;
+  MSG(void, SEL, id, bool)(app_, sel("performSelectorOnMainThread:withObject:waitUntilDone:"), sel("noteGo:"), yes(granted), false);
+}
+static struct global noteLetBlock_ = GLOBAL_BLOCK(noteLet);
+static void notify(id ident, id ask) {
+  if (noteAsk_) return refuse(ident, "The phone is already showing one: ask again in a moment.");
+  waiting(&noteAsk_, ident);
+  if (note_) release(note_);
+  note_ = retain(ask);
+  id center = MSG(id)((id)&OBJC_CLASS_$_UNUserNotificationCenter, sel("currentNotificationCenter"));
+  MSG(void, unsigned long, void *)(center, sel("requestAuthorizationWithOptions:completionHandler:"), (1 << 2) | (1 << 1) /* alert, sound */, &noteLetBlock_);
+}
+static void noteGo(id self, SEL cmd, id granted) {
+  (void)self, (void)cmd;
+  if (!noteAsk_) return;
+  if (!MSG(bool)(granted, sel("boolValue"))) return refuseOnce(&noteAsk_, "Notifications are off for PocketGod: let them in the phone's Settings, under PocketGod, Notifications.");
+  id content = make("UNMutableNotificationContent");
+  id title = said(note_, "title"), text = said(note_, "text");
+  MSG(void, id)(content, sel("setTitle:"), title ? title : string("PocketGod"));
+  if (text) MSG(void, id)(content, sel("setBody:"), text);
+  MSG(void, id)(content, sel("setSound:"), MSG(id)(class("UNNotificationSound"), sel("defaultSound")));
+  long long after = numberAt(note_, "after", 0);
+  id trigger = after > 0 ? MSG(id, double, bool)(class("UNTimeIntervalNotificationTrigger"), sel("triggerWithTimeInterval:repeats:"), (double)after, false) : 0;
+  id name = MSG(id)(MSG(id)(class("NSUUID"), sel("UUID")), sel("UUIDString"));
+  id request = MSG(id, id, id, id)(class("UNNotificationRequest"), sel("requestWithIdentifier:content:trigger:"), name, content, trigger);
+  release(content);
+  MSG(void, id, id)(MSG(id)((id)&OBJC_CLASS_$_UNUserNotificationCenter, sel("currentNotificationCenter")), sel("addNotificationRequest:withCompletionHandler:"), request, (id)0);
+  id d = dict();
+  put(d, "ok", yes(true));
+  answerOnce(&noteAsk_, d);
+}
+/* UNUserNotificationCenterDelegate: one shown while PocketGod is open shows as a banner too; a tap on one is taken. */
+static void noteShow(id self, SEL cmd, id center, id note, struct block *done) {
+  (void)self, (void)cmd, (void)center, (void)note;
+  ((void (*)(struct block *, unsigned long))done->invoke)(done, (1 << 4) | (1 << 3) | (1 << 1) /* banner, list, sound */);
+}
+static void noteTapped(id self, SEL cmd, id center, id response, struct block *done) {
+  (void)self, (void)cmd, (void)center, (void)response;
+  ((void (*)(struct block *))done->invoke)(done);
+}
+
+/* -- something opened */
+
+static id openAsk_;
+/* openURL:options:completionHandler:'s block (on the main thread): whether an app took it. */
+static void opened(struct global *b, bool ok) {
+  (void)b;
+  if (!openAsk_) return;
+  if (!ok) return refuseOnce(&openAsk_, "The phone has nothing that opens it.");
+  id d = dict();
+  put(d, "ok", yes(true));
+  answerOnce(&openAsk_, d);
+}
+static struct global openedBlock_ = GLOBAL_BLOCK(opened);
+static void openIt(id ident, id ask) {
+  id link = said(ask, "url");
+  if (link && MSG(unsigned long)(link, sel("length"))) {
+    id url = MSG(id, id)(class("NSURL"), sel("URLWithString:"), link);
+    if (!url || !MSG(id)(url, sel("scheme"))) return refuse(ident, "That isn't a link the phone can open.");
+    if (openAsk_) return refuse(ident, "The phone is already opening one: ask again in a moment.");
+    waiting(&openAsk_, ident);
+    say(join(string("a link one of the agents opened: "), MSG(id)(url, sel("scheme"))));
+    MSG(void, id, id, void *)(MSG(id)(class("UIApplication"), sel("sharedApplication")), sel("openURL:options:completionHandler:"), url,
+                              MSG(id)(class("NSDictionary"), sel("dictionary")), &openedBlock_);
+    return;
+  }
+  const char *why = 0;
+  id parts = 0;
+  id url = where(said(ask, "path"), false, &parts, 0, &why);
+  if (!url) return refuse(ident, why);
+  if (!there(url) || isFolder(url)) return refuse(ident, "No such file.");
+  id top = window_ ? MSG(id)(window_, sel("rootViewController")) : 0;
+  while (top && MSG(id)(top, sel("presentedViewController"))) top = MSG(id)(top, sel("presentedViewController"));
+  if (!top) return refuse(ident, "PocketGod isn't showing: it opens the share list once it is.");
+  id items = MSG(id, id)(class("NSArray"), sel("arrayWithObject:"), url);
+  id sheet = MSG(id, id, id)(MSG(id)(class("UIActivityViewController"), sel("alloc")), sel("initWithActivityItems:applicationActivities:"), items, (id)0);
+  id pop = MSG(id)(sheet, sel("popoverPresentationController"));
+  if (pop) MSG(void, id)(pop, sel("setSourceView:"), MSG(id)(top, sel("view")));
+  MSG(void, id, bool, id)(top, sel("presentViewController:animated:completion:"), sheet, true, (id)0);
+  release(sheet);
+  sayC("the share list, for a file one of the agents opened");
+  id d = dict();
+  put(d, "ok", yes(true));
+  put(d, "text", string("The share list is open on the phone."));
+  answer(ident, d);
+}
+
+/*
+ * WKUIDelegate webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler: (iOS 15) — the
+ * camera and the microphone, for the page's own sheets (a photo or a recording for one of the agents, once the user opens them):
+ * granted to the page's own address, to no other, without WebKit asking again (iOS asks once, for the app).
+ */
+static void capture(id self, SEL cmd, id webView, id origin, id frame, long type, struct block *decided) {
+  (void)self, (void)cmd, (void)webView, (void)frame, (void)type;
+  id host = MSG(id)(origin, sel("host"));
+  bool ours = host && host_ && MSG(bool, id)(host, sel("isEqualToString:"), host_);
+  decided->invoke(decided, ours ? 1 /* WKPermissionDecisionGrant */ : 2 /* WKPermissionDecisionDeny */);
+}
+
 static void filesAsked(id self, id ask) {
   (void)self;
   id ident = said(ask, "id");
@@ -1208,8 +1872,20 @@ static void filesAsked(id self, id ask) {
     put(folder, "path", docs ? MSG(id)(docs, sel("path")) : 0);
     put(d, "downloads", dl);
     put(d, "folder", folder);
+    id room = docs ? MSG(id, id, id *)(fileManager(), sel("attributesOfFileSystemForPath:error:"), MSG(id)(docs, sel("path")), (id *)0) : 0;
+    if (room) {                                                   /* (0.0.25: the room on the phone, for df) */
+      put(d, "free", MSG(id, id)(room, sel("objectForKey:"), string("NSFileSystemFreeSize")));
+      put(d, "total", MSG(id, id)(room, sel("objectForKey:"), string("NSFileSystemSize")));
+    }
     return answer(ident, d);
   }
+  if (is(op, "move") || is(op, "copy")) return twoPaths(ident, op, ask);
+  if (is(op, "trash")) return trash(ident, ask);
+  if (is(op, "locate")) return locate(ident);
+  if (is(op, "sense")) return sense(ident);
+  if (is(op, "fetch")) return fetch(ident, ask);
+  if (is(op, "notify")) return notify(ident, ask);
+  if (is(op, "open")) return openIt(ident, ask);
   id path = said(ask, "path");
   if (!path) path = string("");
   onPath(ident, op, path, ask);
@@ -1225,7 +1901,11 @@ int main(int argc, char *argv[]) {
   Class delegate = objc_allocateClassPair(objc_getClass("UIResponder"), "PGAppDelegate", 0);
   class_addMethod(delegate, sel("application:didFinishLaunchingWithOptions:"), (IMP)launched, "B@:@@");
   class_addMethod(delegate, sel("applicationDidReceiveMemoryWarning:"), (IMP)lowMemory, "v@:@");
+  class_addMethod(delegate, sel("noteGo:"), (IMP)noteGo, "v@:@");
+  class_addMethod(delegate, sel("userNotificationCenter:willPresentNotification:withCompletionHandler:"), (IMP)noteShow, "v@:@@@?");
+  class_addMethod(delegate, sel("userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:"), (IMP)noteTapped, "v@:@@@?");
   conform(delegate, "UIApplicationDelegate");
+  conform(delegate, "UNUserNotificationCenterDelegate");
   objc_registerClassPair(delegate);
 
   /* Named in the app's Info.plist (scripts/build-ipa.mjs) as its scenes' delegate; the web view's too. */
@@ -1254,6 +1934,18 @@ int main(int argc, char *argv[]) {
   class_addMethod(scene, sel("webView:didFailNavigation:withError:"), (IMP)unloaded, "v@:@@@");
   class_addMethod(scene, sel("webView:didFailProvisionalNavigation:withError:"), (IMP)unloaded, "v@:@@@");
   class_addMethod(scene, sel("retry"), (IMP)retry, "v@:");
+  /* (0.0.25) The phone itself: where it is and its compass, its senses gathered, a web request, the camera and mic. */
+  class_addMethod(scene, sel("locationManagerDidChangeAuthorization:"), (IMP)placeLet, "v@:@");
+  class_addMethod(scene, sel("locationManager:didUpdateLocations:"), (IMP)placeFound, "v@:@@");
+  class_addMethod(scene, sel("locationManager:didFailWithError:"), (IMP)placeFailed, "v@:@@");
+  class_addMethod(scene, sel("locationManager:didUpdateHeading:"), (IMP)headed, "v@:@@");
+  class_addMethod(scene, sel("placeLate"), (IMP)placeLate, "v@:");
+  class_addMethod(scene, sel("sensed"), (IMP)sensed, "v@:");
+  class_addMethod(scene, sel("URLSession:dataTask:didReceiveData:"), (IMP)fetchGot, "v@:@@@");
+  class_addMethod(scene, sel("URLSession:task:didCompleteWithError:"), (IMP)fetchDone, "v@:@@@");
+  class_addMethod(scene, sel("webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:"), (IMP)capture, "v@:@@@q@?");
+  conform(scene, "CLLocationManagerDelegate");
+  conform(scene, "NSURLSessionDataDelegate");
   conform(scene, "UIWindowSceneDelegate");
   conform(scene, "WKNavigationDelegate");
   conform(scene, "WKScriptMessageHandler");

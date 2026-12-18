@@ -17,8 +17,10 @@ fence's; it is off until the fence is proven. Without one: write_file checks the
 runs as the fence runs its programs (0.0.18): with a write-restricted token whose one way to write is the write folder
 (its own SID, let in there alone), at low trust (Windows' own lock, as browsers use for their sandboxes). The lock is
 tried at each start (a write outside must fail; LocalLow and your temp folder must refuse a new file; a write inside
-must work), or commands stay off. Elsewhere commands are off. phone: the user's phone's files (the folders they let
-it read, and Downloads, the one place it may write there), asked of the phone while PocketGod is open on it. ask: the tools
+must work), or commands stay off. Elsewhere commands are off. phone: the user's phone (its files, PocketGod's own
+folder there and its Downloads, the one place it may write; and, 0.0.25, its shell over those, its location, sensors,
+web requests, camera, microphone, notifications, links and files opened), asked of the phone while PocketGod is open
+on it, as far as the phone lets this agent (Settings > Agents > On this phone, kept by the door). ask: the tools
 that wait for Allow once on the phone (commands and web pages by default: either can send out what was read). rules:
 files whose text goes into its instructions, read at each message. refuses: the commands it never runs, asked or not
 (patterns, * for any words, whatever the case: agents.py's list of those that delete whole folders when left out).
@@ -73,6 +75,7 @@ TOOLS = {
     'phone_send_file': ('phone', "Put a file from the computer on the user's phone, in its Downloads: any kind (an app's "
                                  ".ipa or .apk, a picture, a zip), up to 100 MB. from: the file (where you may read); "
                                  "path: 'Downloads/<name>' (left out: its own name).", {'from': 'string', 'path': 'string?'}),
+    **{name: ('phone', text, params) for name, (text, params) in phonefiles.TOOL_INFO.items()},   # (0.0.25)
 }
 
 
@@ -654,7 +657,10 @@ class Harness:
         if 'phone' in c['tools']:
             lines.append("The user's phone: phone_list_files and phone_read_file see PocketGod's own folder there "
                          '(PocketGod, and its Downloads); phone_write_file writes text only in Downloads, and '
-                         'phone_send_file puts a file of any kind there from the computer. The phone answers while '
+                         'phone_send_file puts a file of any kind there from the computer. phone_shell is a shell on '
+                         'the phone over those folders; phone_location, phone_sensors, phone_fetch (a web request '
+                         'from the phone), phone_photo, phone_record, phone_notify and phone_open use the phone '
+                         'itself, within what the user allows there (some ask them first). The phone answers while '
                          'PocketGod is open on it.')
         if skills:
             lines.append("The user's skills (read one with read_skill before following it): "
@@ -863,6 +869,12 @@ class Harness:
 
     # ---- the tools
 
+    def phone(self, c, tool, args, stop=None):
+        """One request to the phone, as this agent: held to what it may use there (Settings > Agents > On this phone,
+        c['phone'] from agents.with_choices; the usual levels when the settings say nothing)."""
+        who = {'id': 'harness', 'name': c.get('name') or 'PocketGod'}
+        return self.desk.phone.call(tool, args, stop=stop, who=who, levels=phonefiles.levels_of(c.get('phone')))
+
     def use(self, c, name, args, stop=None):
         """(ok, what came back) of one tool."""
         try:
@@ -878,9 +890,9 @@ class Harness:
                 return filetools.use(c['read'], c['write'], name, args, off=c.get('off_limits') or [])
             if name == 'phone_send_file':                    # (read here, by its read rules: 0.0.24)
                 src = filetools.readable(c['read'], c['write'], args.get('from'), limits.Limits(c.get('off_limits') or []))
-                return phonefiles.send(lambda t, a: self.desk.phone.call(t, a, stop=stop), src, args.get('path'), stop)
+                return phonefiles.send(lambda t, a: self.phone(c, t, a, stop), src, args.get('path'), stop)
             if name.startswith('phone_'):
-                return self.desk.phone.call(name, args, stop=stop)
+                return self.phone(c, name, args, stop)
             if name == 'read_skill':
                 want = str(args.get('name') or '').strip().lower()
                 root = self.desk.settings.skills()

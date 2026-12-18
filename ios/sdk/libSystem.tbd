@@ -4,5 +4,5 @@ targets:         [ arm64-ios ]
 install-name:    '/usr/lib/libSystem.B.dylib'
 exports:
   - targets:         [ arm64-ios ]
-    symbols:         [ _freeifaddrs, _getifaddrs, dyld_stub_binder ]
+    symbols:         [ __NSConcreteGlobalBlock, _freeifaddrs, _getifaddrs, _sysctlbyname, dyld_stub_binder ]
 ...

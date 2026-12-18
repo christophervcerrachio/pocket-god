@@ -1,6 +1,6 @@
 /*
  * What the iPhone app uses of iOS, declared by hand: the Objective-C runtime, UIKit's entry point, the web view's
- * class and the motion reader's. The app is built against these declarations and the stubs beside them (sdk/), with
+ * class and the motion reader's, and (0.0.25) the barometer's, the location manager's and the notification center's. The app is built against these declarations and the stubs beside them (sdk/), with
  * an open-source compiler and linker, and they are found on the phone when it starts: Apple's SDK is never needed (see
  * scripts/build-ipa.mjs).
  * Made as the author's earlier iPhone app's are, less what was that app's own.
@@ -64,7 +64,21 @@ extern struct objc_class OBJC_CLASS_$_WKWebView;
 
 /* -- CoreMotion ---------------------------------------------------------------------------------------------------- */
 
-/* What reads how the phone is held (its gyroscope, with gravity), named outright so that CoreMotion is loaded too. */
+/* What reads how the phone is held (its gyroscope, with gravity), named outright so that CoreMotion is loaded too; and
+   its barometer (0.0.25: the agents' phone_sensors). */
 extern struct objc_class OBJC_CLASS_$_CMMotionManager;
+extern struct objc_class OBJC_CLASS_$_CMAltimeter;
+
+/* -- CoreLocation and UserNotifications (0.0.25: where the phone is, its compass; a notification) -------------------- */
+
+extern struct objc_class OBJC_CLASS_$_CLLocationManager;
+extern struct objc_class OBJC_CLASS_$_UNUserNotificationCenter;
+
+/* -- Blocks, and the phone's own name for its model (libSystem) -------------------------------------------------- */
+
+/* What a block that captures nothing is made of (app.c's GLOBAL_BLOCK): the runtime's class for one. */
+extern void *_NSConcreteGlobalBlock[32];
+/* hw.machine: the phone's model, as iOS names it (iPhone13,2 is an iPhone 12). */
+extern int sysctlbyname(const char *name, void *value, unsigned long *size, void *newValue, unsigned long newSize);
 
 #endif

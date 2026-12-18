@@ -131,7 +131,7 @@ const executable = join(work, NAME);
 let program;
 try {
   run(CLANG, ['-target', `arm64-apple-ios${OLDEST}`, '-O2', '-ffreestanding', '-nostdlibinc', '-fno-stack-protector', '-Wall', '-Wextra', '-Werror', '-c', join(root, 'ios', 'app.c'), '-o', object], LLVM_HELP);
-  const stubs = ['libSystem', 'libobjc', 'UIKit', 'WebKit', 'CoreMotion'].map((name) => join(root, 'ios', 'sdk', `${name}.tbd`));
+  const stubs = ['libSystem', 'libobjc', 'UIKit', 'WebKit', 'CoreMotion', 'CoreLocation', 'UserNotifications'].map((name) => join(root, 'ios', 'sdk', `${name}.tbd`));
   // Signed for no one, and asking nothing (no entitlements): the phone's sideloading tool signs it again, or the phone
   // takes it as it is.
   run(LD64, ['-arch', 'arm64', '-platform_version', 'ios', OLDEST, OLDEST, '-dead_strip', '-adhoc_codesign', '-o', executable, object, ...stubs], LLVM_HELP);
@@ -185,8 +185,16 @@ const info = plist({
   // It encrypts nothing of its own: it talks to your computer over HTTPS, as iOS does it.
   ITSAppUsesNonExemptEncryption: false,
   // A photo to send: taken, or picked from the library, only when you choose to.
-  NSCameraUsageDescription: 'PocketGod uses the camera only when you take a photo to send to your computer.',
+  NSCameraUsageDescription: 'PocketGod uses the camera only when you take a photo: one to send to your computer, or one your agents ask you for.',
   NSPhotoLibraryUsageDescription: 'PocketGod opens your photos only when you pick one to send to your computer.',
+  // What your agents may use on the phone once you let them (0.0.25: ios/app.c, "The phone itself"; Settings > Agents in the
+  // app says which agent may use what): iOS asks you again, once, for each of these the first time one is used.
+  NSMicrophoneUsageDescription: 'PocketGod uses the microphone only when you record something your agents ask you for.',
+  NSLocationWhenInUseUsageDescription: 'PocketGod tells your agents where this phone is only when you let them, while PocketGod is open.',
+  NSMotionUsageDescription: "PocketGod reads the phone's motion for its scene, and its air pressure for your agents when you let them.",
+  NSLocalNetworkUsageDescription: 'PocketGod reaches devices on your network only for a web request one of your agents makes, when you let it.',
+  // A web request your agents make from the phone may be to a plain http address (a device on your network, say).
+  NSAppTransportSecurity: { NSAllowsArbitraryLoads: true },
 });
 
 /** What it does that Apple asks the reason for (nothing), and what leaves the phone: your messages, to your own computer only. */
