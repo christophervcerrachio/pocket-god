@@ -198,6 +198,32 @@ own notice, and with no crash or memory report on the phone. Nothing the page us
   file went in the message as `[File: <name>]` and its text in a fenced block. 0.0.17: any kind, size and number
   (below, "What goes with a message").
 
+## In 0.0.29
+
+Two changes from testing 0.0.28 on a phone, built as one version.
+- **Your agent's helpers, in its chat** (`helperCard`, `helperRow`, `helpersFrom`). The model server showed your agent's
+  subagents working while the chat showed one answer, long over. Your agent runs a top-level `delegate_task` in the
+  background for a chat that keeps its history: the tool comes back at once with `{"status": "dispatched", "goals",
+  "subagent_ids", "delegation_id", "count"}`, the answer ends, and the helpers go on; what they find reaches your agent
+  with the next message. Inside an answer (a helper's own helpers, or a full background pool) the answer's events carry
+  `subagent.start` and `subagent.complete` (`subagent_id`, `goal`, `status`, `summary`, `duration_seconds`) and the
+  tool's result holds `{"results": [...]}`. Either way the turn gets a card, one row per helper: its task; a pulse and
+  its time while it works; a tick or a cross, how long it took and what it said once done (a tap shows all of it). The
+  chat drawn again from the computer shows the card again from `delegate_task`'s result. Background helpers are kept
+  on the phone (`helpers`, by agent and chat, three hours at most: then "Lost track of it") and followed every 5 s
+  (`lookHelpers`): `GET /v1/helpers` on your agent through PocketGod (`{"working": n}`, its own count) and, for the
+  open chat, its messages: none working, or new messages, and the rows say Done. The badge counts them on every screen,
+  with Show to open their chat; the card, once they are done, says your agent gets what they found with the next message
+  and offers Go on with what they found (a message saying so).
+- **Write while it answers** (`whileRunning`, `canSteer`, `#send-ways`). The box stays open while an answer is written.
+  The round button is Stop while the box is empty and Send as soon as there are words or files in it. A tap then
+  steers, where your agent can take it (one that takes it, PocketGod's own among them; words only: `POST /v1/runs/\<id>/steer
+  {"input"}`): the words go into the answer at its next step and the bubble, outlined, says Steered. Anywhere else (a
+  model alone, files with the words), a tap queues. A long press (450 ms) offers the three: Steer, Queue (the message
+  waits, `after` in `holds`, and goes as soon as the answer ends: `setRunning(false)` calls `sendHeld`), Stop and send
+  (queued, then Stop). A steer your agent refuses (409) is queued instead. Words it never read before it finished come
+  back in the run's last event or status as `pending_steer` (`unread`) and go as a message.
+
 ## In 0.0.28
 
 Four changes from testing 0.0.27 on a phone, built as one version.

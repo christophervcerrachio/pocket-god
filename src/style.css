@@ -163,6 +163,36 @@ svg .solid { fill: currentColor; stroke: none; }
 .working-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent, #0a84ff); animation: working-beat 1.6s ease-in-out infinite; }
 @keyframes working-beat { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .working-dot { animation: none; } }
+/* (0.0.29) Your agent's helpers, in its chat: one card, a row for each */
+.helpers { margin: 8px 0 10px; border-radius: var(--r-l, 14px); background: var(--panel, var(--cell)); box-shadow: var(--bevel, 0 1px 2px rgb(0 0 0 / .2)); overflow: hidden; }
+.helpers.working { box-shadow: var(--bevel, 0 1px 2px rgb(0 0 0 / .2)), inset 0 0 0 1px color-mix(in srgb, var(--accent, #0a84ff) 45%, transparent); }
+.helpers-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 9px 14px 4px; font-size: .8rem; }
+.helpers-name { font-weight: 700; }
+.helpers-count { color: var(--label2); }
+.helpers.working .helpers-count { color: var(--accent, #0a84ff); font-weight: 600; }
+.helper-row { display: grid; grid-template-columns: 20px 1fr auto; align-items: center; gap: 1px 8px; width: 100%; padding: 8px 14px;
+  border: 0; background: none; color: var(--label); font: inherit; text-align: left; }
+.helper-row + .helper-row { box-shadow: inset 0 .5px 0 var(--sep); }
+.helper-row:active { background: var(--fill2); }
+.helper-sign { display: grid; place-items: center; grid-row: 1 / span 2; }
+.helper-sign svg { width: 1rem; height: 1rem; stroke-width: 2.6; fill: none; stroke: currentColor; }
+.helper-row.done .helper-sign, .helper-row.finished .helper-sign { color: var(--ok); }
+.helper-row.failed .helper-sign, .helper-row.lost .helper-sign { color: var(--red); }
+.helper-row.sent .helper-sign { color: var(--label2); }
+.helper-pulse { width: 9px; height: 9px; border-radius: 50%; background: var(--accent, #0a84ff); box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent, #0a84ff) 60%, transparent);
+  animation: helper-pulse 1.4s ease-out infinite; }
+@keyframes helper-pulse { 70% { box-shadow: 0 0 0 7px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+@media (prefers-reduced-motion: reduce) { .helper-pulse { animation: none; } }
+.helper-goal { font-weight: 600; font-size: .9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.helper-row.open .helper-goal { white-space: normal; overflow-wrap: anywhere; }
+.helper-row .secs { color: var(--label2); font-size: .78rem; font-variant-numeric: tabular-nums; }
+.helper-state { grid-column: 2 / span 2; color: var(--label2); font-size: .78rem; }
+.helper-said { grid-column: 2 / span 2; color: var(--label2); font-size: .82rem; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.helper-row.open .helper-said { display: block; color: var(--label); white-space: pre-wrap; overflow-wrap: anywhere; }
+.helpers-foot { padding: 0 10px 8px; }
+.helpers-note { padding: 2px 4px 4px; color: var(--label2); font-size: .8rem; }
+body.working-on #chat .scroll { padding-top: 48px; }
+.helpers-foot:empty { display: none; }
 .work-row { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 10px; padding: 10px 16px; }
 .work-row + .work-row { border-top: .5px solid var(--sep, rgb(128 128 128 / .3)); }
 .work-row .work-what { font-weight: 600; overflow-wrap: anywhere; }
@@ -379,6 +409,28 @@ button.row:active, .model:active { background: var(--fill2); }
 #photos .x { position: absolute; top: -10px; right: -10px; width: 44px; height: 44px; display: grid; place-items: center; }
 #photos .x span { width: 22px; height: 22px; border-radius: 50%; background: rgba(0, 0, 0, .72); color: #fff; display: grid; place-items: center; }
 #photos .x svg { width: .9rem; height: .9rem; stroke-width: 3; }
+/* (0.0.29) Sending while it answers: the round button, and what a long press on it offers */
+#send.busy .dot-button { background: var(--accent, #0a84ff); color: #fff; }
+.ways { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; justify-content: flex-end; gap: 8px;
+  padding: 0 10px calc(var(--composer-h, 60px) + 8px); background: rgb(0 0 0 / .55); opacity: 0; transition: opacity .16s; }
+.ways.open { opacity: 1; }
+.ways[hidden] { display: none; }
+.ways-box, .ways-cancel { border-radius: var(--r-l, 14px); background: var(--sheet, var(--cell)); box-shadow: 0 4px 24px rgb(0 0 0 / .35);
+  -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); }
+.ways-box { overflow: hidden; transform: translateY(8px) scale(.98); transform-origin: bottom right; transition: transform .18s; }
+.ways.open .ways-box { transform: none; }
+.ways-box button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; min-height: 54px; padding: 10px 16px;
+  border: 0; background: none; color: var(--label); font: inherit; text-align: left; }
+.ways-box button + button { box-shadow: inset 0 .5px 0 var(--sep); }
+.ways-box button:active:not(:disabled) { background: var(--fill2); }
+.ways-box button:disabled { opacity: .45; }
+.ways-box .way-name { font-weight: 600; }
+.ways-box .danger .way-name { color: var(--red); }
+.ways-box .way-sub { font-size: .8rem; color: var(--label2); }
+.ways-cancel { min-height: 50px; border: 0; color: var(--accent, #0a84ff); font: inherit; font-weight: 600; text-align: center; width: 100%; }
+@media (prefers-reduced-motion: reduce) { .ways, .ways-box { transition: none; } }
+.user.steer .bubble { background: transparent; box-shadow: inset 0 0 0 1.5px var(--accent, #0a84ff); }
+.cap.steered { color: var(--label2); }
 .pop { position: absolute; left: 8px; right: 8px; bottom: calc(var(--composer-h, 60px) + 6px); max-height: 42vh; overflow-y: auto;
        background: var(--raised); border-radius: var(--r-l); z-index: 5; box-shadow: 0 8px 30px rgba(0, 0, 0, .25); }
 .pop button { display: block; width: 100%; padding: 10px 14px; min-height: 44px; text-align: left; }

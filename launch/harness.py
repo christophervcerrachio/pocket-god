@@ -367,6 +367,13 @@ class Run:
         self.answer, self.wait = None, None          # an approval being asked: (prompt_id, generation)
         self.error = None
         self.key = ''                                # (the phone's Idempotency-Key: the same message sent again)
+        self.steers = []                             # (0.0.29) words sent to steer it, not read yet
+
+    def pending_steer(self):
+        """The steering words it never read, for the run's last event (the phone sends them as a message)."""
+        with self.cond:
+            left, self.steers = self.steers, []
+        return {'pending_steer': '\n\n'.join(left)} if left else {}
 
     def emit(self, event, **data):
         with self.cond:
@@ -565,7 +572,7 @@ class Harness:
                 self.runs[run.id] = run
             threading.Thread(target=self.go, args=(run, run_c, ask.get('input')), daemon=True).start()
             return h.send_json(202, {'run_id': run.id, 'status': 'started'})
-        m = re.match(r'^/v1/runs/(run_[0-9a-f]+)(/events|/stop|/approval)?$', path)
+        m = re.match(r'^/v1/runs/(run_[0-9a-f]+)(/events|/stop|/approval|/steer)?$', path)
         if m:
             run = self.runs.get(m.group(1))
             if not run:
@@ -578,6 +585,18 @@ class Harness:
                 with run.cond:
                     run.cond.notify_all()
                 return h.send_json(200, {'stopping': True})
+            if m.group(2) == '/steer':
+                # (0.0.29) Words for the run while it works: they go into the chat before its next step.
+                if run.status not in ('running', 'waiting_for_approval') or run.stop.is_set():
+                    return h.send_json(409, {'error': {'type': 'invalid_request_error', 'code': 'run_not_accepting_steer',
+                                                       'message': 'This answer is over: send it as a message.'}})
+                said = next((ask.get(k) for k in ('input', 'message', 'text') if isinstance(ask.get(k), str)), '')
+                if not said.strip():
+                    return h.send_json(400, {'error': {'type': 'invalid_request_error', 'code': 'invalid_steer_input',
+                                                       'message': 'Steering needs some words.'}})
+                with run.cond:
+                    run.steers.append(said.strip()[:20000])
+                return h.send_json(200, {'ok': True, 'status': 'queued'})
             if m.group(2) == '/approval':
                 if run.wait and str(ask.get('request_id')) == run.wait[0]:
                     run.answer = 'once' if ask.get('choice') == 'once' else 'deny'
@@ -617,15 +636,15 @@ class Harness:
             out = self.loop(run, c, chat)
         except Exception as e:  # noqa: BLE001
             run.error = str(e)[:300]
-            run.emit('run.failed', error=run.error)
+            run.emit('run.failed', error=run.error, **run.pending_steer())
             run.end('failed')
             out = None
         else:
             if run.stop.is_set():
-                run.emit('run.cancelled')
+                run.emit('run.cancelled', **run.pending_steer())
                 run.end('cancelled')
             elif out is not None:
-                run.emit('run.completed', output=out)
+                run.emit('run.completed', output=out, **run.pending_steer())
                 run.end('completed')
         self.save(chat, title=chat.get('title') or re.sub(r'\s+', ' ', text).strip()[:48] or 'A photo',
                   last_active=time.time())
@@ -701,13 +720,16 @@ class Harness:
         for step in range(c['steps']):
             if run.stop.is_set():
                 return None
+            self.take_steers(run, chat)
             msgs = [{'role': 'system', 'content': self.system(c)}] + self.history(chat)
             reply = self.ask_model(run, endpoint, model, msgs, tools)
             chat['messages'].append({'role': 'assistant', 'content': reply['content'], 'reasoning': reply['reasoning'],
                                      'tool_calls': reply['tool_calls'] or None})
             self.save(chat)
-            if not reply['tool_calls'] or run.stop.is_set():
+            if run.stop.is_set() or (not reply['tool_calls'] and not run.steers):
                 return reply['content']
+            if not reply['tool_calls']:
+                continue                             # (steered while it answered: it reads that and goes on)
             for call in reply['tool_calls']:
                 if run.stop.is_set():
                     return None
@@ -746,6 +768,15 @@ class Harness:
         chat['messages'].append({'role': 'assistant', 'content': note})
         self.save(chat)
         return note
+
+    def take_steers(self, run, chat):
+        """(0.0.29) The words the phone steered it with since its last step, into the chat as your messages."""
+        with run.cond:
+            said, run.steers = run.steers, []
+        for s in said:
+            chat['messages'].append({'role': 'user', 'content': s})
+        if said:
+            self.save(chat)
 
     def asking(self, c):
         return {n for n, (group, _, _) in TOOLS.items() if group in c['ask']}

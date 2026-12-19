@@ -121,6 +121,14 @@
     </main>
     <button id="jump" class="jump" type="button" hidden aria-label="Go to the newest"><svg aria-hidden="true"><use href="#i-down"/></svg><span>New</span></button>
     <div id="skills" class="pop" hidden role="listbox" aria-label="Your skills"></div>
+    <div id="send-ways" class="ways" hidden role="menu" aria-label="Ways to send while it answers">
+      <div class="ways-box">
+        <button type="button" role="menuitem" data-way="steer"><span class="way-name">Steer</span><span class="way-sub"></span></button>
+        <button type="button" role="menuitem" data-way="queue"><span class="way-name">Queue</span><span class="way-sub">Sends when this answer is done</span></button>
+        <button type="button" role="menuitem" data-way="stop" class="danger"><span class="way-name">Stop and send</span><span class="way-sub">Stops this answer, then sends yours</span></button>
+      </div>
+      <button type="button" class="ways-cancel">Cancel</button>
+    </div>
     <form id="composer" autocomplete="off">
       <div id="photos" hidden></div>
       <div class="row">

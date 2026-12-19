@@ -536,6 +536,7 @@ function sceneShown(on) {                           // (the 3D background chosen
   if (realScene.resume) realScene.resume();
 }
 applyBack();                                        // (as the page starts: the scene made only for the 3D one)
+setTimeout(() => followHelpers(), 2000);             // (0.0.29: helpers still working in the background, followed again)
 
 // ---- the endpoints
 
@@ -1832,13 +1833,22 @@ function emptyShown() {
   $('empty-hint').textContent = helper.state === 'ok' && helper.skills ? 'Type / for your skills.' : '';
   $('box').placeholder = 'Message';               // (the bar names who it is with: not said again in the box)
 }
-function canSend() { $('send').disabled = !running && !$('box').value.trim() && !atts.length; }
+/* (0.0.29) The round button: Send; while an answer is written, Stop until you type, then Send again (what a tap does
+   then: wayNow(); a long press offers the other ways). */
+function hasWords() { return !!($('box').value.trim() || atts.length); }
+function canSend() {
+  const stopping = running && !hasWords();
+  $('send').disabled = !running && !hasWords();
+  $('send').classList.toggle('stop', stopping);
+  $('send').classList.toggle('busy', running && !stopping);
+  $('send').setAttribute('aria-label', stopping ? 'Stop' : running ? (wayNow() === 'steer' ? 'Steer' : 'Send after this answer') + ' (hold for more)' : 'Send');
+}
 function setRunning(on) {
+  const was = running;
   running = on;
   sceneMood();
-  $('send').classList.toggle('stop', on);
-  $('send').setAttribute('aria-label', on ? 'Stop' : 'Send');
   canSend();
+  if (was && !on) setTimeout(sendHeld, 0);           // (what waited for this answer goes now)
 }
 
 function userText(content) {
@@ -1915,6 +1925,7 @@ function mark(wrap, state, why, again) {
     cap.innerHTML = icon('check') + '<span>Sent</span>';
     setTimeout(() => { if (wrap.dataset.state === 'sent') cap.classList.add('gone'); }, 1500);
   } else if (state === 'waiting') cap.innerHTML = icon('clock') + `<span>${esc(why)}</span>`;
+  else if (state === 'steered') cap.innerHTML = icon('check') + '<span>Steered: it reads this at its next step</span>';
   else if (state === 'failed') {
     cap.innerHTML = `<span>${icon('x')}${esc(why)}</span>`;          // (its sign starts its words: right-aligned, they wrap)
     if (again) {
@@ -2368,8 +2379,11 @@ function drawHistory(rows, ep) {
       let failed = /^(Tool '|BLOCKED|Error)/.test(out || '');
       try { const j = JSON.parse(out); if (j && (j.error || (typeof j.exit_code === 'number' && j.exit_code !== 0))) failed = true; } catch { /* text */ }
       finishTool(entry, failed, out);
+      if (entry && entry.name === 'delegate_task' && !failed) helpersFrom(t, out, false);
     }
   }
+  bgRows = rows.length;
+  for (const b of messagesEl.querySelectorAll('.helpers')) { const c = turnCards.get(b.closest('.turn')); if (c) helperHead(c); }
   done();
   void ep;
   messagesEl.classList.add('settled');
@@ -2473,6 +2487,8 @@ function heldWhy(h) {
     const all = left.reduce((n, a) => n + a.size, 0);
     const got = left.reduce((n, a) => n + Math.max(a.up.have, a.up.sent || 0), 0);
     mark(h.el, 'waiting', `Sending ${left.length > 1 ? 'its files' : 'its file'} \u00b7 ${Math.floor(100 * got / Math.max(all, 1))}%`);
+  } else if (h.after && running) {
+    mark(h.el, 'waiting', 'Sends when this answer is done');
   } else if (usesLauncher(cur) && modelComing()) {
     mark(h.el, 'waiting', `Sends when ${sw && sw.action === 'start' && !sw.end ? sw.name : runningName() || 'the model'} is ready`);
   }
@@ -2548,13 +2564,32 @@ function onEvent(e) {
       break;
     case 'message.interim': if (!e.already_streamed && e.text) addNote(t, e.text); break;
     case 'tool.started': if (t.split) addSaid(t, '', true); t.split = null; addTool(t, e.tool, e.preview, e.tool_call_id, true); typing(t, true); break;
-    case 'tool.completed': finishTool((e.tool_call_id && t.tools[e.tool_call_id]) || t.lastTool, !!e.error, e.preview, e.duration); break;
-    case 'subagent.start': addNote(t, `A helper started: ${e.goal || ''}`.trim()); helperStarted(e); break;
-    case 'subagent.complete': addNote(t, `The helper ${e.status || 'finished'}${e.summary ? ': ' + e.summary : '.'}`); helperDone(e); break;
+    case 'tool.completed': {
+      const entry = (e.tool_call_id && t.tools[e.tool_call_id]) || t.lastTool;
+      finishTool(entry, !!e.error, e.preview, e.duration);
+      if ((e.tool || (entry && entry.name)) === 'delegate_task' && !e.error) helpersFrom(t, e.preview, true);
+      break;
+    }
+    case 'subagent.start':
+      helperStarted(e);
+      helperRow(t, { id: e.subagent_id || e.task_id || `s${Date.now()}`, goal: plain(e.goal || e.preview || '', 160), at: Date.now(), state: 'working' });
+      break;
+    case 'subagent.complete': {
+      helperDone(e);
+      const id = e.subagent_id || e.task_id;
+      const card = t.helperCard;
+      const x = id && card && card.all[id];
+      const end = { state: helperState(e.status), summary: plain(e.summary || e.preview || '', 400), took: e.duration_seconds || (x ? (Date.now() - x.at) / 1000 : 0) };
+      helperRow(t, Object.assign({ id: id || `s${Date.now()}`, goal: x ? x.goal : plain(e.goal || '', 160), at: x ? x.at : Date.now() }, end));
+      const kept = id && live ? bgOf(live.ep, live.chat) : [];
+      const b = kept.find((h) => h.id === id);
+      if (b) { Object.assign(b, end); bgPut(live.ep, live.chat, kept); drawWorking(); }
+      break;
+    }
     case 'approval.request': if (ep) addApproval(t, e, ep); break;
-    case 'run.completed': if (t.split) addSaid(t, '', true); if (!t.shown && e.output) addText(t, splitThought(e.output).text || e.output); return finish(null);
-    case 'run.cancelled': return finish('Stopped.');
-    case 'run.failed': return finish(e.error ? `It failed: ${e.error}` : 'It failed on the computer.', true);
+    case 'run.completed': if (t.split) addSaid(t, '', true); if (!t.shown && e.output) addText(t, splitThought(e.output).text || e.output); unread(e.pending_steer); return finish(null);
+    case 'run.cancelled': unread(e.pending_steer); return finish('Stopped.');
+    case 'run.failed': unread(e.pending_steer); return finish(e.error ? `It failed: ${e.error}` : 'It failed on the computer.', true);
     case 'run.interrupted': return finish(`${ep ? ep.name : 'Your agent'} restarted while it worked: the answer was cut off.`, true);
     default: break;
   }
@@ -2574,7 +2609,8 @@ function finish(note, bad) {
   lastNote = note && chat ? { chat, text: note, bad } : null;
   live = null;
   store.set('live', null);
-  helpers.length = 0;                                // (its helpers end with it)
+  helpers.length = 0;                                // (its helpers end with it; helpers in the background don't)
+  steered.length = 0;
   setRunning(false);
   if (chat && cur && chat === cur.chat) setTimeout(() => { if (!running && cur && chat === cur.chat) loadAgentChat(chat); }, 1200);
   if (chat && ep) setTimeout(() => nameOf(ep, chat), 2500);
@@ -2657,6 +2693,7 @@ async function checkRun() {
   }
   const s = r.ok ? r.data.status : 'gone';
   if (['queued', 'running', 'waiting_for_approval', 'stopping'].includes(s)) return attach();
+  if (r.ok) unread(r.data.pending_steer);
   if (s === 'unknown') return finish(`${ep.name} lost track of this answer when it restarted.`, true);
   if (s === 'cancelled') return finish('Stopped.');
   if (s === 'failed') return finish(r.data.error ? `It failed: ${r.data.error}` : 'It failed on the computer.', true);
@@ -2826,7 +2863,95 @@ async function sendHere(msg, bubble) {
   if (topScreen() === 'chats') drawChats();
 }
 
-$('composer').addEventListener('submit', (ev) => { ev.preventDefault(); if (running) stopRun(); else send(); });
+$('composer').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  if (heldDown) { heldDown = false; return; }        // (a long press opened the ways: its release sends nothing)
+  if (!running) send();
+  else if (hasWords()) whileRunning(wayNow());
+  else stopRun();
+});
+
+// ---- (0.0.29) writing while an answer is written. The box stays open. A tap on Send steers the answer (your words reach
+// your agent at its next step, inside the answer it is writing) where its agent can take that (one with POST /v1/runs/<id>/steer, PocketGod's
+// own among them), words only. Anywhere else a tap queues the message: it goes when the answer is done. A long press offers all
+// three: Steer, Queue, and Stop and send (the answer stops; your message goes at once).
+
+let heldDown = false;
+const steered = [];          // your words sent to steer this answer: [{el, text}] (what it never read comes back to send)
+function canSteer() {
+  return !!(cur && cur.ep.kind !== 'chat' && live && live.chat === cur.chat && !atts.length && $('box').value.trim());
+}
+function wayNow() { return canSteer() ? 'steer' : 'queue'; }
+async function whileRunning(way) {
+  if (!cur || !hasWords()) return;
+  const ep = cur.ep;
+  if (ep.via === 'helper' && helper.state !== 'ok') { goSettings(true); return; }
+  const msg = { text: $('box').value.trim(), atts: atts.slice() };
+  buzz('light');
+  if (way === 'steer' && canSteer()) {
+    const w = addUser(msg.text, null, true);
+    w.classList.add('steer');
+    clearBox();
+    mark(w, 'sending');
+    toBottom(true);
+    const r = await call(ep, 'POST', `/v1/runs/${live.run}/steer`, { input: msg.text });
+    if (r.ok) { steered.push({ el: w, text: msg.text }); mark(w, 'steered'); return; }
+    w.classList.remove('steer');
+    queued(msg, w, 'It couldn\'t take this mid-answer, so it sends when the answer is done');
+    return;
+  }
+  const w = addUser(msg.text, shown(msg), true);
+  clearBox();
+  queued(msg, w);
+  toBottom(true);
+  if (way === 'stop') stopRun();
+}
+/* A message that goes once the answer being written is done (or stopped). */
+function queued(msg, w, why) {
+  holds.push({ ep: cur.ep.id, chat: cur.chat, msg, el: w, after: true });
+  mark(w, 'waiting', why || 'Sends when this answer is done');
+}
+/* The answer ended with words you steered it with that it never read (it had no next step): they go as a message now. */
+function unread(text) {
+  const last = steered.length ? steered[steered.length - 1].el : null;
+  steered.length = 0;
+  if (!text || !cur) return;
+  const el = last || addUser(String(text), null, true);
+  el.classList.remove('steer');
+  holds.push({ ep: cur.ep.id, chat: cur.chat, msg: { text: String(text), atts: [] }, el, after: true });
+  mark(el, 'waiting', 'It finished before reading this, so it goes as a message');
+}
+function openWays() {
+  const can = canSteer();
+  const box = $('send-ways');
+  box.querySelector('[data-way="steer"]').disabled = !can;
+  box.querySelector('[data-way="steer"] .way-sub').textContent = can ? 'It reads this at its next step, inside this answer'
+    : cur && cur.ep.kind === 'chat' ? 'A model alone can\'t be steered' : atts.length ? 'Steering takes words only' : 'This answer can\'t be steered';
+  box.hidden = false;
+  buzz('medium');
+  requestAnimationFrame(() => box.classList.add('open'));
+}
+function closeWays() { const b = $('send-ways'); b.classList.remove('open'); b.hidden = true; }
+(() => {
+  const b = $('send');
+  let timer = null;
+  const cancel = () => { clearTimeout(timer); timer = null; };
+  b.addEventListener('pointerdown', () => {
+    cancel();
+    if (!running || !hasWords()) return;
+    timer = setTimeout(() => { timer = null; heldDown = true; openWays(); }, 450);
+  });
+  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, cancel);
+  b.addEventListener('contextmenu', (ev) => { if (running) ev.preventDefault(); });
+  $('send-ways').addEventListener('click', (ev) => {
+    const w = ev.target.closest('[data-way]');
+    if (ev.target === $('send-ways') || ev.target.closest('.ways-cancel')) { closeWays(); heldDown = false; return; }
+    if (!w || w.disabled) return;
+    closeWays();
+    heldDown = false;
+    whileRunning(w.dataset.way);
+  });
+})();
 
 // ---- what goes with a message: photos and files, any kind, size and number (0.0.17). In a chat with one of your
 // agents, each goes to the computer as soon as it is picked, in pieces, into the work folder's attachments (where
@@ -4729,12 +4854,229 @@ function recordSound(meta, seconds, why, level) {
 // phone being done here, and the commands run with & in the phone's shells (agents' and yours), each with how long it
 // has been at it and, where it can be, a Stop.
 const helpers = [];                                 // [{id, goal, at}] of the run followed
-function helperStarted(e) { helpers.push({ id: e.subagent_id || e.task_id || e.id || null, goal: plain(e.goal || '', 160), at: Date.now() }); drawWorking(); }
+function helperStarted(e) { helpers.push({ id: e.subagent_id || e.task_id || e.id || null, goal: plain(e.goal || e.preview || '', 160), at: Date.now() }); drawWorking(); }
 function helperDone(e) {
   const id = e.subagent_id || e.task_id || e.id || null;
   const i = id ? helpers.findIndex((h) => h.id === id) : -1;
   helpers.splice(i >= 0 ? i : 0, helpers.length ? 1 : 0);
   drawWorking();
+}
+
+// ---- (0.0.29) your agent's helpers, in its chat. Your agent may hand work to helpers (subagents) in two ways. Inside the
+// answer: subagent.start and subagent.complete come among the answer's events. In the background (how your agent may run a
+// top-level delegate_task for a chat that keeps its history): the tool hands back {status: "dispatched", goals,
+// subagent_ids, delegation_id} at once, the answer ends, and the helpers go on working on the computer; what they found
+// reaches your agent with your next message. Either way a card in the chat shows one row per helper (its task; a pulse
+// and how long while it works; a tick, how long it took and what it said once done), and the badge counts the ones still
+// working. Background ones are kept on this phone (store 'helpers') and followed every 5 s: PocketGod on the computer
+// says how many helpers your agent has working (GET /v1/helpers: its own count), and the open chat is looked at for
+// new messages. When they are done, the card offers to send your agent on with what they found.
+
+const BG_EVERY = 5000;
+const BG_KEEP = 3 * 3600e3;                         // (one followed longer than this: lost track of)
+function bgAll() { return store.get('helpers', {}); }
+function bgKey(epId, chat) { return JSON.stringify([epId, chat]); }
+function bgOf(epId, chat) { return bgAll()[bgKey(epId, chat)] || []; }
+function bgPut(epId, chat, list) {
+  const all = bgAll();
+  const k = bgKey(epId, chat);
+  const now = Date.now();
+  const keep = list.filter((h) => now - (h.at || now) < 2 * BG_KEEP);
+  if (keep.length) all[k] = keep; else delete all[k];
+  store.set('helpers', all);
+}
+function bgWorking() {
+  const out = [];
+  for (const [k, list] of Object.entries(bgAll())) {
+    let ep, chat;
+    try { [ep, chat] = JSON.parse(k); } catch { continue; }
+    for (const h of list) if (h.state === 'working') out.push({ ep, chat, h });
+  }
+  return out;
+}
+/* A delegate_task result: the helpers it sent off ({unit, goals, ids, count}), or what each one came back with
+   ({results}), or null. Read whole (from the chat) or cut short (an answer's event carries the start of it). */
+function delegated(text) {
+  const s = String(text || '');
+  let j = null;
+  try { j = JSON.parse(s); } catch { /* cut short */ }
+  if (j && typeof j === 'object') {
+    if (j.status === 'dispatched') {
+      return { unit: j.delegation_id || '', goals: Array.isArray(j.goals) ? j.goals : [],
+        ids: Array.isArray(j.subagent_ids) ? j.subagent_ids : [], count: Number(j.count) || 0 };
+    }
+    if (Array.isArray(j.results)) return { results: j.results };
+    if (j.summary || j.status) return { results: [j] };
+    return null;
+  }
+  if (!/"status"\s*:\s*"dispatched"/.test(s)) return null;
+  const goals = [];
+  const g = /"goals"\s*:\s*\[([^\]]*)/.exec(s);
+  if (g) for (const m of g[1].matchAll(/"((?:[^"\\]|\\.)*)"/g)) { try { goals.push(JSON.parse(`"${m[1]}"`)); } catch { /* cut */ } }
+  const n = /"count"\s*:\s*(\d+)/.exec(s);
+  const u = /"delegation_id"\s*:\s*"([^"]+)"/.exec(s);
+  const ids = [];
+  const i = /"subagent_ids"\s*:\s*\[([^\]]*)/.exec(s);
+  if (i) for (const m of i[1].matchAll(/"([^"]+)"/g)) ids.push(m[1]);
+  return { unit: u ? u[1] : '', goals, ids, count: n ? Number(n[1]) : 0 };
+}
+function helperState(status) {
+  if (!status) return 'done';
+  return /^(completed?|success|succeeded|done|ok|finished)$/i.test(status) ? 'done' : /wait|resum/i.test(status) ? 'working' : 'failed';
+}
+/* The helpers card of a turn, made the first time it is needed. */
+function helperCard(t) {
+  if (t.helperCard && t.helperCard.box.isConnected) return t.helperCard;
+  closeText(t);
+  typing(t, false);
+  const box = el('div', 'helpers');
+  const head = el('div', 'helpers-head');
+  const list = el('div', 'helpers-list');
+  const foot = el('div', 'helpers-foot');
+  box.append(head, list, foot);
+  t.el.append(box);
+  enter(box, 0);
+  t.helperCard = { box, head, list, foot, rows: {}, all: {} };
+  turnCards.set(t.el, t.helperCard);
+  return t.helperCard;
+}
+function helperRow(t, h) {
+  const card = helperCard(t);
+  const was = card.all[h.id];
+  card.all[h.id] = Object.assign(was || {}, h);
+  const x = card.all[h.id];
+  let row = card.rows[h.id];
+  if (!row) {
+    row = el('button', 'helper-row');
+    row.type = 'button';
+    row.dataset.hid = h.id;
+    row.onclick = () => { row.classList.toggle('open'); row.setAttribute('aria-expanded', String(row.classList.contains('open'))); };
+    card.rows[h.id] = row;
+    card.list.append(row);
+    enter(row, Object.keys(card.rows).length - 1);
+  }
+  paintHelper(row, x);
+  helperHead(card);
+  toBottom();
+}
+function paintHelper(row, x) {
+  const open = row.classList.contains('open');
+  row.className = `helper-row ${x.state}${open ? ' open' : ''}`;
+  const sign = x.state === 'working' ? '<span class="helper-pulse" aria-hidden="true"></span>'
+    : x.state === 'sent' ? icon('clock') : icon(x.state === 'failed' || x.state === 'lost' ? 'x' : 'check');
+  const time = x.state === 'working' ? `<span class="secs" data-since="${x.at}">${clock(x.at)}</span>`
+    : x.took ? `<span class="secs">${Math.max(1, Math.round(x.took))}s</span>` : '';
+  const what = { working: x.bg ? 'Working in the background' : 'Working', done: 'Done', finished: 'Done',
+    failed: 'It failed', lost: 'Lost track of it', sent: 'Sent to work in the background' }[x.state] || '';
+  row.innerHTML = `<span class="helper-sign">${sign}</span><span class="helper-goal">${esc(x.goal || 'A helper')}</span>${time}`
+    + `<span class="helper-state">${esc(what)}</span>` + (x.summary ? `<span class="helper-said">${esc(x.summary)}</span>` : '');
+  row.setAttribute('aria-label', `Helper: ${x.goal || 'a task'}. ${what}`);
+}
+function helperHead(card) {
+  const all = Object.values(card.all);
+  const working = all.filter((x) => x.state === 'working').length;
+  const n = all.length;
+  card.head.innerHTML = `<span class="helpers-name">${n === 1 ? '1 helper' : `${n} helpers`}</span>`
+    + `<span class="helpers-count">${working ? `${working} working` : all.some((x) => x.state === 'failed') ? 'Finished, not all well' : 'Finished'}</span>`;
+  card.box.classList.toggle('working', !!working);
+  card.foot.textContent = '';
+  const done = all.filter((x) => x.bg && x.state === 'finished');
+  if (!working && done.length) {
+    const ep = cur && cur.ep;
+    card.foot.append(el('div', 'helpers-note', esc(`${ep ? ep.name : 'Your agent'} gets what ${done.length === 1 ? 'it' : 'they'} found with your next message.`)));
+  }
+  const turnEl = card.box.closest('.turn');
+  if (!working && done.length && turnEl && !turnEl.nextElementSibling && !running && cur && cur.ep.kind !== 'chat') {
+    const b = el('button', 'text-button', 'Go on with what they found');
+    b.type = 'button';
+    b.onclick = () => { b.disabled = true; $('box').value = n === 1 ? 'Your helper has finished: go on with what it found.' : 'Your helpers have finished: go on with what they found.'; grow(); send(); };
+    card.foot.append(b);
+  }
+}
+function openChatOf(epId, chat) {
+  if (cur && cur.ep.id === epId && cur.chat === chat) return;
+  openChat(epId, chat, '');
+}
+/* From an answer's events (live) or the chat (drawn again): a delegate_task's result into its turn's card. */
+function helpersFrom(t, text, liveNow) {
+  const d = delegated(text);
+  if (!d || !cur) return;
+  const epId = liveNow && live ? live.ep : cur.ep.id;
+  const chat = liveNow && live ? live.chat : cur.chat;
+  if (d.results) {
+    d.results.forEach((x, i) => helperRow(t, { id: x.subagent_id || `r${i}`, goal: plain(x.goal || x.task || '', 160), state: helperState(x.status),
+      summary: plain(x.summary || x.error || '', 400), took: x.duration_seconds || 0, at: Date.now() }));
+    return;
+  }
+  const kept = bgOf(epId, chat);
+  const n = Math.max(d.count, d.goals.length, d.ids.length, 1);
+  let changed = false;
+  for (let i = 0; i < n; i++) {
+    const id = d.ids[i] || `${d.unit || 'bg'}-${i}`;
+    let h = kept.find((x) => x.id === id);
+    if (!h && liveNow) {
+      const began = helpers.find((x) => x.id === id);
+      h = { id, goal: plain(d.goals[i] || (began && began.goal) || '', 160), at: began ? began.at : Date.now(), state: 'working', bg: true, unit: d.unit };
+      kept.push(h);
+      changed = true;
+    }
+    helperRow(t, h || { id, goal: plain(d.goals[i] || '', 160), at: Date.now(), state: 'sent', bg: true, unit: d.unit });
+  }
+  if (changed) { bgPut(epId, chat, kept); followHelpers(); }
+  drawWorking();
+}
+/* Background helpers of one agent (and one chat, or all its chats): done, failed or lost track of. */
+function helpersEnd(epId, chat, state) {
+  const all = bgAll();
+  let any = false;
+  for (const [k, list] of Object.entries(all)) {
+    let ep, ch;
+    try { [ep, ch] = JSON.parse(k); } catch { continue; }
+    if (ep !== epId || (chat && ch !== chat)) continue;
+    for (const h of list) {
+      if (h.state !== 'working') continue;
+      h.state = state;
+      h.took = (Date.now() - h.at) / 1000;
+      any = true;
+      for (const row of messagesEl.querySelectorAll(`.helper-row[data-hid="${CSS.escape(h.id)}"]`)) {
+        const t = row.closest('.turn');
+        const card = t && turnCards.get(t);
+        if (card && card.all[h.id]) { Object.assign(card.all[h.id], h); paintHelper(row, card.all[h.id]); helperHead(card); } else paintHelper(row, h);
+      }
+    }
+  }
+  if (any) { store.set('helpers', all); drawWorking(); if (state === 'finished') buzz('soft'); }
+}
+const turnCards = new WeakMap();
+let bgTimer = null;
+let bgRows = -1;                                    // (how many messages the open chat had when drawn)
+function followHelpers() {
+  if (bgTimer || !bgWorking().length) return;
+  bgTimer = setInterval(lookHelpers, BG_EVERY);
+}
+let bgLooking = false;
+async function lookHelpers() {
+  const w = bgWorking();
+  if (!w.length) { clearInterval(bgTimer); bgTimer = null; return; }
+  if (bgLooking || document.visibilityState !== 'visible') return;
+  bgLooking = true;
+  try {
+    for (const x of w) if (Date.now() - x.h.at > BG_KEEP) helpersEnd(x.ep, x.chat, 'lost');
+    for (const epId of [...new Set(bgWorking().map((x) => x.ep))]) {
+      const ep = endpoint(epId);
+      if (!ep || ep.via !== 'helper' || helper.state !== 'ok') continue;
+      const r = await call(ep, 'GET', '/v1/helpers', undefined, 8000);
+      if (r.ok && r.data && r.data.working === 0) helpersEnd(epId, null, 'finished');
+    }
+    if (cur && !running && cur.ep.kind !== 'chat' && bgWorking().some((x) => x.ep === cur.ep.id && x.chat === cur.chat)) {
+      const id = cur.chat;
+      const r = await call(cur.ep, 'GET', `/api/sessions/${encodeURIComponent(id)}/messages?inline_images=false&limit=1000`);
+      if (r.ok && cur && cur.chat === id && !running && bgRows >= 0 && (r.data.data || []).length > bgRows) {
+        helpersEnd(cur.ep.id, id, 'finished');
+        loadAgentChat(id);
+      }
+    }
+  } finally { bgLooking = false; }
 }
 const PHONE_DOING = { phone_shell: 'runs a command here', phone_location: 'finds where this phone is', phone_sensors: 'reads the sensors',
   phone_network: 'reads the network', phone_bluetooth: 'looks for Bluetooth devices', phone_nfc: 'waits for an NFC tag',
@@ -4746,7 +5088,13 @@ function workingNow() {
     const ep = endpoint(live.ep);
     const open = cur && live.chat === cur.chat && topScreen() === 'chat';
     if (!open) list.push({ what: `${ep ? ep.name : 'Your agent'} is answering`, sub: 'In another chat: open it to follow', at: live.at || 0, stop: () => stopRun() });
-    for (const h of helpers) list.push({ what: 'A helper', sub: h.goal || 'Working for its agent', at: h.at, stop: () => stopRun(), stopSays: 'Stop the answer' });
+    const away = new Set(bgWorking().map((x) => x.h.id));
+    for (const h of helpers) if (!away.has(h.id)) list.push({ what: 'A helper', sub: h.goal || 'Working for its agent', at: h.at, stop: () => stopRun(), stopSays: 'Stop the answer' });
+  }
+  for (const x of bgWorking()) {
+    const ep = endpoint(x.ep);
+    list.push({ what: `${ep ? ep.name : 'Your agent'}'s helper, in the background`, sub: x.h.goal || 'Working for its agent', at: x.h.at,
+      go: () => openChatOf(x.ep, x.chat) });
   }
   if (phoneDoing && PHONE_DOING[phoneDoing.tool]) list.push({ what: `${phoneDoing.agent} ${PHONE_DOING[phoneDoing.tool]}`, sub: 'On this phone', at: phoneDoing.at });
   const sessions = Object.entries(shells).map(([, sh]) => [sh.o.user || 'Your agent', sh]);
@@ -4766,6 +5114,7 @@ function drawWorking() {
   const pill = $('working');
   if (!pill) return;
   pill.hidden = !list.length || SETUP;
+  document.body.classList.toggle('working-on', !pill.hidden);
   if (list.length !== workingShown) {
     workingShown = list.length;
     $('working-count').textContent = `${list.length} working`;
@@ -4779,6 +5128,12 @@ function drawWorking() {
   box.textContent = '';
   for (const x of list) {
     const row = el('div', 'work-row', `<span class="work-what">${esc(x.what)}</span><span class="work-sub">${esc(x.sub)}${x.at ? ' \u00b7 ' + since(x.at) : ''}</span>`);
+    if (x.go) {
+      const b = el('button', 'text-button', 'Show');
+      b.type = 'button';
+      b.onclick = () => { closeSheet(); x.go(); };
+      row.append(b);
+    }
     if (x.stop) {
       const b = el('button', 'text-button danger', esc(x.stopSays || 'Stop'));
       b.type = 'button';
@@ -4788,7 +5143,7 @@ function drawWorking() {
     box.append(row);
   }
   if (!list.length) box.append(el('div', 'work-row', '<span class="work-sub">Nothing is working now.</span>'));
-  $('working-foot').textContent = 'A helper stops with its agent\'s answer; a command run with & stops here as kill stops it.';
+  $('working-foot').textContent = 'A helper inside an answer stops with it; one in the background works on until it is done (Show opens its chat). A command run with & stops here as kill stops it.';
 }
 function clockOf(s) { s = Math.floor(s); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
 

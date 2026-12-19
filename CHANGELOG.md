@@ -2,6 +2,17 @@
 
 Each version: what changed for you. Installing and updating: the [README](README.md).
 
+## 0.0.29
+
+- **Your agent's helpers, in the chat.** When your agent hands work to helpers (subagents), the chat shows a card
+  with a row for each: its task, a pulse and how long while it works, then what it found or why it failed. Your agent may
+  run helpers in the background, after its answer ends: the card and the badge keep counting them, PocketGod on
+  the computer says when none are left working, and the card then offers to send your agent on with what they found.
+- **Write while it answers.** The box stays open while your agent works. Empty, the round button is Stop; once you type,
+  it is Send again, and a tap steers the answer: your words reach your agent at its next step, inside the answer it is
+  writing (agents that take steering, PocketGod's own among them; words only). Hold the button for the other ways: Queue (sends when the
+  answer is done) and Stop and send. Words it never got to read go as a message once it finishes.
+
 ## 0.0.28
 
 - **Crash reports for your agents.** When an app on your phone won't open, your agent reads why: `phone_crashes`

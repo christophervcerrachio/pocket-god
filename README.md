@@ -29,10 +29,21 @@ install) that is your phone's only way in. It works with any model server that s
 servers do, and with any agent that keeps chats and runs. Nothing in it is tied to one model or one agent.
 
 > [!NOTE]
-> PocketGod is young (version 0.0.28): built first for one person's computer and phones, then shared. Expect rough
+> PocketGod is young (version 0.0.29): built first for one person's computer and phones, then shared. Expect rough
 > edges, and say what you find in an issue.
 
-### 🆕 New in 0.0.28
+### 🆕 New in 0.0.29
+
+- **See your agent's helpers**: when your agent hands work to helpers (subagents), the chat shows a card with a row for
+  each: its task, how long it has worked, then what it found. Helpers that work on in the background after the answer
+  are followed too, counted by the badge over every screen, and the card says when they are done.
+- **Write while it answers**: the box stays open. Empty, the button is Stop; once you type, it is Send, and a tap
+  steers the answer with your words (your agent reads them at its next step, if it takes steering). Hold it for Queue (send when the answer
+  is done) and Stop and send.
+
+New in 0.0.28: crash reports for your agents, what's still working at a glance, battery-saving backgrounds.
+
+<details><summary>0.0.28 in full</summary>
 
 - **Crash reports for your agents**: when an app won't open (one your agent made, say), your agent reads why, with
   `phone_crashes` or `crashes` in the terminal. The one thing the two phones do differently: Android needs a computer's
@@ -44,6 +55,8 @@ servers do, and with any agent that keeps chats and runs. Nothing in it is tied 
   none drawn frame by frame and none reading the phone's motion. [How](#-make-it-yours)
 - **No more endless "thinking"**: an answer whose connection died quietly (the phone locked while it asked you
   something) is looked up after 30 s and shown.
+
+</details>
 
 New in 0.0.27: the same phone on an iPhone and on Android; one iPhone app, for TrollStore.
 
@@ -115,8 +128,8 @@ for your phone's model and its iOS or Android version.
 
 | For | What you make | How |
 | --- | --- | --- |
-| iPhone, iOS 16 or newer | `dist/PocketGod-0.0.28.ipa`, for your iPhone and its iOS | [Name it in `devices.json`](#-built-for-your-phone), then `npm run build` and `npm run ipa` (LLVM 15 or newer; no Mac, no Xcode). Then [sideload it](#iphone) |
-| Android 10 or newer | `dist/PocketGod-0.0.28.apk`, for your phone and its Android | Name it in `devices.json`, then `npm run build` and `npm run apk` (the Android SDK's build tools and a JDK; no Android Studio). Then [install it](#android) |
+| iPhone, iOS 16 or newer | `dist/PocketGod-0.0.29.ipa`, for your iPhone and its iOS | [Name it in `devices.json`](#-built-for-your-phone), then `npm run build` and `npm run ipa` (LLVM 15 or newer; no Mac, no Xcode). Then [sideload it](#iphone) |
+| Android 10 or newer | `dist/PocketGod-0.0.29.apk`, for your phone and its Android | Name it in `devices.json`, then `npm run build` and `npm run apk` (the Android SDK's build tools and a JDK; no Android Studio). Then [install it](#android) |
 | Your computer: Windows, macOS or Linux | This repository ([zip](https://github.com/christophervcerrachio/pocket-god/archive/refs/heads/main.zip), or `git clone`) | Python 3.10 or newer; nothing to install |
 
 How, step by step: [Building from source](#-building-from-source) and [docs/building.md](docs/building.md).
@@ -198,7 +211,7 @@ give those entitlements, so PocketGod no longer serves one.
 
 ### Android
 
-1. Copy the `.apk` you built (`dist/PocketGod-0.0.28.apk`) to the phone (a cable, a cloud drive, or the phone's
+1. Copy the `.apk` you built (`dist/PocketGod-0.0.29.apk`) to the phone (a cable, a cloud drive, or the phone's
    browser).
 2. Open it. Android asks once to let that app (Files, or the browser) install apps: allow it.
 3. Install, and open **PocketGod**.

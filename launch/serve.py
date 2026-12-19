@@ -622,6 +622,31 @@ class Desk:
             pieces = agent.keep_run(pieces)
         h.pass_pieces(status, head, pieces)
 
+    def helpers_working(self, h, e):
+        """(0.0.29) GET /v1/helpers: how many helpers (subagents) your agent has working in the background, as
+        {"working": n}. One that says so does it in its /health/detailed (readiness.active_delegations); only that number goes to
+        the phone. 404 when it doesn't say."""
+        status, data = self.ask_endpoint(e, '/health/detailed')
+
+        def find(x, depth=0):
+            if depth > 6:
+                return None
+            if isinstance(x, dict):
+                if isinstance(x.get('active_delegations'), int):
+                    return x['active_delegations']
+                x = list(x.values())
+            if isinstance(x, list):
+                for v in x:
+                    n = find(v, depth + 1)
+                    if n is not None:
+                        return n
+            return None
+        n = find(data) if 200 <= status < 300 else None
+        if n is None:
+            return h.send_json(404, {'error': {'type': 'not_found', 'message': f"{e['name']} doesn't say how many "
+                                               'helpers it has working.'}})
+        return h.send_json(200, {'working': max(0, n)})
+
     def pass_on(self, h, method, ident, path, query, body):
         e = self.endpoint(ident)
         if not e:
@@ -631,6 +656,8 @@ class Desk:
             return h.send_json(403, {'error': {'type': 'not_fenced', 'message': f"{e['name']} isn't inside "
                                                "PocketGod's fence on the computer, so the phone doesn't use it. "
                                                'PocketGod starts the agents that are, by itself.'}})
+        if method == 'GET' and path == '/v1/helpers' and kind == 'runs':
+            return self.helpers_working(h, e)
         if not self.allowed(e, path):
             return h.send_json(404, {'error': {'type': 'not_found', 'message': f'PocketGod passes no {path} on to '
                                                f'{e["name"]}.'}})

@@ -65,13 +65,18 @@ Your agent keeps the chats; PocketGod sends messages as runs and reads each run'
 | `GET /v1/runs/<id>/events?last_seq=<n>` | The run's events from `<n>+1`, as server-sent events: `data: {"event", "seq", ...}` |
 | `GET /v1/runs/<id>` | Whether it still runs: `{"status": "queued", "running", "waiting_for_approval", "stopping", ...}`, and `error` when it failed |
 | `POST /v1/runs/<id>/stop` | Stop |
+| `POST /v1/runs/<id>/steer {"input"}` | (0.0.29) Words for the run while it works, read at its next step; 409 when it no longer takes them (the phone then sends them as a message) |
+| `GET /v1/helpers` | (0.0.29) Answered by PocketGod on the computer, not passed on: `{"working": n}`, how many helpers (subagents) your agent has working in the background, from its `GET /health/detailed` (`active_delegations`); 404 when it doesn't say |
 | `POST /v1/runs/<id>/approval {"request_id", "execution_generation", "choice": "once" or "deny"}` | Allow once, or Deny, a risky command it asked about |
 
 The events: `message.delta` (text), `message.interim`, `tool.started` (`tool`, `preview`), `tool.completed`
-(`duration`, `error`), `subagent.start`, `subagent.complete`, `approval.request` (`prompt_id`,
+(`duration`, `error`), `subagent.start` and `subagent.complete` (`subagent_id`, `goal`, `status`, `summary`,
+`duration_seconds`: a helper inside the answer), `approval.request` (`prompt_id`,
 `execution_generation`, `command`, `description`, and `ask`: what it wants to do, as "run this command"; the card
 then reads "\<name> wants to \<ask>", or "wants to run this on your computer" without it), and the end:
-`run.completed`, `run.cancelled`, `run.failed`, `run.interrupted`.
+`run.completed`, `run.cancelled`, `run.failed`, `run.interrupted`; each may carry `pending_steer`, words sent to steer
+it that it never read (also in `GET /v1/runs/<id>`). A `delegate_task` whose result is `{"status": "dispatched", ...}`
+sent its helpers to the background: the phone follows them with `GET /v1/helpers` (`app.md`, In 0.0.29).
 
 Its answers may name a file it made as `MEDIA:<path>`: shown as a picture through PocketGod on the computer
 (`/media`), when the path is in one of its pictures folders.

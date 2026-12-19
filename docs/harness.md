@@ -25,6 +25,11 @@ events  <------------------  text as it comes; each tool it asks for <---  an an
 4. Again, until it answers without asking for a tool (`run.completed`), or Stop (`run.cancelled`), or the step limit
    (`steps`: a note says it stopped there), or something fails (`run.failed`, with why: no model running, the
    model's error).
+5. (0.0.29) Steering: `POST /v1/runs/<id>/steer {"input"}` while it runs keeps the words (`Run.steers`); before each
+   step they join the chat as your messages (`take_steers`), and an answer that came while words were waiting doesn't
+   end the run: it takes one more step to read them. Once the run is over, 409 (`run_not_accepting_steer`). Words it
+   never read (it was stopped, or failed) go back in its last event as `pending_steer`; the phone sends them as a
+   message.
 
 Its events can be read again from any point while it runs and for 5 minutes after (`last_seq`); after that the chat
 holds the answer.
