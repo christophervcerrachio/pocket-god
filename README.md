@@ -88,9 +88,11 @@ and ask me before anything that needs an administrator or installs something.
 Ask your agent for an app ("a timer for deep work", "a grocery list you keep for me") and it builds one right inside
 PocketGod: a small web app in its Apps folder, which you open from the grid button beside the gear. Each runs in a view
 of its own, with everything PocketGod has as far as you let it, and your agent can open it, use it and read its logs.
-Nothing to move around by hand. [How apps work](docs/apps.md)
+Nothing to move around by hand. PocketGod comes with no apps of its own: every one is made by your agent.
+[How apps work](docs/apps.md)
 
-<p align="center"><img src="docs/assets/apps.jpg" width="820" alt="Apps inside PocketGod: on an iPhone 18 Pro, Focus, a timer made by your agent, open in its own view; on a Galaxy S26 Ultra, the Apps list: Focus running, Groceries, Plants and Weather"></p>
+<p align="center"><img src="docs/assets/apps.jpg" width="820" alt="Apps inside PocketGod, examples made for this picture: on an iPhone 18 Pro, Focus, a timer, open in its own view; on a Galaxy S26 Ultra, the Apps list: Focus running, Groceries, Plants and Weather"></p>
+<p align="center"><sub>Examples, made for this picture: PocketGod comes with none.</sub></p>
 
 ## 🎨 Make it yours
 
