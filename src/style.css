@@ -210,7 +210,7 @@ body.working-on #chat .scroll { padding-top: 48px; }
 .apps-empty { padding-top: 8vh; }
 .apps-empty p { margin: 0 0 8px; }
 .apps-empty strong { color: var(--label); font-size: 1.2rem; }
-.app-slot { flex: 1; min-height: 0; position: relative; margin-bottom: var(--safe-b); background: var(--bg); }
+.app-slot { flex: 1; min-height: 0; position: relative; margin-bottom: var(--keys, 0px); background: var(--bg); }   /* (0.0.31: to the screen's foot; above Android's keys) */
 .app-slot-note { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
                  gap: 14px; padding: 24px 32px; text-align: center; color: var(--label2); }
 .app-slot-note[hidden] { display: none; }
@@ -643,7 +643,12 @@ button.row:active, .model:active { background: var(--fill2); }
 .cap.sent svg { color: var(--ok); animation: pop-in .35s var(--spring) both; }
 .cap.gone { opacity: 0; max-height: 0; margin-top: 0; }
 .cap.waiting { color: var(--amber); }
-.cap.waiting svg { animation: beat 1.6s ease-in-out infinite; }
+.cap.waiting svg { animation: none; }               /* (0.0.31: a message that waits says so, still: the strip above moves) */
+/* (0.0.31) One thing moves at a time: the chat's bar shows its model's state, still (the strip under it is the one that
+   moves), and under an open sheet nothing moves at all. */
+#subtitle .light .ring circle { animation: none !important; }
+.notice.going:has(.light-slot)::after { display: none; }   /* (0.0.31: a strip with its light turning has no sweep under it too) */
+body.sheet-up .screen *, body.sheet-up .screen *::before, body.sheet-up .screen *::after { animation-play-state: paused !important; }
 .cap.failed { color: var(--red); max-width: 82%; flex-wrap: wrap; row-gap: 4px; }
 .cap.failed > span { flex: 1 1 100%; }                     /* (its sign starts its words; Try again under them) */
 .cap.failed > span svg { display: inline-block; vertical-align: -.17em; margin-right: 4px; }
@@ -812,7 +817,8 @@ button.row:active, .model:active { background: var(--fill2); }
 #fence-row .st-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 #fence-row .st-line { font-family: inherit; color: var(--label2); font-size: .82rem; }
 #fence-row .chev { flex: none; }
-.sheet-section { margin: 6px 20px -2px; font-size: .765rem; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: var(--label2); }
+.ask-title, #camera-title, #record-title { text-wrap: balance; }          /* (0.0.31: no last word alone on its line) */
+.sheet-section { margin: 6px 20px -2px; font-size: .765rem; font-weight: 400; color: var(--label2); }   /* (0.0.31: as every section's label, not in capitals) */
 .checks { list-style: none; margin: 0 16px; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .checks li { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border-radius: var(--r-m); background: var(--panel); box-shadow: var(--bevel); }
 .checks li svg { flex: none; width: 1.05rem; height: 1.05rem; margin-top: 2px; stroke-width: 2.8; fill: none; stroke: currentColor; }
@@ -893,6 +899,8 @@ button.row:active, .model:active { background: var(--fill2); }
               repeating-conic-gradient(var(--f1) 0 25%, var(--f2) 0 50%) 0 100% / 25% 13%;
   box-shadow: var(--bevel); transition: transform .3s var(--spring), box-shadow .25s var(--ease); }
 .sw-pic { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.sw-flat { position: absolute; inset: 0; display: block; }                         /* (0.0.31: a still background's own look) */
+.back-art[data-back="rest"] { filter: saturate(.55) brightness(.8); }            /* (the world, resting) */
 .sw-ring { position: absolute; left: 50%; top: 47%; width: 58%; aspect-ratio: 1; border-radius: 50%;
   transform: translate(-50%, -50%) rotate(-18deg) scaleY(.84);
   background: radial-gradient(circle, var(--h) 0 13%, var(--h2) 19%, transparent 27% 47%,
@@ -1002,3 +1010,57 @@ button.row:active, .model:active { background: var(--fill2); }
 #term-input { flex: 1; min-width: 0; margin: 0; padding: 0; border: 0; outline: none; background: none; color: var(--label);
               font-family: var(--mono); font-size: 1rem; }
 #term-form.busy .term-line { opacity: .55; }
+
+/* (0.0.31) An app's pickers: PocketGod's own, for its lists, dates, times, months, weeks and colors (src/apps.js). */
+#app-pick-body { gap: 14px; }
+#app-pick-sheet .sheet-bar h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 52vw; }
+.radio.box rect { fill: none; stroke: var(--label3); stroke-width: 2; transition: fill .15s, stroke .15s; }
+.radio.box path { fill: none; stroke: var(--on-tint); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; opacity: 0; transition: opacity .15s; }
+.model.on .radio.box rect { fill: var(--tint); stroke: var(--tint); }
+.model.on .radio.box path { opacity: 1; }
+.pick-row.now:not(.on) .nm { color: var(--tint); }
+.pick-now { margin: 2px 20px 0; font-size: 1.06rem; font-weight: 600; text-align: center; min-height: 1.4em; }
+.cal, .wheels { margin: 0 16px; background: var(--cell); border-radius: var(--r-m); }
+.cal { padding: 4px 8px 10px; }
+.cal-head { display: flex; align-items: center; justify-content: space-between; min-height: 48px; }
+.cal-title { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 8px; font-weight: 600; }
+.cal-title .chev { width: 1rem; height: 1rem; color: var(--tint); fill: none; stroke: currentColor; stroke-width: 2.6; transition: transform .2s var(--ease); }
+.cal-title[aria-expanded="true"] .chev { transform: rotate(90deg); }
+.cal-nav, .cal-year { display: flex; align-items: center; }
+.pick-arrow { width: 44px; height: 44px; display: grid; place-items: center; color: var(--tint); border-radius: 50%; }
+.pick-arrow:active { background: var(--fill2); }
+.pick-arrow svg { width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.cal-week, .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); justify-items: center; }
+.cal-week span { font-size: .765rem; color: var(--label2); padding: 2px 0 4px; }
+.cal-day { width: 40px; height: 40px; margin: 1px 0; border-radius: 50%; text-align: center; font-variant-numeric: tabular-nums; }
+.cal-day.today { color: var(--tint); font-weight: 600; }
+.cal-day.on { background: var(--tint); color: var(--on-tint); font-weight: 600; }
+.cal-day:active:not(:disabled):not(.on) { background: var(--fill2); }
+.cal-year { justify-content: center; gap: 6px; padding: 2px 0 4px; }
+.cal-year input { width: 5.4em; text-align: center; font-size: 1.06rem; font-weight: 600; font-variant-numeric: tabular-nums; border: 0; outline: none;
+  background: var(--fill2); border-radius: var(--r-s); padding: 8px 0; -moz-appearance: textfield; }
+.cal-year input::-webkit-inner-spin-button, .cal-year input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.cal-month-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 4px 2px 0; }
+.cal-month { min-height: 44px; border-radius: var(--r-pill); text-align: center; }
+.cal-month.on { background: var(--tint); color: var(--on-tint); font-weight: 600; }
+.cal-month:active:not(:disabled):not(.on) { background: var(--fill2); }
+.cal-weeks { display: flex; flex-direction: column; gap: 8px; }
+.wheels { display: flex; justify-content: center; gap: 6px; padding: 8px; }
+.wheel { flex: 1; max-width: 92px; height: 224px; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 2px;
+  scroll-snap-type: y proximity; scrollbar-width: none; }
+.wheel::-webkit-scrollbar { display: none; }
+.wheel-item { flex: none; min-height: 44px; border-radius: var(--r-s); text-align: center; font-size: 1.06rem; font-variant-numeric: tabular-nums; scroll-snap-align: center; }
+.wheel-item.on { background: var(--tint); color: var(--on-tint); font-weight: 600; }
+.wheel-item:active:not(.on) { background: var(--fill2); }
+.pick-tools { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; }
+.pick-note { text-align: center; margin-top: -4px; }
+.pick-color-now { display: flex; align-items: center; gap: 12px; margin: 0 16px; }
+.pick-swatch-big { width: 72px; height: 44px; flex: none; display: flex; border-radius: var(--r-m); overflow: hidden; box-shadow: inset 0 0 0 1px var(--sep); }
+.pick-swatch-big span { flex: 1; }
+.pick-hex { flex: 1; min-width: 0; font-family: var(--mono); font-size: 1.06rem; padding: 10px 12px; border: 0; outline: none; border-radius: var(--r-s); background: var(--cell); }
+.pick-swatches { margin: 0 16px; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 5px; }
+.pick-swatch { aspect-ratio: 1; min-width: 0; border-radius: var(--r-s); box-shadow: inset 0 0 0 1px var(--sep); }
+.pick-swatch.on { box-shadow: 0 0 0 2px var(--sheet), 0 0 0 4px var(--tint); }
+.pick-sliders { margin: 0 16px; display: flex; flex-direction: column; gap: 6px; }
+.pick-sliders label { display: grid; grid-template-columns: 6.6em 1fr; align-items: center; gap: 10px; min-height: 36px; font-size: .882rem; color: var(--label2); }
+.pick-sliders input[type=range] { width: 100%; accent-color: var(--tint); }

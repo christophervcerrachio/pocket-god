@@ -159,6 +159,7 @@
         <button id="change-address" class="row link" type="button" hidden>Change address</button>
         <button id="fence-row" class="row" type="button" hidden><svg aria-hidden="true" class="row-icon"><use href="#i-shield"/></svg><span class="st-text"><span class="st-name" id="fence-state"></span><span class="st-line" id="fence-line"></span></span><svg aria-hidden="true" class="chev"><use href="#i-next"/></svg></button>
         <button id="go-models" class="row" type="button" hidden><span>Models</span><span class="value" id="models-count"></span><svg aria-hidden="true" class="chev"><use href="#i-next"/></svg></button>
+        <button id="go-endpoints" class="row" type="button"><span>Endpoints</span><span class="value" id="endpoints-count"></span><svg aria-hidden="true" class="chev"><use href="#i-next"/></svg></button>
       </div>
       <div class="group" id="address-edit" hidden>
         <label class="field full"><input id="new-address" type="url" inputmode="url" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="computer.tailnet.ts.net" aria-label="The computer's new address"></label>
@@ -181,15 +182,9 @@
       <div class="group" id="scene-group" hidden>
         <div class="row status-row"><span class="st-text"><span class="st-name">The 3D scene is off</span><span class="st-line" id="scene-line"></span></span><button id="scene-on" class="pill quiet" type="button">Turn on</button></div>
       </div>
-      <div class="group" id="power"></div>
-      <p class="foot" id="power-foot"></p>
       <h2 class="section">This phone</h2>
       <div class="group" id="phone-files"></div>
       <p class="foot" id="phone-files-foot"></p>
-      <h2 class="section">Advanced</h2>
-      <div class="group">
-        <button id="go-endpoints" class="row" type="button"><span>Endpoints</span><span class="value" id="endpoints-count"></span><svg aria-hidden="true" class="chev"><use href="#i-next"/></svg></button>
-      </div>
       <h2 class="section">About</h2>
       <div class="group">
         <div class="row"><span>PocketGod</span><span id="version" class="value">%VERSION%</span></div>
@@ -399,7 +394,7 @@
 <!-- A photo for one of your agents: the camera, on only once you open it -->
 <section id="camera-sheet" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="camera-title">
   <div class="grabber"></div>
-  <header class="sheet-bar"><button id="camera-no" class="text-button quiet" type="button">Don't</button><h2 id="camera-title">Photo</h2><span></span></header>
+  <header class="sheet-bar"><button id="camera-no" class="text-button quiet" type="button">Cancel</button><h2 id="camera-title">Photo</h2><span></span></header>
   <div class="sheet-body">
     <p id="camera-why" class="ask-what"></p>
     <div class="viewfinder" id="camera-frame"><video id="camera-video" playsinline muted autoplay hidden></video><img id="camera-still" alt="The photo taken" hidden><span class="vf-off"><svg aria-hidden="true"><use href="#i-camera"/></svg></span></div>
@@ -414,7 +409,7 @@
 <!-- A recording for one of your agents: the microphone, on only while it records -->
 <section id="record-sheet" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="record-title">
   <div class="grabber"></div>
-  <header class="sheet-bar"><button id="record-no" class="text-button quiet" type="button">Don't</button><h2 id="record-title">Recording</h2><span></span></header>
+  <header class="sheet-bar"><button id="record-no" class="text-button quiet" type="button">Cancel</button><h2 id="record-title">Recording</h2><span></span></header>
   <div class="sheet-body">
     <p id="record-why" class="ask-what"></p>
     <div class="rec-face"><span class="rec-dot" aria-hidden="true"></span><span id="record-time" class="rec-time">0:00</span></div>
@@ -458,6 +453,13 @@
     <button id="app-dialog-yes" class="wide" type="button"><span class="label">OK</span></button>
     <button id="app-dialog-no" class="wide quiet no" type="button">Cancel</button>
   </div>
+</section>
+
+<!-- (0.0.31) An app's list, date, time, month, week or color field: PocketGod's own picker (src/apps.js, "pickers"). -->
+<section id="app-pick-sheet" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="app-pick-title">
+  <div class="grabber"></div>
+  <header class="sheet-bar"><button id="app-pick-no" class="text-button quiet" type="button">Cancel</button><h2 id="app-pick-title">Choose one</h2><button id="app-pick-done" class="text-button" type="button">Done</button></header>
+  <div class="sheet-body" id="app-pick-body"></div>
 </section>
 
 <div id="shade" hidden></div>

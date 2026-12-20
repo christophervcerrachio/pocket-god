@@ -67,6 +67,41 @@ never sees PocketGod's page or key. It reaches PocketGod, and through it everyth
 - When PocketGod's sheets or screens move, the app's view hides at once and comes back when they settle, so it never
   covers a question being asked.
 - An app's `alert`, `confirm` and `prompt` show as PocketGod's own sheet, with the app's name; put away, it answers no.
+  As many wait at once as apps may run (twelve; 0.0.31: the iPhone held four before).
+- **Its lists and its date, time, date-and-time, month, week and color fields** (0.0.31) open PocketGod's own picker,
+  the same on both phones (`#app-pick-sheet`): a list of the options (in their groups; several ticked, with Done, for
+  a list of several), a month's calendar (its title opens the year's months; Today, Clear), hours and minutes (by the
+  field's step; seconds where its step has them; AM and PM where the phone tells the time so), a year's months, a
+  year's weeks, or colors (a field of them, hue, saturation and lightness, the code to type). What is chosen goes in
+  the field with `input` and `change`, as the phone's own picker would put it; put away, nothing changes; the field's
+  min and max hold. A tap opens one (`src/app-bridge.js` stops the phone's own picker and asks PocketGod: `pick`),
+  and so does `showPicker()`; a scroll that begins on a field doesn't, nor a tap agents make (they `choose` and `type`).
+  Why PocketGod's own: on Android an app may run in a process of its own (below), where Android's pickers can't open
+  (they need a window of PocketGod's own), so both phones have PocketGod's.
+- **Back** (0.0.31): the iPhone's edge swipe over an app's view, and Android's Back key or gesture while the app has the
+  keys, go back as on PocketGod's own screens (`pgBack`: a sheet put away, else a screen back).
+- **Links and new windows**: a link to its own pages (and `about:`, `blob:`, `data:`) stays in its view; any other goes
+  to the app the phone has for it. `window.open` and a link with a target of its own go the same way, into its own view
+  (0.0.31: the iPhone's did nothing before).
+
+### Its own process
+
+On the iPhone each app's view has a process of its own (its own `WKProcessPool`): a crash of its page stops it alone,
+and PocketGod says so ("It stopped. Reload starts it again."). On Android 13 and newer (0.0.31) each app also runs in a
+process of its own, one of twelve places (`AppHost.java`: `In0` .. `In11`, `:app0` .. `:app11` in the manifest): its
+web view there is drawn into PocketGod's window (a `SurfaceControlViewHost` there; its `SurfacePackage` shown by a
+`SurfaceView` here, above PocketGod's window while the app shows, so the touches and the keys go to it), with web
+storage of its own (`WebView.setDataDirectorySuffix("app-<id>")`), and a fresh process each time it is loaded. What
+it says, its alerts, its file picks, its links, its pictures and Back come to PocketGod as Messages, and go on as in
+PocketGod's own process; its timers stop while PocketGod is away, as all of an iPhone's do. Before 13 (typing in a
+view drawn from another process came with Android 13), it runs in PocketGod's process as in 0.0.30, where Android's
+web views share one renderer: a crash of an app's page takes PocketGod's page with it, which opens again. If an app's
+own process can't start (no answer in 8 seconds, a failure it reports, or touches over it coming to PocketGod's window
+instead of to it), it runs in PocketGod's process instead, with a line in its logs saying so, and so does every app
+after it until PocketGod starts again.
+
+(0.0.30 looked for an app's files on Android one folder off, so `index.html` was never found and no app opened there;
+0.0.31's `Apps.fileFor` is run on a computer by the project's checks.)
 
 ## What an app has: window.pocketgod
 
@@ -156,7 +191,9 @@ The page (`src/apps.js`) sends `{apps: {op, ...}}`:
 
 The app's view sends `{req, op, args}` (its message handler `pgapp` on the iPhone, `PocketGodApp.post` on Android); the
 phone's app hands it to the page as `pgApp(id, json)`. What happens to a view comes as `pgAppEvent({id, kind})`:
-`missing {path, main}`, `failed {text}`, `gone` (its process ended), `dialog {dialog, type, text, value}`. A picture
+`missing {path, main}`, `failed {text}`, `gone` (its process ended), `dialog {dialog, type, text, value}`, `note {text}`
+(0.0.31, Android: a line for its logs, as when its own process didn't work). A picker is one of its requests,
+`pick {kind, ...}` (above), answered by the page. A picture
 of an app: the files op `applook {app, path}` writes a PNG and answers `{path, width, height, size}`.
 
 ## Where it is in the code
@@ -166,5 +203,6 @@ of an app: the files op `applook {app, path}` writes a PNG and answers `{path, w
 | Its screens, its permissions, its logs, its requests, the agents' tools | `src/apps.js` |
 | `window.pocketgod`, what it says to its logs, look and do | `src/app-bridge.js` (built into the page as a script that isn't run there) |
 | The views on the iPhone | `ios/app.c` (the apps' part: `appLoad`, the `pgapp` scheme handler, the dialogs, `appLook`) |
-| The views on Android | `android/java/app/pocketgod/Apps.java` |
+| The views on Android | `android/java/app/pocketgod/Apps.java` (`Local`: in PocketGod's process; `Remote`: in its own), `AppHost.java` (its own process), `Embed.java` |
+| The pickers | `src/app-bridge.js` (the tap, the value put in), `src/apps.js` ("pickers": the sheet) |
 | Sending a folder; what agents are told | `launch/phone.py` (`install`, `TOOL_INFO`), `harness.py`, `fenced.py` |

@@ -200,7 +200,7 @@ const DRAW = Object.freeze({ scale: 1, rays: 2, fps: 60 });
 // ring turning and every frame drawn); a change smaller than TILT.stir is the hand's tremor. And the apps are told
 // ({saving}, as the page starts and at each switch): while it is on they give the page the phone's motion only when it
 // moves, and while it is still they stop watching the screen's frames and read the motion a few times a second.
-const POWER = { on: store.get('power', false) === true, apply: null };
+const POWER = { on: false, apply: null };          // (0.0.31: on with the background "3D world, resting", BACKS)
 function saving() { return POWER.on; }
 function tellSaving() { if (native) { try { native.postMessage({ saving: saving() }); } catch { /* not there */ } } }
 function powerChanged() {
@@ -478,13 +478,17 @@ const scene = {
 // isn't made (or rests, chosen while it ran), the apps stop reading the phone's motion ({motion: false}), and the
 // palette still colours it all.
 const BACKS = [
-  { id: '3d', name: '3D world', line: 'Moves with the phone: the most battery' },
-  { id: 'picture', name: 'Picture of the world', line: 'Still: the palette\'s world, as its swatch shows it' },
-  { id: 'gradient', name: 'Gradient', line: 'Still: the palette\'s sky, fading to its horizon' },
+  { id: '3d', name: '3D world', line: 'Moves with the phone: most battery' },
+  { id: 'rest', name: '3D world, resting', line: 'Still until you tilt the phone' },   // (0.0.31: was the Power saving switch)
+  { id: 'picture', name: 'Picture of the world', line: 'Still: a picture of the palette\'s world' },
+  { id: 'gradient', name: 'Gradient', line: 'Still: the palette\'s sky to its horizon' },
   { id: 'plain', name: 'Plain color', line: 'Still: the least of all' },
-  { id: 'glow', name: 'Soft glow', line: 'A slow light, drawn by the screen itself, not the app' },
+  { id: 'glow', name: 'Soft glow', line: 'A slow light the screen draws itself' },   // (0.0.31: each line one line on a phone)
 ];
 let BACK = BACKS.some((b) => b.id === store.get('back', '3d')) ? store.get('back', '3d') : '3d';
+if (BACK === '3d' && store.get('power', false) === true) { BACK = 'rest'; store.set('back', BACK); }   // (0.0.30's switch, on: the resting world)
+store.set('power', false);
+function live3d() { return BACK === '3d' || BACK === 'rest'; }
 function backColours() {
   const c = PAL.list.length ? PAL.swatch(PAL.current()) : null;
   const st = $('still');
@@ -497,9 +501,10 @@ function backColours() {
   st.style.setProperty('--still-h', c.heart);
   st.style.setProperty('--still-pic', c.pic ? `url("${c.pic}")` : 'none');
 }
-function tellMotion() { if (native) { try { native.postMessage({ motion: BACK === '3d' }); } catch { /* not there */ } } }
+function tellMotion() { if (native) { try { native.postMessage({ motion: live3d() }); } catch { /* not there */ } } }
 function applyBack() {
-  const still = BACK !== '3d';
+  const still = !live3d();
+  if (POWER.on !== (BACK === 'rest')) { POWER.on = BACK === 'rest'; powerChanged(); }
   document.documentElement.classList.toggle('still-back', still);
   backColours();
   sceneShown(!still);
@@ -515,7 +520,7 @@ function drawBacks() {
       row.type = 'button';
       row.dataset.id = b.id;
       row.setAttribute('role', 'radio');
-      row.onclick = () => { if (BACK === b.id) return; buzz('select'); BACK = b.id; store.set('back', BACK); applyBack(); drawBacks(); drawPower(); };
+      row.onclick = () => { if (BACK === b.id) return; buzz('select'); BACK = b.id; store.set('back', BACK); applyBack(); drawBacks(); drawPalettes(); };
       box.append(row);
     }
   }
@@ -523,11 +528,11 @@ function drawBacks() {
   for (const row of box.children) {
     row.setAttribute('aria-checked', String(row.dataset.id === BACK));
     const art = row.querySelector('.back-art');
-    if (c) art.style.background = { '3d': c.pic ? `center / cover url("${c.pic}")` : c.mid, picture: c.pic ? `center / cover url("${c.pic}")` : c.mid,
+    if (c) art.style.background = { '3d': c.pic ? `center / cover url("${c.pic}")` : c.mid, rest: c.pic ? `center / cover url("${c.pic}")` : c.mid, picture: c.pic ? `center / cover url("${c.pic}")` : c.mid,
       gradient: `linear-gradient(180deg, ${c.top}, ${c.mid}, ${c.hor})`, plain: c.mid, glow: `radial-gradient(circle at 50% 45%, ${c.heart}, ${c.mid} 70%)` }[row.dataset.id];
   }
-  $('backs-foot').textContent = BACK === '3d' ? 'The 3D world is drawn live and turns with the phone. A still background draws nothing frame by frame and reads no motion, to save battery.'
-    : 'Still: nothing is drawn frame by frame and the phone\'s motion isn\'t read. The palette below colours it.';
+  $('backs-foot').textContent = { '3d': 'Drawn live, turning with the phone.', rest: 'It rests while you hold the phone still, however it is tilted, and turns as you tilt it.' }[BACK]
+    || 'Still: nothing is drawn frame by frame, and the phone\'s motion isn\'t read.';
 }
 function sceneShown(on) {                           // (the 3D background chosen, or a still one)
   SCENE_HELD = !on;
@@ -896,7 +901,7 @@ function push(id, still) {
   screens.push(id);
   const back = to.querySelector('[data-back] span');
   if (back) back.textContent = { chats: 'Chats', chat: 'Chat', settings: 'Settings', endpoints: 'Endpoints', apps: 'Apps' }[from.id]
-    || (from.id === 'appview' ? $('appview-title').textContent : 'Back');
+    || 'Back';                                       // (0.0.31: an app's page said "< Tally" under "Tally")
   if (still) requestAnimationFrame(() => { to.classList.remove('still'); from.classList.remove('still'); });
   barLook(to);
   if (typeof appsMoved === 'function') appsMoved();
@@ -919,6 +924,14 @@ function pop() {
   if (topScreen() === 'endpoints') drawEndpoints();
 }
 for (const b of document.querySelectorAll('[data-back]')) b.onclick = () => pop();
+/* (0.0.31) Back, as the phones give it (Android's Back key and edge gesture; the iPhone's edge swipe over an app's own
+   view, which the page doesn't see): a sheet put away, else a screen back. False on the first screen with no sheet:
+   Android then sends PocketGod to the background, as before. */
+window.pgBack = () => {
+  if (sheet) { closeSheet(); return true; }
+  if (screens.length > 1) { pop(); return true; }
+  return false;
+};
 
 function barLook(screen) {
   const scroll = screen.querySelector('.scroll');
@@ -983,6 +996,7 @@ function openSheet(id) {
   closeSheet(true);
   const s = $(id);
   sheet = id;
+  document.body.classList.add('sheet-up');         // (0.0.31: the front layer alone moves)
   $('shade').hidden = false;
   $('shade').classList.remove('on');
   s.hidden = false;
@@ -1002,7 +1016,9 @@ function closeSheet(now) {
   if (sheet === 'ask-sheet') askGone();                                  // (swiped away, or another over it: no)
   if (sheet === 'camera-sheet' || sheet === 'record-sheet') mediaGone();
   if (sheet === 'app-dialog-sheet' && typeof dialogGone === 'function') { sheet = null; dialogGone(); sheet = 'app-dialog-sheet'; }  // (an app's alert put away: no)
+  if (sheet === 'app-pick-sheet' && typeof pickGone === 'function') pickGone();                  // (an app's picker put away: nothing chosen)
   sheet = null;
+  document.body.classList.remove('sheet-up');
   if (typeof appsMoved === 'function') setTimeout(appsMoved, 0);
   $('shade').classList.remove('on');
   if (now) { s.hidden = true; $('shade').hidden = true; return; }
@@ -3453,26 +3469,8 @@ function drawScene() {
   };
 }
 
-/* Power saving (POWER, at the scene): one switch, as the agents' are. Not shown without the scene. */
-function drawPower() {
-  const none = document.documentElement.classList.contains('no-scene') || BACK !== '3d';   // (0.0.28: no scene behind a still background)
-  for (const id of ['power', 'power-foot']) $(id).hidden = none;
-  if (none) return;
-  const g = $('power');
-  g.textContent = '';
-  const b = el('button', 'row switch-row', '<span>Power saving</span><span class="switch" aria-hidden="true"></span>');
-  b.type = 'button';
-  b.setAttribute('role', 'switch');
-  b.setAttribute('aria-checked', String(POWER.on));
-  b.onclick = () => {
-    POWER.on = !POWER.on;
-    store.set('power', POWER.on);
-    b.setAttribute('aria-checked', String(POWER.on));
-    powerChanged();
-  };
-  g.append(b);
-  $('power-foot').textContent = 'Saves battery: the world\'s particles stop, and nothing is drawn while you hold the phone still, however it is tilted. Tilting it turns the ring.';
-}
+/* (0.0.31) Power saving is a background of its own now ("3D world, resting": BACKS), not a switch beside them. */
+function drawPower() { }
 
 // ---- colors: the palettes (palettes.js), each a world of its own, shown by its own picture (swatches.js: the scene
 // drew them); the one picked is applied at once (the interface in one step, its world growing over the old one) and
@@ -3483,11 +3481,15 @@ function drawPalettes() {
   for (const id of ['palettes', 'palettes-foot']) $(id).hidden = none;
   box.previousElementSibling.hidden = none;
   if (none) return;
-  if (!box.children.length) {
+  if (!box.children.length || box.dataset.back !== BACK) {     // (0.0.31: each palette as the chosen background draws it)
     box.innerHTML = '';
+    box.dataset.back = BACK;
     for (const p of PAL.list) {
       const c = PAL.swatch(p.id);
-      const art = c.pic ? `<img class="sw-pic" src="${c.pic}" alt="">`
+      const flat = { gradient: `linear-gradient(180deg, ${c.top}, ${c.mid}, ${c.hor})`, plain: c.mid,
+        glow: `radial-gradient(circle at 50% 45%, ${c.heart}, ${c.mid} 70%)` }[BACK];
+      const art = flat ? `<span class="sw-flat" style="background:${flat}"></span>`
+        : c.pic ? `<img class="sw-pic" src="${c.pic}" alt="">`
         : `<span class="sw-ring"></span>`;           // (no picture: the world's colours, drawn)
       const b = el('button', 'swatch', `<span class="sw-art" aria-hidden="true" style="--a:${c.top};--b:${c.mid};--c:${c.hor};--f1:${c.tile1};--f2:${c.tile2};--m:${c.metal};--h:${c.heart};--h2:${c.heart2}">${art}</span><span class="sw-name">${esc(p.name)}</span>`);
       b.type = 'button';
@@ -4110,6 +4112,7 @@ document.addEventListener('visibilitychange', () => {
 /* Once a second: every time shown (m:ss since something) kept up to date; a start being followed, followed. */
 setInterval(() => {
   for (const n of document.querySelectorAll('[data-since]')) {
+    if (sheet && !n.closest('.sheet')) continue;     // (0.0.31: under a sheet nothing moves, its times too)
     const s = (Date.now() - Number(n.dataset.since)) / 1000;
     n.textContent = s >= Number(n.dataset.after || 0) ? clock(Number(n.dataset.since)) : '';
   }
@@ -4325,10 +4328,10 @@ function drawPhoneFiles() {
   box.append(t);
   if (!foot.dataset.hold) {                          // (what the app just said stays its 5 s: noteSettings)
     foot.className = 'foot';
-    foot.textContent = 'Agents on the computer read PocketGod\'s folder and write in its Downloads and Apps, while PocketGod is open on this phone. '
-      + 'What else each may use here is in its settings, under Agents. '
-      + (IOS ? 'To give them a file, put it in PocketGod\'s folder in the Files app.'
-        : 'To give them a file, save or copy it to PocketGod in Android\'s Files app or in any app\'s file picker.');
+    foot.textContent = 'While PocketGod is open, agents on the computer read its folder and write in Downloads and Apps. '   // (0.0.31: shorter)
+      + (IOS ? 'To give them a file, put it in PocketGod\'s folder in the Files app. '
+        : 'To give them a file, save it to PocketGod in the Files app or any file picker. ')
+      + 'What else they may use is under Agents.';
   }
 }
 function noteSettings(text) {

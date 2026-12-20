@@ -464,7 +464,7 @@ body.working-on #chat .scroll { padding-top: 48px; }
 .apps-empty { padding-top: 8vh; }
 .apps-empty p { margin: 0 0 8px; }
 .apps-empty strong { color: var(--label); font-size: 1.2rem; }
-.app-slot { flex: 1; min-height: 0; position: relative; margin-bottom: var(--safe-b); background: var(--bg); }
+.app-slot { flex: 1; min-height: 0; position: relative; margin-bottom: var(--keys, 0px); background: var(--bg); }   /* (0.0.31: to the screen's foot; above Android's keys) */
 .app-slot-note { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
                  gap: 14px; padding: 24px 32px; text-align: center; color: var(--label2); }
 .app-slot-note[hidden] { display: none; }
@@ -897,7 +897,12 @@ button.row:active, .model:active { background: var(--fill2); }
 .cap.sent svg { color: var(--ok); animation: pop-in .35s var(--spring) both; }
 .cap.gone { opacity: 0; max-height: 0; margin-top: 0; }
 .cap.waiting { color: var(--amber); }
-.cap.waiting svg { animation: beat 1.6s ease-in-out infinite; }
+.cap.waiting svg { animation: none; }               /* (0.0.31: a message that waits says so, still: the strip above moves) */
+/* (0.0.31) One thing moves at a time: the chat's bar shows its model's state, still (the strip under it is the one that
+   moves), and under an open sheet nothing moves at all. */
+#subtitle .light .ring circle { animation: none !important; }
+.notice.going:has(.light-slot)::after { display: none; }   /* (0.0.31: a strip with its light turning has no sweep under it too) */
+body.sheet-up .screen *, body.sheet-up .screen *::before, body.sheet-up .screen *::after { animation-play-state: paused !important; }
 .cap.failed { color: var(--red); max-width: 82%; flex-wrap: wrap; row-gap: 4px; }
 .cap.failed > span { flex: 1 1 100%; }                     /* (its sign starts its words; Try again under them) */
 .cap.failed > span svg { display: inline-block; vertical-align: -.17em; margin-right: 4px; }
@@ -1066,7 +1071,8 @@ button.row:active, .model:active { background: var(--fill2); }
 #fence-row .st-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 #fence-row .st-line { font-family: inherit; color: var(--label2); font-size: .82rem; }
 #fence-row .chev { flex: none; }
-.sheet-section { margin: 6px 20px -2px; font-size: .765rem; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: var(--label2); }
+.ask-title, #camera-title, #record-title { text-wrap: balance; }          /* (0.0.31: no last word alone on its line) */
+.sheet-section { margin: 6px 20px -2px; font-size: .765rem; font-weight: 400; color: var(--label2); }   /* (0.0.31: as every section's label, not in capitals) */
 .checks { list-style: none; margin: 0 16px; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .checks li { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border-radius: var(--r-m); background: var(--panel); box-shadow: var(--bevel); }
 .checks li svg { flex: none; width: 1.05rem; height: 1.05rem; margin-top: 2px; stroke-width: 2.8; fill: none; stroke: currentColor; }
@@ -1147,6 +1153,8 @@ button.row:active, .model:active { background: var(--fill2); }
               repeating-conic-gradient(var(--f1) 0 25%, var(--f2) 0 50%) 0 100% / 25% 13%;
   box-shadow: var(--bevel); transition: transform .3s var(--spring), box-shadow .25s var(--ease); }
 .sw-pic { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.sw-flat { position: absolute; inset: 0; display: block; }                         /* (0.0.31: a still background's own look) */
+.back-art[data-back="rest"] { filter: saturate(.55) brightness(.8); }            /* (the world, resting) */
 .sw-ring { position: absolute; left: 50%; top: 47%; width: 58%; aspect-ratio: 1; border-radius: 50%;
   transform: translate(-50%, -50%) rotate(-18deg) scaleY(.84);
   background: radial-gradient(circle, var(--h) 0 13%, var(--h2) 19%, transparent 27% 47%,
@@ -1256,6 +1264,60 @@ button.row:active, .model:active { background: var(--fill2); }
 #term-input { flex: 1; min-width: 0; margin: 0; padding: 0; border: 0; outline: none; background: none; color: var(--label);
               font-family: var(--mono); font-size: 1rem; }
 #term-form.busy .term-line { opacity: .55; }
+
+/* (0.0.31) An app's pickers: PocketGod's own, for its lists, dates, times, months, weeks and colors (src/apps.js). */
+#app-pick-body { gap: 14px; }
+#app-pick-sheet .sheet-bar h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 52vw; }
+.radio.box rect { fill: none; stroke: var(--label3); stroke-width: 2; transition: fill .15s, stroke .15s; }
+.radio.box path { fill: none; stroke: var(--on-tint); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; opacity: 0; transition: opacity .15s; }
+.model.on .radio.box rect { fill: var(--tint); stroke: var(--tint); }
+.model.on .radio.box path { opacity: 1; }
+.pick-row.now:not(.on) .nm { color: var(--tint); }
+.pick-now { margin: 2px 20px 0; font-size: 1.06rem; font-weight: 600; text-align: center; min-height: 1.4em; }
+.cal, .wheels { margin: 0 16px; background: var(--cell); border-radius: var(--r-m); }
+.cal { padding: 4px 8px 10px; }
+.cal-head { display: flex; align-items: center; justify-content: space-between; min-height: 48px; }
+.cal-title { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 8px; font-weight: 600; }
+.cal-title .chev { width: 1rem; height: 1rem; color: var(--tint); fill: none; stroke: currentColor; stroke-width: 2.6; transition: transform .2s var(--ease); }
+.cal-title[aria-expanded="true"] .chev { transform: rotate(90deg); }
+.cal-nav, .cal-year { display: flex; align-items: center; }
+.pick-arrow { width: 44px; height: 44px; display: grid; place-items: center; color: var(--tint); border-radius: 50%; }
+.pick-arrow:active { background: var(--fill2); }
+.pick-arrow svg { width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.cal-week, .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); justify-items: center; }
+.cal-week span { font-size: .765rem; color: var(--label2); padding: 2px 0 4px; }
+.cal-day { width: 40px; height: 40px; margin: 1px 0; border-radius: 50%; text-align: center; font-variant-numeric: tabular-nums; }
+.cal-day.today { color: var(--tint); font-weight: 600; }
+.cal-day.on { background: var(--tint); color: var(--on-tint); font-weight: 600; }
+.cal-day:active:not(:disabled):not(.on) { background: var(--fill2); }
+.cal-year { justify-content: center; gap: 6px; padding: 2px 0 4px; }
+.cal-year input { width: 5.4em; text-align: center; font-size: 1.06rem; font-weight: 600; font-variant-numeric: tabular-nums; border: 0; outline: none;
+  background: var(--fill2); border-radius: var(--r-s); padding: 8px 0; -moz-appearance: textfield; }
+.cal-year input::-webkit-inner-spin-button, .cal-year input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.cal-month-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 4px 2px 0; }
+.cal-month { min-height: 44px; border-radius: var(--r-pill); text-align: center; }
+.cal-month.on { background: var(--tint); color: var(--on-tint); font-weight: 600; }
+.cal-month:active:not(:disabled):not(.on) { background: var(--fill2); }
+.cal-weeks { display: flex; flex-direction: column; gap: 8px; }
+.wheels { display: flex; justify-content: center; gap: 6px; padding: 8px; }
+.wheel { flex: 1; max-width: 92px; height: 224px; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 2px;
+  scroll-snap-type: y proximity; scrollbar-width: none; }
+.wheel::-webkit-scrollbar { display: none; }
+.wheel-item { flex: none; min-height: 44px; border-radius: var(--r-s); text-align: center; font-size: 1.06rem; font-variant-numeric: tabular-nums; scroll-snap-align: center; }
+.wheel-item.on { background: var(--tint); color: var(--on-tint); font-weight: 600; }
+.wheel-item:active:not(.on) { background: var(--fill2); }
+.pick-tools { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; }
+.pick-note { text-align: center; margin-top: -4px; }
+.pick-color-now { display: flex; align-items: center; gap: 12px; margin: 0 16px; }
+.pick-swatch-big { width: 72px; height: 44px; flex: none; display: flex; border-radius: var(--r-m); overflow: hidden; box-shadow: inset 0 0 0 1px var(--sep); }
+.pick-swatch-big span { flex: 1; }
+.pick-hex { flex: 1; min-width: 0; font-family: var(--mono); font-size: 1.06rem; padding: 10px 12px; border: 0; outline: none; border-radius: var(--r-s); background: var(--cell); }
+.pick-swatches { margin: 0 16px; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 5px; }
+.pick-swatch { aspect-ratio: 1; min-width: 0; border-radius: var(--r-s); box-shadow: inset 0 0 0 1px var(--sep); }
+.pick-swatch.on { box-shadow: 0 0 0 2px var(--sheet), 0 0 0 4px var(--tint); }
+.pick-sliders { margin: 0 16px; display: flex; flex-direction: column; gap: 6px; }
+.pick-sliders label { display: grid; grid-template-columns: 6.6em 1fr; align-items: center; gap: 10px; min-height: 36px; font-size: .882rem; color: var(--label2); }
+.pick-sliders input[type=range] { width: 100%; accent-color: var(--tint); }
 </style>
 <script>
 'use strict';
@@ -1769,6 +1831,7 @@ button.row:active, .model:active { background: var(--fill2); }
         <button id="change-address" class="row link" type="button" hidden>Change address</button>
         <button id="fence-row" class="row" type="button" hidden><svg aria-hidden="true" class="row-icon"><use href="#i-shield"/></svg><span class="st-text"><span class="st-name" id="fence-state"></span><span class="st-line" id="fence-line"></span></span><svg aria-hidden="true" class="chev"><use href="#i-next"/></svg></button>
         <button id="go-models" class="row" type="button" hidden><span>Models</span><span class="value" id="models-count"></span><svg aria-hidden="true" class="chev"><use href="#i-next"/></svg></button>
+        <button id="go-endpoints" class="row" type="button"><span>Endpoints</span><span class="value" id="endpoints-count"></span><svg aria-hidden="true" class="chev"><use href="#i-next"/></svg></button>
       </div>
       <div class="group" id="address-edit" hidden>
         <label class="field full"><input id="new-address" type="url" inputmode="url" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="computer.tailnet.ts.net" aria-label="The computer's new address"></label>
@@ -1791,18 +1854,12 @@ button.row:active, .model:active { background: var(--fill2); }
       <div class="group" id="scene-group" hidden>
         <div class="row status-row"><span class="st-text"><span class="st-name">The 3D scene is off</span><span class="st-line" id="scene-line"></span></span><button id="scene-on" class="pill quiet" type="button">Turn on</button></div>
       </div>
-      <div class="group" id="power"></div>
-      <p class="foot" id="power-foot"></p>
       <h2 class="section">This phone</h2>
       <div class="group" id="phone-files"></div>
       <p class="foot" id="phone-files-foot"></p>
-      <h2 class="section">Advanced</h2>
-      <div class="group">
-        <button id="go-endpoints" class="row" type="button"><span>Endpoints</span><span class="value" id="endpoints-count"></span><svg aria-hidden="true" class="chev"><use href="#i-next"/></svg></button>
-      </div>
       <h2 class="section">About</h2>
       <div class="group">
-        <div class="row"><span>PocketGod</span><span id="version" class="value">0.0.30</span></div>
+        <div class="row"><span>PocketGod</span><span id="version" class="value">0.0.31</span></div>
         <div class="row"><span>On the computer</span><span id="desk-version" class="value">-</span></div>
         <div class="row" id="built-row" hidden><span>Built for</span><span id="built-for" class="value"></span></div>
       </div>
@@ -2009,7 +2066,7 @@ button.row:active, .model:active { background: var(--fill2); }
 <!-- A photo for one of your agents: the camera, on only once you open it -->
 <section id="camera-sheet" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="camera-title">
   <div class="grabber"></div>
-  <header class="sheet-bar"><button id="camera-no" class="text-button quiet" type="button">Don't</button><h2 id="camera-title">Photo</h2><span></span></header>
+  <header class="sheet-bar"><button id="camera-no" class="text-button quiet" type="button">Cancel</button><h2 id="camera-title">Photo</h2><span></span></header>
   <div class="sheet-body">
     <p id="camera-why" class="ask-what"></p>
     <div class="viewfinder" id="camera-frame"><video id="camera-video" playsinline muted autoplay hidden></video><img id="camera-still" alt="The photo taken" hidden><span class="vf-off"><svg aria-hidden="true"><use href="#i-camera"/></svg></span></div>
@@ -2024,7 +2081,7 @@ button.row:active, .model:active { background: var(--fill2); }
 <!-- A recording for one of your agents: the microphone, on only while it records -->
 <section id="record-sheet" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="record-title">
   <div class="grabber"></div>
-  <header class="sheet-bar"><button id="record-no" class="text-button quiet" type="button">Don't</button><h2 id="record-title">Recording</h2><span></span></header>
+  <header class="sheet-bar"><button id="record-no" class="text-button quiet" type="button">Cancel</button><h2 id="record-title">Recording</h2><span></span></header>
   <div class="sheet-body">
     <p id="record-why" class="ask-what"></p>
     <div class="rec-face"><span class="rec-dot" aria-hidden="true"></span><span id="record-time" class="rec-time">0:00</span></div>
@@ -2068,6 +2125,13 @@ button.row:active, .model:active { background: var(--fill2); }
     <button id="app-dialog-yes" class="wide" type="button"><span class="label">OK</span></button>
     <button id="app-dialog-no" class="wide quiet no" type="button">Cancel</button>
   </div>
+</section>
+
+<!-- (0.0.31) An app's list, date, time, month, week or color field: PocketGod's own picker (src/apps.js, "pickers"). -->
+<section id="app-pick-sheet" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="app-pick-title">
+  <div class="grabber"></div>
+  <header class="sheet-bar"><button id="app-pick-no" class="text-button quiet" type="button">Cancel</button><h2 id="app-pick-title">Choose one</h2><button id="app-pick-done" class="text-button" type="button">Done</button></header>
+  <div class="sheet-body" id="app-pick-body"></div>
 </section>
 
 <div id="shade" hidden></div>
@@ -9302,7 +9366,7 @@ const DRAW = Object.freeze({ scale: 1, rays: 2, fps: 60 });
 // ring turning and every frame drawn); a change smaller than TILT.stir is the hand's tremor. And the apps are told
 // ({saving}, as the page starts and at each switch): while it is on they give the page the phone's motion only when it
 // moves, and while it is still they stop watching the screen's frames and read the motion a few times a second.
-const POWER = { on: store.get('power', false) === true, apply: null };
+const POWER = { on: false, apply: null };          // (0.0.31: on with the background "3D world, resting", BACKS)
 function saving() { return POWER.on; }
 function tellSaving() { if (native) { try { native.postMessage({ saving: saving() }); } catch { /* not there */ } } }
 function powerChanged() {
@@ -9580,13 +9644,17 @@ const scene = {
 // isn't made (or rests, chosen while it ran), the apps stop reading the phone's motion ({motion: false}), and the
 // palette still colours it all.
 const BACKS = [
-  { id: '3d', name: '3D world', line: 'Moves with the phone: the most battery' },
-  { id: 'picture', name: 'Picture of the world', line: 'Still: the palette\'s world, as its swatch shows it' },
-  { id: 'gradient', name: 'Gradient', line: 'Still: the palette\'s sky, fading to its horizon' },
+  { id: '3d', name: '3D world', line: 'Moves with the phone: most battery' },
+  { id: 'rest', name: '3D world, resting', line: 'Still until you tilt the phone' },   // (0.0.31: was the Power saving switch)
+  { id: 'picture', name: 'Picture of the world', line: 'Still: a picture of the palette\'s world' },
+  { id: 'gradient', name: 'Gradient', line: 'Still: the palette\'s sky to its horizon' },
   { id: 'plain', name: 'Plain color', line: 'Still: the least of all' },
-  { id: 'glow', name: 'Soft glow', line: 'A slow light, drawn by the screen itself, not the app' },
+  { id: 'glow', name: 'Soft glow', line: 'A slow light the screen draws itself' },   // (0.0.31: each line one line on a phone)
 ];
 let BACK = BACKS.some((b) => b.id === store.get('back', '3d')) ? store.get('back', '3d') : '3d';
+if (BACK === '3d' && store.get('power', false) === true) { BACK = 'rest'; store.set('back', BACK); }   // (0.0.30's switch, on: the resting world)
+store.set('power', false);
+function live3d() { return BACK === '3d' || BACK === 'rest'; }
 function backColours() {
   const c = PAL.list.length ? PAL.swatch(PAL.current()) : null;
   const st = $('still');
@@ -9599,9 +9667,10 @@ function backColours() {
   st.style.setProperty('--still-h', c.heart);
   st.style.setProperty('--still-pic', c.pic ? `url("${c.pic}")` : 'none');
 }
-function tellMotion() { if (native) { try { native.postMessage({ motion: BACK === '3d' }); } catch { /* not there */ } } }
+function tellMotion() { if (native) { try { native.postMessage({ motion: live3d() }); } catch { /* not there */ } } }
 function applyBack() {
-  const still = BACK !== '3d';
+  const still = !live3d();
+  if (POWER.on !== (BACK === 'rest')) { POWER.on = BACK === 'rest'; powerChanged(); }
   document.documentElement.classList.toggle('still-back', still);
   backColours();
   sceneShown(!still);
@@ -9617,7 +9686,7 @@ function drawBacks() {
       row.type = 'button';
       row.dataset.id = b.id;
       row.setAttribute('role', 'radio');
-      row.onclick = () => { if (BACK === b.id) return; buzz('select'); BACK = b.id; store.set('back', BACK); applyBack(); drawBacks(); drawPower(); };
+      row.onclick = () => { if (BACK === b.id) return; buzz('select'); BACK = b.id; store.set('back', BACK); applyBack(); drawBacks(); drawPalettes(); };
       box.append(row);
     }
   }
@@ -9625,11 +9694,11 @@ function drawBacks() {
   for (const row of box.children) {
     row.setAttribute('aria-checked', String(row.dataset.id === BACK));
     const art = row.querySelector('.back-art');
-    if (c) art.style.background = { '3d': c.pic ? `center / cover url("${c.pic}")` : c.mid, picture: c.pic ? `center / cover url("${c.pic}")` : c.mid,
+    if (c) art.style.background = { '3d': c.pic ? `center / cover url("${c.pic}")` : c.mid, rest: c.pic ? `center / cover url("${c.pic}")` : c.mid, picture: c.pic ? `center / cover url("${c.pic}")` : c.mid,
       gradient: `linear-gradient(180deg, ${c.top}, ${c.mid}, ${c.hor})`, plain: c.mid, glow: `radial-gradient(circle at 50% 45%, ${c.heart}, ${c.mid} 70%)` }[row.dataset.id];
   }
-  $('backs-foot').textContent = BACK === '3d' ? 'The 3D world is drawn live and turns with the phone. A still background draws nothing frame by frame and reads no motion, to save battery.'
-    : 'Still: nothing is drawn frame by frame and the phone\'s motion isn\'t read. The palette below colours it.';
+  $('backs-foot').textContent = { '3d': 'Drawn live, turning with the phone.', rest: 'It rests while you hold the phone still, however it is tilted, and turns as you tilt it.' }[BACK]
+    || 'Still: nothing is drawn frame by frame, and the phone\'s motion isn\'t read.';
 }
 function sceneShown(on) {                           // (the 3D background chosen, or a still one)
   SCENE_HELD = !on;
@@ -9998,7 +10067,7 @@ function push(id, still) {
   screens.push(id);
   const back = to.querySelector('[data-back] span');
   if (back) back.textContent = { chats: 'Chats', chat: 'Chat', settings: 'Settings', endpoints: 'Endpoints', apps: 'Apps' }[from.id]
-    || (from.id === 'appview' ? $('appview-title').textContent : 'Back');
+    || 'Back';                                       // (0.0.31: an app's page said "< Tally" under "Tally")
   if (still) requestAnimationFrame(() => { to.classList.remove('still'); from.classList.remove('still'); });
   barLook(to);
   if (typeof appsMoved === 'function') appsMoved();
@@ -10021,6 +10090,14 @@ function pop() {
   if (topScreen() === 'endpoints') drawEndpoints();
 }
 for (const b of document.querySelectorAll('[data-back]')) b.onclick = () => pop();
+/* (0.0.31) Back, as the phones give it (Android's Back key and edge gesture; the iPhone's edge swipe over an app's own
+   view, which the page doesn't see): a sheet put away, else a screen back. False on the first screen with no sheet:
+   Android then sends PocketGod to the background, as before. */
+window.pgBack = () => {
+  if (sheet) { closeSheet(); return true; }
+  if (screens.length > 1) { pop(); return true; }
+  return false;
+};
 
 function barLook(screen) {
   const scroll = screen.querySelector('.scroll');
@@ -10085,6 +10162,7 @@ function openSheet(id) {
   closeSheet(true);
   const s = $(id);
   sheet = id;
+  document.body.classList.add('sheet-up');         // (0.0.31: the front layer alone moves)
   $('shade').hidden = false;
   $('shade').classList.remove('on');
   s.hidden = false;
@@ -10104,7 +10182,9 @@ function closeSheet(now) {
   if (sheet === 'ask-sheet') askGone();                                  // (swiped away, or another over it: no)
   if (sheet === 'camera-sheet' || sheet === 'record-sheet') mediaGone();
   if (sheet === 'app-dialog-sheet' && typeof dialogGone === 'function') { sheet = null; dialogGone(); sheet = 'app-dialog-sheet'; }  // (an app's alert put away: no)
+  if (sheet === 'app-pick-sheet' && typeof pickGone === 'function') pickGone();                  // (an app's picker put away: nothing chosen)
   sheet = null;
+  document.body.classList.remove('sheet-up');
   if (typeof appsMoved === 'function') setTimeout(appsMoved, 0);
   $('shade').classList.remove('on');
   if (now) { s.hidden = true; $('shade').hidden = true; return; }
@@ -12555,26 +12635,8 @@ function drawScene() {
   };
 }
 
-/* Power saving (POWER, at the scene): one switch, as the agents' are. Not shown without the scene. */
-function drawPower() {
-  const none = document.documentElement.classList.contains('no-scene') || BACK !== '3d';   // (0.0.28: no scene behind a still background)
-  for (const id of ['power', 'power-foot']) $(id).hidden = none;
-  if (none) return;
-  const g = $('power');
-  g.textContent = '';
-  const b = el('button', 'row switch-row', '<span>Power saving</span><span class="switch" aria-hidden="true"></span>');
-  b.type = 'button';
-  b.setAttribute('role', 'switch');
-  b.setAttribute('aria-checked', String(POWER.on));
-  b.onclick = () => {
-    POWER.on = !POWER.on;
-    store.set('power', POWER.on);
-    b.setAttribute('aria-checked', String(POWER.on));
-    powerChanged();
-  };
-  g.append(b);
-  $('power-foot').textContent = 'Saves battery: the world\'s particles stop, and nothing is drawn while you hold the phone still, however it is tilted. Tilting it turns the ring.';
-}
+/* (0.0.31) Power saving is a background of its own now ("3D world, resting": BACKS), not a switch beside them. */
+function drawPower() { }
 
 // ---- colors: the palettes (palettes.js), each a world of its own, shown by its own picture (swatches.js: the scene
 // drew them); the one picked is applied at once (the interface in one step, its world growing over the old one) and
@@ -12585,11 +12647,15 @@ function drawPalettes() {
   for (const id of ['palettes', 'palettes-foot']) $(id).hidden = none;
   box.previousElementSibling.hidden = none;
   if (none) return;
-  if (!box.children.length) {
+  if (!box.children.length || box.dataset.back !== BACK) {     // (0.0.31: each palette as the chosen background draws it)
     box.innerHTML = '';
+    box.dataset.back = BACK;
     for (const p of PAL.list) {
       const c = PAL.swatch(p.id);
-      const art = c.pic ? `<img class="sw-pic" src="${c.pic}" alt="">`
+      const flat = { gradient: `linear-gradient(180deg, ${c.top}, ${c.mid}, ${c.hor})`, plain: c.mid,
+        glow: `radial-gradient(circle at 50% 45%, ${c.heart}, ${c.mid} 70%)` }[BACK];
+      const art = flat ? `<span class="sw-flat" style="background:${flat}"></span>`
+        : c.pic ? `<img class="sw-pic" src="${c.pic}" alt="">`
         : `<span class="sw-ring"></span>`;           // (no picture: the world's colours, drawn)
       const b = el('button', 'swatch', `<span class="sw-art" aria-hidden="true" style="--a:${c.top};--b:${c.mid};--c:${c.hor};--f1:${c.tile1};--f2:${c.tile2};--m:${c.metal};--h:${c.heart};--h2:${c.heart2}">${art}</span><span class="sw-name">${esc(p.name)}</span>`);
       b.type = 'button';
@@ -13212,6 +13278,7 @@ document.addEventListener('visibilitychange', () => {
 /* Once a second: every time shown (m:ss since something) kept up to date; a start being followed, followed. */
 setInterval(() => {
   for (const n of document.querySelectorAll('[data-since]')) {
+    if (sheet && !n.closest('.sheet')) continue;     // (0.0.31: under a sheet nothing moves, its times too)
     const s = (Date.now() - Number(n.dataset.since)) / 1000;
     n.textContent = s >= Number(n.dataset.after || 0) ? clock(Number(n.dataset.since)) : '';
   }
@@ -13427,10 +13494,10 @@ function drawPhoneFiles() {
   box.append(t);
   if (!foot.dataset.hold) {                          // (what the app just said stays its 5 s: noteSettings)
     foot.className = 'foot';
-    foot.textContent = 'Agents on the computer read PocketGod\'s folder and write in its Downloads and Apps, while PocketGod is open on this phone. '
-      + 'What else each may use here is in its settings, under Agents. '
-      + (IOS ? 'To give them a file, put it in PocketGod\'s folder in the Files app.'
-        : 'To give them a file, save or copy it to PocketGod in Android\'s Files app or in any app\'s file picker.');
+    foot.textContent = 'While PocketGod is open, agents on the computer read its folder and write in Downloads and Apps. '   // (0.0.31: shorter)
+      + (IOS ? 'To give them a file, put it in PocketGod\'s folder in the Files app. '
+        : 'To give them a file, save it to PocketGod in the Files app or any file picker. ')
+      + 'What else they may use is under Agents.';
   }
 }
 function noteSettings(text) {
@@ -14492,7 +14559,10 @@ BOOT.done();                                    // (started: guard.js tells the 
  * What it says goes to its logs (logs/<yyyy-mm-dd>.log in its folder): console.log, info, warn, error and debug, each
  * error thrown and not caught, each promise refused and not caught, each file it couldn't load. navigator.geolocation
  * is PocketGod's location (asked the same way). alert, confirm and prompt show as PocketGod's own sheets (its app on
- * the phone hands them to PocketGod's page, which shows them over the app and gives back the answer).
+ * the phone hands them to PocketGod's page, which shows them over the app and gives back the answer). So do (0.0.31)
+ * the pickers of its lists (<select>) and of its date, time, date-and-time, month, week and color fields: a tap on one
+ * opens PocketGod's picker, the same on both phones, and what is chosen goes into the field with its input and change
+ * events, as the phone's own picker would put it (showPicker() opens it too).
  *
  * For agents on the computer (phone_app_look, phone_app_do), PocketGod asks it through __pg.drive: what is on its
  * screen now, as numbered lines (look); taps, typing, keys, scrolling, waiting, an action, JavaScript (do).
@@ -14808,6 +14878,105 @@ BOOT.done();                                    // (started: guard.js tells the 
     return `${did.join('\n') || '(nothing to do)'}\n\nNow:\n${look()}`;
   }
 
+  /* ---- its lists and its date, time, date-and-time, month, week and color fields: PocketGod's own pickers (0.0.31),
+     the same on both phones. On Android an app may run in a process of its own, drawn into PocketGod's window, where
+     Android's own pickers can't open; so a tap on one asks PocketGod (pick), which shows its sheet over the app, and
+     what is chosen goes in with input and change, as the phone's picker would put it. Only a person's tap opens one:
+     agents choose and type (phone_app_do). */
+  const PICKS = { date: 1, time: 1, 'datetime-local': 1, month: 1, week: 1, color: 1 };
+  function pickable(e) {
+    if (!e || e.disabled) return false;
+    if (e.tagName === 'SELECT') return true;
+    return e.tagName === 'INPUT' && !e.readOnly && !!PICKS[String(e.getAttribute('type') || '').toLowerCase()];
+  }
+  function pickFor(t) {
+    const c = t && t.closest ? t.closest('select, input, label') : null;
+    if (!c) return null;
+    const e = c.tagName === 'LABEL' ? c.control : c;
+    return pickable(e) ? e : null;
+  }
+  /* A field's label, without the words of the field itself (a label may hold its list, and so all its options). */
+  function labelOf(e) {
+    const l = e.labels && e.labels[0];
+    if (!l) return '';
+    const c = l.cloneNode(true);
+    for (const k of c.querySelectorAll('select, input, textarea, button, datalist, output')) k.remove();
+    return c.textContent;
+  }
+  let picking = false;
+  function pickPut(e, kind, v) {
+    const fire = () => { e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); };
+    if (kind === 'list') {
+      const on = new Set((Array.isArray(v) ? v : []).map(Number));
+      if (!e.multiple) {
+        const i = on.size ? Array.from(on)[0] : -1;
+        if (i >= 0 && i < e.options.length && e.selectedIndex !== i) { e.selectedIndex = i; fire(); }
+        return;
+      }
+      let changed = false;
+      Array.from(e.options).forEach((o, i) => { if (o.selected !== on.has(i)) { o.selected = on.has(i); changed = true; } });
+      if (changed) fire();
+      return;
+    }
+    const s = String(v == null ? '' : v);
+    if (s !== e.value) setValue(e, s);
+  }
+  function openPick(e) {
+    if (picking || !pickable(e)) return;
+    const kind = e.tagName === 'SELECT' ? 'list' : String(e.getAttribute('type')).toLowerCase();
+    const name = e.getAttribute('aria-label') || labelOf(e) || e.title || '';
+    const a = { kind, name: clean(name, 60), required: !!e.required };
+    if (kind === 'list') {
+      a.multiple = !!e.multiple;
+      a.options = Array.from(e.options).slice(0, 1000).map((o) => {
+        const g = o.parentElement && o.parentElement.tagName === 'OPTGROUP' ? o.parentElement : null;
+        return { text: clean(o.label || o.text, 120), on: o.selected, off: o.disabled || !!(g && g.disabled), group: g ? clean(g.label, 80) : '' };
+      });
+    } else {
+      a.value = e.value;
+      a.min = e.min || '';
+      a.max = e.max || '';
+      a.step = e.getAttribute('step') || '';
+    }
+    picking = true;
+    ask('pick', a).then((v) => pickPut(e, kind, v), () => { /* put away: nothing changes */ }).then(() => { picking = false; });
+  }
+  let touchAt = null;
+  document.addEventListener('touchstart', (ev) => {
+    const t = ev.touches && ev.touches[0];
+    touchAt = t && ev.touches.length === 1 ? { x: t.clientX, y: t.clientY } : null;
+  }, { capture: true, passive: true });
+  document.addEventListener('touchend', (ev) => {
+    const e = pickFor(ev.target);
+    if (!e) return;
+    const t = ev.changedTouches && ev.changedTouches[0];
+    if (!touchAt || !t || Math.abs(t.clientX - touchAt.x) > 10 || Math.abs(t.clientY - touchAt.y) > 10) return;   // (a scroll that began on it)
+    ev.preventDefault();                             // (no click, no focus: the phone's own picker never opens)
+    openPick(e);
+  }, { capture: true, passive: false });
+  document.addEventListener('mousedown', (ev) => { if (pickFor(ev.target)) ev.preventDefault(); }, true);
+  document.addEventListener('click', (ev) => {
+    const e = pickFor(ev.target);
+    if (!e) return;
+    ev.preventDefault();
+    if (ev.isTrusted) openPick(e);
+  }, true);
+  document.addEventListener('keydown', (ev) => {
+    if (!pickable(ev.target)) return;
+    const k = ev.key;
+    if (k === 'F4' || (ev.altKey && (k === 'ArrowDown' || k === 'ArrowUp')) || (ev.target.tagName === 'SELECT' && (k === ' ' || k === 'Enter'))) {
+      ev.preventDefault();
+      openPick(ev.target);
+    }
+  }, true);
+  for (const P of [window.HTMLInputElement, window.HTMLSelectElement]) {
+    const was = P && P.prototype && P.prototype.showPicker;
+    try {
+      Object.defineProperty(P.prototype, 'showPicker', { configurable: true, writable: true,
+        value: function showPicker() { if (pickable(this)) return openPick(this); if (was) return was.call(this); return undefined; } });
+    } catch (e) { /* kept as it was */ }
+  }
+
   /* ---- navigator.geolocation: PocketGod's own location, asked as the rest is */
   const num = (v) => (v == null || !Number.isFinite(Number(v)) || Number(v) < 0 ? null : Number(v));
   const where = (a) => ({ coords: { latitude: Number(a.lat != null ? a.lat : a.latitude), longitude: Number(a.lon != null ? a.lon : a.longitude),
@@ -14925,7 +15094,7 @@ BOOT.done();                                    // (started: guard.js tells the 
  * eval {id, js}, dialog {dialog, yes, text} (the answer to its alert, confirm or prompt), reset (none loaded). It
  * gives back pgApp(id, message) (what the app said, a JSON string) and pgAppEvent({id, kind, ...}): missing {path,
  * main} (asked for a file its folder doesn't have), failed {text}, gone (its web view stopped), dialog {dialog, type,
- * text, value}. A picture of it is a files op: applook {app, path}.
+ * text, value}, note {text} (0.0.31, Android: a line for its logs). A picture of it is a files op: applook {app, path}.
  */
 
 const APP_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -15024,7 +15193,7 @@ async function appLoad(id) {
     return { ok: false, text: 'Apps run in PocketGod\'s app on the phone, not in a browser.' };
   }
   appLog(id, 'info', `(PocketGod) started: ${app.name} ${app.version}`.trim());
-  const ok = await new Promise((resolve) => { w.waiters.push(resolve); setTimeout(() => resolve(false), 15000); });
+  const ok = await new Promise((resolve) => { w.waiters.push(resolve); w.late = () => resolve(false); w.timer = setTimeout(w.late, 15000); });
   if (!ok) {
     const text = w.failed || `${app.name} didn't start within 15 s (its page never ran PocketGod's part: its logs may say why).`;
     appUnload(id, true);
@@ -15365,6 +15534,463 @@ function answerDialog(yes) {
 /* (put away another way: no) */
 function dialogGone() { if (dialogNow) answerDialog(false); }
 
+// ---- its lists, dates, times and colors: PocketGod's own pickers (0.0.31), the same on both phones
+
+/* A tap on one of its lists (<select>) or its date, time, date-and-time, month, week or color fields comes here
+   (src/app-bridge.js: pick {kind, name, required, value, min, max, step} or {kind: 'list', multiple, options: [{text,
+   on, off, group}]}): on Android an app may run in a process of its own, where Android's own pickers can't open, so
+   both phones show PocketGod's. Its answer is what goes in the field (the options' numbers, for a list), or no: put
+   away, nothing changes. A list of one choice, a date, a month and a week are chosen with one tap; the rest with Done. */
+const PICK_KINDS = ['list', 'date', 'time', 'datetime-local', 'month', 'week', 'color'];
+const PICK_TITLE = { date: 'Date', time: 'Time', 'datetime-local': 'Date and time', month: 'Month', week: 'Week', color: 'Color' };
+const PICK_BOX = '<svg class="radio box" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><path d="m7.6 12.4 3 3 5.8-6.4"/></svg>';
+let pickNow = null;
+const pad2 = (n) => String(n).padStart(2, '0');
+const yearOf = (y) => String(y).padStart(4, '0');
+function ymdOf(d) { return `${yearOf(d.getFullYear())}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; }
+/* A day, in the year it names (setFullYear: so a day past a month's end, or the year 0099, falls where it should). */
+function dateAt(y, m, d) { const x = new Date(2000, 0, 1); x.setFullYear(y, m, d); return x; }
+function dateOf(s) {
+  const m = /^(\d{4,6})-(\d{2})-(\d{2})/.exec(String(s || ''));
+  if (!m) return null;
+  const d = dateAt(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return d.getMonth() === Number(m[2]) - 1 && d.getDate() === Number(m[3]) ? d : null;
+}
+/* The week's first day where the phone is set (Intl's week, else Sunday where most calendars start it). */
+function firstWeekday() {
+  try {
+    const l = new Intl.Locale(navigator.language || 'en-US');
+    const w = l.weekInfo || (typeof l.getWeekInfo === 'function' ? l.getWeekInfo() : null);
+    if (w && w.firstDay) return w.firstDay % 7;
+  } catch { /* an older browser */ }
+  const region = ((navigator.language || 'en-US').split('-')[1] || 'US').toUpperCase();
+  return ['US', 'CA', 'MX', 'BR', 'JP', 'KR', 'TW', 'HK', 'IL', 'PH', 'IN', 'ZA'].includes(region) ? 0 : 1;
+}
+function uses12h() {
+  try { const o = new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions(); return o.hour12 === true || o.hourCycle === 'h12' || o.hourCycle === 'h11'; } catch { return false; }
+}
+function dayPeriod(h) {
+  try { const p = new Intl.DateTimeFormat(undefined, { hour: 'numeric', hour12: true }).formatToParts(new Date(2026, 0, 1, h)).find((x) => x.type === 'dayPeriod'); if (p) return p.value; } catch { /* below */ }
+  return h < 12 ? 'AM' : 'PM';
+}
+/* ISO weeks: Monday to Sunday, week 1 the one with 4 January. */
+function isoWeekOf(d) {
+  const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  t.setUTCDate(t.getUTCDate() + 4 - (t.getUTCDay() || 7));
+  const y = t.getUTCFullYear();
+  return [y, Math.ceil(((t - Date.UTC(y, 0, 1)) / 86400000 + 1) / 7)];
+}
+function isoWeekStart(y, w) { const j = dateAt(y, 0, 4); return dateAt(y, 0, 4 - ((j.getDay() || 7) - 1) + (w - 1) * 7); }
+function isoWeeks(y) { return isoWeekOf(dateAt(y, 11, 28))[1]; }
+const weekValue = (y, w) => `${yearOf(y)}-W${pad2(w)}`;
+/* Within the field's min and max (as the field writes them: its own kind of value, which compare as words). */
+function pickInside(p, v, cut) {
+  const lo = cut ? p.min.slice(0, cut) : p.min, hi = cut ? p.max.slice(0, cut) : p.max;
+  return (!lo || v >= lo) && (!hi || v <= hi);
+}
+function pickTimeNow(p) {
+  const d = new Date();
+  const step = p.minuteStep || 1;
+  return `${pad2(d.getHours())}:${pad2(Math.floor(d.getMinutes() / step) * step)}${p.seconds ? ':' + pad2(d.getSeconds()) : ''}`;
+}
+function pickTime(p) { const t = p.parts; return `${pad2(t.h)}:${pad2(t.m)}${p.seconds ? ':' + pad2(t.s) : ''}`; }
+function shownDate(s, o) { const d = dateOf(s); return d ? d.toLocaleDateString(undefined, o || { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) : ''; }
+function shownTime(t) { const [h, m, s] = t.split(':').map(Number); const d = new Date(2026, 0, 1, h, m, s || 0); return d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', second: t.length > 5 ? '2-digit' : undefined }); }
+
+function appPick(app, a) {
+  const kind = String(a.kind || '');
+  if (!PICK_KINDS.includes(kind)) return Promise.resolve({ ok: false, text: `PocketGod has no picker for ${plain(kind, 40) || 'that'}.` });
+  if (appsNow.shown !== app.id || topScreen() !== 'appview') return Promise.resolve({ ok: false, text: 'Its view isn\u2019t showing.', code: 'hidden' });
+  if (pickNow) pickGone();
+  return new Promise((resolve) => {
+    pickNow = pickState(kind, a, resolve);
+    drawAppPick();
+    openSheet('app-pick-sheet');
+    const on = $('app-pick-body').querySelector('.pick-row.on') || $('app-pick-body').querySelector('.pick-row.now');
+    if (on) requestAnimationFrame(() => { const b = $('app-pick-body'); b.scrollTop = Math.max(0, on.offsetTop - b.clientHeight / 2); });
+  });
+}
+function pickState(kind, a, resolve) {
+  const p = { kind, resolve, name: plain(a.name, 40), required: !!a.required, mode: '', note: '' };
+  if (kind === 'list') {
+    p.multiple = !!a.multiple;
+    p.options = (Array.isArray(a.options) ? a.options : []).slice(0, 1000).map((o, i) => ({ i, text: plain(o && o.text, 120), on: !!(o && o.on), off: !!(o && o.off), group: plain(o && o.group, 80) }));
+    return p;
+  }
+  if (kind === 'color') {
+    p.value = /^#[0-9a-f]{6}$/i.test(String(a.value || '')) ? String(a.value).toLowerCase() : '#000000';
+    p.was = p.value;
+    return p;
+  }
+  p.min = String(a.min || '');
+  p.max = String(a.max || '');
+  const step = Number(a.step);
+  p.seconds = (kind === 'time' || kind === 'datetime-local') && step > 0 && step % 60 !== 0;
+  p.minuteStep = step >= 60 && step % 60 === 0 ? Math.min(60, step / 60) : 1;
+  const v = String(a.value || '');
+  if (kind === 'date') p.day = dateOf(v) && /^\d{4,6}-\d{2}-\d{2}$/.test(v) ? v : '';
+  if (kind === 'datetime-local') {
+    const m = /^(\d{4,6}-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2})?)/.exec(v);
+    p.day = m && dateOf(m[1]) ? m[1] : '';
+    p.time = m ? m[2] : '';
+  }
+  if (kind === 'time') p.time = /^\d{2}:\d{2}(:\d{2})?/.test(v) ? v.slice(0, p.seconds ? 8 : 5) : '';
+  if (kind === 'month') p.monthValue = /^\d{4,6}-\d{2}$/.test(v) ? v : '';
+  if (kind === 'week') p.weekValue = /^\d{4,6}-W\d{2}$/.test(v) ? v : '';
+  const [h, mi, s] = (p.time || pickTimeNow(p)).split(':').map(Number);
+  p.parts = { h, m: mi - (mi % p.minuteStep), s: s || 0 };
+  const from = dateOf(p.day) || (p.monthValue && dateOf(p.monthValue + '-01'))
+    || (p.weekValue && isoWeekStart(Number(p.weekValue.slice(0, -4)), Number(p.weekValue.slice(-2)))) || dateOf(p.min) || new Date();
+  const now = new Date();
+  const base = !p.day && !p.monthValue && !p.weekValue && pickInside(p, ymdOf(now), 10) ? now : from;
+  p.y = base.getFullYear();
+  p.m = base.getMonth();
+  return p;
+}
+function pickDone(value) {
+  const p = pickNow;
+  pickNow = null;
+  if (p) p.resolve({ ok: true, value });
+  closeSheet();
+}
+function pickGone() {
+  const p = pickNow;
+  pickNow = null;
+  if (p) p.resolve({ ok: false, text: 'Put away: nothing chosen.', code: 'cancelled' });
+}
+function pickNote(text) {
+  const n = $('app-pick-body').querySelector('.pick-note');
+  if (n) { n.textContent = text; n.classList.toggle('bad', !!text); }
+  if (text) buzz('error');
+}
+/* The sheet, for what is being picked; drawn again whole as the month or year shown changes. */
+function drawAppPick() {
+  const p = pickNow;
+  if (!p) return;
+  const body = $('app-pick-body');
+  const top = body.scrollTop;
+  body.innerHTML = '';
+  $('app-pick-title').textContent = p.name || (p.kind === 'list' ? (p.multiple ? 'Choose any' : 'Choose one') : PICK_TITLE[p.kind]);
+  $('app-pick-done').hidden = (p.kind === 'list' && !p.multiple) || p.kind === 'date' || p.kind === 'month' || p.kind === 'week';
+  if (p.kind === 'list') return drawPickList(body, p);
+  if (p.kind === 'color') return drawPickColor(body, p);
+  const now = el('p', 'pick-now');
+  now.setAttribute('role', 'status');
+  body.append(now);
+  if (p.kind === 'date' || p.kind === 'datetime-local') body.append(pickCalendar(p));
+  if (p.kind === 'month') body.append(pickMonths(p, (v) => { p.monthValue = v; drawAppPick(); buzz('select'); setTimeout(() => pickDone(v), 160); }));
+  if (p.kind === 'week') body.append(pickWeeks(p));
+  if (p.kind === 'time' || p.kind === 'datetime-local') body.append(pickWheels(p));
+  const tools = el('div', 'pick-tools');
+  const today = el('button', 'pill quiet', p.kind === 'month' ? 'This month' : p.kind === 'week' ? 'This week' : p.kind === 'date' ? 'Today' : 'Now');
+  today.type = 'button';
+  today.onclick = () => pickToday(p);
+  tools.append(today);
+  if (!p.required) {
+    const clear = el('button', 'pill quiet', 'Clear');
+    clear.type = 'button';
+    clear.onclick = () => pickDone('');
+    tools.append(clear);
+  }
+  body.append(tools, el('p', 'foot pick-note'));
+  pickSaid(p);
+  body.scrollTop = top;
+}
+/* What is chosen so far, in words, above the picker. */
+function pickSaid(p) {
+  const n = $('app-pick-body').querySelector('.pick-now');
+  if (!n) return;
+  let t = '';
+  if (p.kind === 'date') t = p.day ? shownDate(p.day) : 'No date chosen';
+  if (p.kind === 'time') t = shownTime(pickTime(p));
+  if (p.kind === 'datetime-local') t = (p.day ? shownDate(p.day, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) : 'Choose a day') + ', ' + shownTime(pickTime(p));
+  if (p.kind === 'month') t = p.monthValue ? dateOf(p.monthValue + '-01').toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) : 'No month chosen';
+  if (p.kind === 'week') t = p.weekValue ? `Week ${Number(p.weekValue.slice(-2))}, ${Number(p.weekValue.slice(0, -4))}` : 'No week chosen';
+  n.textContent = t;
+}
+function pickToday(p) {
+  const d = new Date();
+  if (p.kind === 'date') { const v = ymdOf(d); if (!pickInside(p, v)) return pickNote(pickRange(p)); p.day = v; p.y = d.getFullYear(); p.m = d.getMonth(); drawAppPick(); return setTimeout(() => pickDone(v), 160); }
+  if (p.kind === 'month') { const v = ymdOf(d).slice(0, 7); if (!pickInside(p, v)) return pickNote(pickRange(p)); return pickDone(v); }
+  if (p.kind === 'week') { const [y, w] = isoWeekOf(d); const v = weekValue(y, w); if (!pickInside(p, v)) return pickNote(pickRange(p)); return pickDone(v); }
+  const [h, m, s] = pickTimeNow(p).split(':').map(Number);
+  p.parts = { h, m, s: s || 0 };
+  if (p.kind === 'datetime-local') { p.day = ymdOf(d); p.y = d.getFullYear(); p.m = d.getMonth(); }
+  drawAppPick();
+}
+function pickRange(p) {
+  const say = (v) => (p.kind === 'date' ? shownDate(v, { month: 'short', day: 'numeric', year: 'numeric' }) : p.kind === 'time' ? shownTime(v.slice(0, 8)) : v.replace('T', ' '));
+  if (p.min && p.max) return `It takes ${say(p.min)} to ${say(p.max)}.`;
+  return p.min ? `It takes ${say(p.min)} or later.` : `It takes ${say(p.max)} or earlier.`;
+}
+$('app-pick-no').onclick = () => closeSheet();
+$('app-pick-done').onclick = () => {
+  const p = pickNow;
+  if (!p) return;
+  if (p.kind === 'list') return pickDone(p.options.filter((o) => o.on).map((o) => o.i));
+  if (p.kind === 'color') return pickDone(p.value);
+  if (p.kind === 'time') { const t = pickTime(p); return pickInside(p, t) ? pickDone(t) : pickNote(pickRange(p)); }
+  if (p.kind === 'datetime-local') {
+    if (!p.day) return pickNote('Choose a day first.');
+    const v = `${p.day}T${pickTime(p)}`;
+    return pickInside(p, v) ? pickDone(v) : pickNote(pickRange(p));
+  }
+  return undefined;
+};
+function pickArrow(dir, what, go) {
+  const b = el('button', 'pick-arrow', `<svg aria-hidden="true"><use href="#i-${dir}"/></svg>`);
+  b.type = 'button';
+  b.setAttribute('aria-label', what);
+  b.onclick = () => { buzz('select'); go(); };
+  return b;
+}
+function drawPickList(body, p) {
+  let group = null, title = null;
+  for (const o of p.options) {
+    if (!group || o.group !== title) {
+      title = o.group;
+      if (title) body.append(el('p', 'sheet-section', esc(title)));
+      group = el('div', 'group');
+      group.setAttribute('role', p.multiple ? 'group' : 'radiogroup');
+      body.append(group);
+    }
+    const b = pressable(el('div', 'model pick-row' + (o.on ? ' on' : '') + (o.off ? ' off' : '')), p.multiple ? 'checkbox' : 'radio');
+    b.setAttribute('aria-checked', String(o.on));
+    b.innerHTML = `${p.multiple ? PICK_BOX : RADIO}<span class="nm">${esc(o.text || '\u00a0')}</span>`;
+    if (o.off) b.setAttribute('aria-disabled', 'true');
+    else b.onclick = () => {
+      buzz('select');
+      if (p.multiple) { o.on = !o.on; b.classList.toggle('on', o.on); b.setAttribute('aria-checked', String(o.on)); return; }
+      for (const x of p.options) x.on = x === o;
+      for (const k of body.querySelectorAll('.pick-row')) { k.classList.toggle('on', k === b); k.setAttribute('aria-checked', String(k === b)); }
+      setTimeout(() => { if (pickNow === p) pickDone([o.i]); }, 160);
+    };
+    group.append(b);
+  }
+  if (!p.options.length) body.append(el('p', 'foot', 'It has nothing to choose from.'));
+}
+function pickCalendar(p) {
+  const box = el('div', 'cal');
+  const head = el('div', 'cal-head');
+  const name = dateAt(p.y, p.m, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+  const title = el('button', 'cal-title', `${esc(name)}<svg aria-hidden="true" class="chev"><use href="#i-next"/></svg>`);
+  title.type = 'button';
+  title.setAttribute('aria-expanded', String(p.mode === 'months'));
+  title.onclick = () => { buzz('select'); p.mode = p.mode === 'months' ? '' : 'months'; drawAppPick(); };
+  const nav = el('span', 'cal-nav');
+  const step = (k) => { p.m += k; if (p.m < 0) { p.m = 11; p.y--; } if (p.m > 11) { p.m = 0; p.y++; } drawAppPick(); };
+  if (p.mode !== 'months') nav.append(pickArrow('back', 'The month before', () => step(-1)), pickArrow('next', 'The month after', () => step(1)));
+  head.append(title, nav);
+  box.append(head);
+  if (p.mode === 'months') {
+    box.append(pickMonths(p, (v, m) => { p.m = m; p.mode = ''; drawAppPick(); }));
+    return box;
+  }
+  const first = firstWeekday();
+  const week = el('div', 'cal-week');
+  week.setAttribute('aria-hidden', 'true');
+  for (let k = 0; k < 7; k++) week.append(el('span', '', esc(dateAt(2026, 0, 4 + ((first + k) % 7)).toLocaleDateString(undefined, { weekday: 'narrow' }))));
+  const grid = el('div', 'cal-grid');
+  const lead = (dateAt(p.y, p.m, 1).getDay() - first + 7) % 7;
+  const days = dateAt(p.y, p.m + 1, 0).getDate();
+  const today = ymdOf(new Date());
+  for (let k = 0; k < lead; k++) grid.append(el('span', 'cal-pad'));
+  for (let d = 1; d <= days; d++) {
+    const v = `${yearOf(p.y)}-${pad2(p.m + 1)}-${pad2(d)}`;
+    const b = el('button', 'cal-day' + (v === p.day ? ' on' : '') + (v === today ? ' today' : ''), String(d));
+    b.type = 'button';
+    b.setAttribute('aria-label', shownDate(v));
+    b.setAttribute('aria-pressed', String(v === p.day));
+    if (!pickInside(p, v, 10)) b.disabled = true;
+    else b.onclick = () => {
+      buzz('select');
+      p.day = v;
+      for (const k of grid.querySelectorAll('.cal-day')) { k.classList.toggle('on', k === b); k.setAttribute('aria-pressed', String(k === b)); }
+      pickSaid(p);
+      pickNote('');
+      if (p.kind === 'date') setTimeout(() => { if (pickNow === p) pickDone(v); }, 160);
+    };
+    grid.append(b);
+  }
+  box.append(week, grid);
+  return box;
+}
+/* A year (with the years either side, or one typed) and its twelve months. */
+function pickYear(p) {
+  const row = el('div', 'cal-year');
+  const input = el('input');
+  input.type = 'number';
+  input.inputMode = 'numeric';
+  input.min = '1';
+  input.max = '275760';
+  input.value = String(p.y);
+  input.setAttribute('aria-label', 'Year');
+  input.onchange = () => { const y = Math.round(Number(input.value)); if (y >= 1 && y <= 275760) { p.y = y; drawAppPick(); } else input.value = String(p.y); };
+  row.append(pickArrow('back', 'The year before', () => { p.y--; drawAppPick(); }), input, pickArrow('next', 'The year after', () => { p.y++; drawAppPick(); }));
+  return row;
+}
+function pickMonths(p, chosen) {
+  const box = el('div', p.kind === 'month' ? 'cal' : 'cal-months');
+  box.append(pickYear(p));
+  const grid = el('div', 'cal-month-grid');
+  for (let m = 0; m < 12; m++) {
+    const v = `${yearOf(p.y)}-${pad2(m + 1)}`;
+    const on = p.kind === 'month' ? v === p.monthValue : (p.day ? p.day.startsWith(v) : m === p.m);
+    const b = el('button', 'cal-month' + (on ? ' on' : ''), esc(dateAt(2026, m, 1).toLocaleDateString(undefined, { month: 'short' })));
+    b.type = 'button';
+    b.setAttribute('aria-pressed', String(on));
+    if (!pickInside(p, v, 7)) b.disabled = true;
+    else b.onclick = () => { buzz('select'); chosen(v, m); };
+    grid.append(b);
+  }
+  box.append(grid);
+  return box;
+}
+function pickWeeks(p) {
+  const box = el('div', 'cal-weeks');
+  box.append(pickYear(p));
+  const group = el('div', 'group');
+  group.setAttribute('role', 'radiogroup');
+  const short = { month: 'short', day: 'numeric' };
+  const thisWeek = weekValue(...isoWeekOf(new Date()));
+  for (let w = 1; w <= isoWeeks(p.y); w++) {
+    const v = weekValue(p.y, w);
+    const mon = isoWeekStart(p.y, w);
+    const sun = dateAt(mon.getFullYear(), mon.getMonth(), mon.getDate() + 6);
+    const b = pressable(el('div', 'model pick-row' + (v === p.weekValue ? ' on' : '') + (v === thisWeek ? ' now' : '')), 'radio');
+    b.setAttribute('aria-checked', String(v === p.weekValue));
+    b.innerHTML = `${RADIO}<span class="nm">Week ${w}</span><span class="tag">${esc(mon.toLocaleDateString(undefined, short))} \u2013 ${esc(sun.toLocaleDateString(undefined, short))}</span>`;
+    if (!pickInside(p, v)) { b.classList.add('off'); b.setAttribute('aria-disabled', 'true'); }
+    else b.onclick = () => {
+      buzz('select');
+      p.weekValue = v;
+      for (const k of group.children) { k.classList.toggle('on', k === b); k.setAttribute('aria-checked', String(k === b)); }
+      pickSaid(p);
+      setTimeout(() => { if (pickNow === p) pickDone(v); }, 160);
+    };
+    group.append(b);
+  }
+  box.append(group);
+  return box;
+}
+/* Hours, minutes (by the field's step), seconds where its step has them, and the part of the day where the phone
+   tells the time in twelve hours: each a column to scroll and tap. */
+function pickWheels(p) {
+  const box = el('div', 'wheels');
+  const twelve = uses12h();
+  const t = p.parts;
+  const column = (what, items, isOn, set) => {
+    const c = el('div', 'wheel');
+    c.setAttribute('role', 'listbox');
+    c.setAttribute('aria-label', what);
+    for (const [label, v] of items) {
+      const b = el('button', 'wheel-item' + (isOn(v) ? ' on' : ''), esc(label));
+      b.type = 'button';
+      b.setAttribute('role', 'option');
+      b.setAttribute('aria-selected', String(isOn(v)));
+      b.onclick = () => {
+        buzz('select');
+        set(v);
+        for (const k of c.children) { const yes = k === b; k.classList.toggle('on', yes); k.setAttribute('aria-selected', String(yes)); }
+        pickSaid(p);
+        pickNote('');
+      };
+      c.append(b);
+    }
+    box.append(c);
+  };
+  const hours = [];
+  for (let h = 0; h < 24; h++) if (!twelve || h < 12) hours.push([twelve ? String(h === 0 ? 12 : h) : pad2(h), h]);
+  column('Hour', hours, (h) => (twelve ? t.h % 12 === h : t.h === h), (h) => { t.h = twelve ? (t.h >= 12 ? h + 12 : h) : h; });
+  const minutes = [];
+  for (let m = 0; m < 60; m += p.minuteStep) minutes.push([pad2(m), m]);
+  column('Minute', minutes, (m) => t.m === m, (m) => { t.m = m; });
+  if (p.seconds) {
+    const seconds = [];
+    for (let s = 0; s < 60; s++) seconds.push([pad2(s), s]);
+    column('Second', seconds, (s) => t.s === s, (s) => { t.s = s; });
+  }
+  if (twelve) column('Part of the day', [[dayPeriod(9), 0], [dayPeriod(21), 12]], (x) => (t.h >= 12 ? 12 : 0) === x, (x) => { t.h = (t.h % 12) + x; });
+  requestAnimationFrame(() => {
+    for (const c of box.children) { const on = c.querySelector('.on'); if (on) c.scrollTop = on.offsetTop - c.offsetTop - c.clientHeight / 2 + on.offsetHeight / 2; }
+  });
+  return box;
+}
+/* Colors: a field of them, the hue, the saturation and the lightness to move, and its code to type. */
+const PICK_HUES = [0, 25, 45, 60, 90, 140, 175, 200, 220, 255, 285, 325];
+function hexHsl(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = ((n >> 16) & 255) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2;
+  let h = 0, s = 0;
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    h = (max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4) * 60;
+  }
+  return [Math.round(h), Math.round(s * 100), Math.round(l * 100)];
+}
+function hslHex(h, s, l) {
+  s /= 100; l /= 100;
+  const a = s * Math.min(l, 1 - l);
+  const f = (n) => { const k = (n + h / 30) % 12; return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); };
+  return '#' + [f(0), f(8), f(4)].map((x) => Math.round(x * 255).toString(16).padStart(2, '0')).join('');
+}
+function drawPickColor(body, p) {
+  const now = el('div', 'pick-color-now');
+  const sw = el('span', 'pick-swatch-big', '<span class="was"></span><span class="is"></span>');
+  sw.setAttribute('aria-hidden', 'true');
+  sw.querySelector('.was').style.background = p.was;
+  const hex = el('input', 'pick-hex');
+  hex.type = 'text';
+  hex.maxLength = 7;
+  hex.spellcheck = false;
+  hex.setAttribute('autocapitalize', 'off');
+  hex.setAttribute('autocorrect', 'off');
+  hex.setAttribute('aria-label', 'Its code');
+  now.append(sw, hex);
+  const field = el('div', 'pick-swatches');
+  field.setAttribute('role', 'radiogroup');
+  field.setAttribute('aria-label', 'Colors');
+  const all = [];
+  for (let k = 0; k < 12; k++) { const v = Math.round(255 * (1 - k / 11)).toString(16).padStart(2, '0'); all.push('#' + v + v + v); }
+  for (const l of [78, 58, 40]) for (const h of PICK_HUES) all.push(hslHex(h, 82, l));
+  const sliders = el('div', 'pick-sliders');
+  const range = (what, max) => {
+    const row = el('label', '', `<span>${what}</span>`);
+    const r = el('input');
+    r.type = 'range';
+    r.min = '0';
+    r.max = String(max);
+    row.append(r);
+    sliders.append(row);
+    return r;
+  };
+  const hue = range('Hue', 359), sat = range('Saturation', 100), light = range('Lightness', 100);
+  const set = (v, from) => {
+    p.value = v;
+    sw.querySelector('.is').style.background = v;
+    if (from !== 'hex') hex.value = v;
+    if (from !== 'slider') { const [h, s, l] = hexHsl(v); hue.value = String(h); sat.value = String(s); light.value = String(l); }
+    for (const b of field.children) { const yes = b.dataset.v === v; b.classList.toggle('on', yes); b.setAttribute('aria-checked', String(yes)); }
+  };
+  for (const v of all) {
+    const b = el('button', 'pick-swatch');
+    b.type = 'button';
+    b.dataset.v = v;
+    b.style.background = v;
+    b.setAttribute('role', 'radio');
+    b.setAttribute('aria-label', v);
+    b.onclick = () => { buzz('select'); set(v); };
+    field.append(b);
+  }
+  for (const r of [hue, sat, light]) r.oninput = () => set(hslHex(Number(hue.value), Number(sat.value), Number(light.value)), 'slider');
+  hex.oninput = () => { const m = /^#?([0-9a-f]{6})$/i.exec(hex.value.trim()); if (m) set('#' + m[1].toLowerCase(), 'hex'); };
+  hex.onchange = () => { hex.value = p.value; };
+  body.append(now, field, sliders);
+  set(p.value);
+}
+
 // ---- what an app says to PocketGod (its app hands it here: pgApp), and what happens to its view (pgAppEvent)
 
 const driving = new Map();
@@ -15403,6 +16029,10 @@ window.pgAppEvent = (e) => {
     if (appsNow.shown === id && topScreen() === 'appview') { toApps('hide'); slotNote('It stopped. Reload starts it again.', true); }
   } else if (e.kind === 'dialog') {
     appDialog(e);
+  } else if (e.kind === 'note') {                     // (0.0.31: Android, its own process didn't work: it runs in PocketGod's)
+    appLog(id, 'warn', String(e.text || '').slice(0, 500));
+    const w = appsNow.loaded.get(id);
+    if (w && !w.ready && w.late) { clearTimeout(w.timer); w.timer = setTimeout(w.late, 15000); }   // (started again: its full time again)
   }
 };
 toApps('reset');                                     // (a page opened afresh: no view of an app left from before it)
@@ -15421,6 +16051,7 @@ async function appAsked(id, op, a, req) {
     return { ok: true, value: list.map((e) => ({ id: e.id, name: e.name, chosen: e === on })) };
   }
   if (op === 'store') return appQueued(id, () => appStore(app, a));
+  if (op === 'pick') return appPick(app, a);
   if (op === 'files') return appFiles(app, a);
   return { ok: false, text: `PocketGod has no ${op} for apps.` };
 }

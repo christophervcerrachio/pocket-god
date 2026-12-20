@@ -1,11 +1,26 @@
 package app.pocketgod;
 
 import android.content.ActivityNotFoundException;
+import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
+import android.content.ServiceConnection;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.Message;
+import android.os.Messenger;
+import android.os.Parcelable;
+import android.os.RemoteException;
+import android.os.SystemClock;
+import android.view.MotionEvent;
+import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.JavascriptInterface;
@@ -43,33 +58,48 @@ import java.util.Map;
 /*
  * The apps PocketGod houses (0.0.30), as on an iPhone (ios/app.c, "The apps PocketGod houses"): web apps, each a folder
  * in PocketGod's Apps (docs/apps.md), each run in a web view of its own at an address of its own,
- * https://<id>.app.pocketgod.invalid/..., served from its folder alone (shouldInterceptRequest: nothing of it leaves
- * the phone), so it never sees PocketGod's page, its key, its chats or another app. What it says to PocketGod comes
- * through its own interface, PocketGodApp.post (window.pocketgod, the page's src/app-bridge.js, put at the top of each
- * page of it as it is served), and goes to the page as pgApp(id, said); the page answers in it with eval. The page
- * asks {apps: {op, ...}}, as the iPhone's app takes it:
+ * https://<id>.app.pocketgod.invalid/..., served from its folder alone (serve: nothing of it leaves the phone), so it
+ * never sees PocketGod's page, its key, its chats or another app. What it says to PocketGod comes through its own
+ * interface, PocketGodApp.post (window.pocketgod, the page's src/app-bridge.js, put at the top of each page of it as it
+ * is served), and goes to the page as pgApp(id, said); the page answers in it with eval. The page asks
+ * {apps: {op, ...}}, as the iPhone's app takes it:
  *
  *   load {id, entry, script}, show {id, rect}, hide {}, unload {id}, reload {id}, eval {id, js},
  *   dialog {dialog, yes, text}, reset {}
  *
  * and is told pgAppEvent({id, kind, ...}): missing {path, main}, failed {text}, gone, dialog {dialog, type, text,
- * value}. A picture of one is the files op applook {app, path} (look, below).
+ * value}, and (0.0.31) note {text}, a line for its logs. A picture of one is the files op applook {app, path} (look).
  *
- * Its views sit in the page's own frame, behind the page (Z 0: still running) or, shown, in front of it (Z 2) at the
- * page's rect, in the page's pixels (the phone's dp).
+ * Where it runs (0.0.31): on Android 13 and newer, in a process of its own (AppHost.java: Remote below), as each app
+ * has a process of its own on an iPhone, so a crash of its web page stops it alone; Android's web views share one
+ * renderer within a process, and before, an app's crash took PocketGod's page down with it. Its view there is drawn
+ * into PocketGod's window by a SurfaceView. Below Android 13 (where typing in a view drawn from another process can't
+ * work), or if its own process can't start, it runs here, in PocketGod's (Local below), as in 0.0.30.
+ *
+ * Its view sits in the page's own frame, behind the page (still running) or, shown, in front of it at the page's rect,
+ * in the page's pixels (the phone's dp).
  */
 final class Apps {
   static final String HOST = ".app.pocketgod.invalid";
   static final int MOST = 12;
   static final Charset UTF8 = Charset.forName("UTF-8");
+  /* (0.0.31) Apps in processes of their own from this Android on: 13, where typing in a view drawn from another
+     process came (SurfaceControlViewHost and the keyboard). */
+  static final int OWN_PROCESS = 33;
 
   final PocketGod app;
   final FrameLayout root;
-  final Map<String, WebView> views = new HashMap<String, WebView>();
-  final Map<String, String> scripts = new HashMap<String, String>();
-  final Map<Long, JsResult> dialogs = new HashMap<Long, JsResult>();
-  final Map<Long, WebView> dialogViews = new HashMap<Long, WebView>();
+  final Map<String, Housed> views = new HashMap<String, Housed>();
+  /* Its alerts waiting for an answer: a JsResult here, or one in its own process (Waiting). */
+  final Map<Long, Object> dialogs = new HashMap<Long, Object>();
+  final Map<Long, Housed> dialogViews = new HashMap<Long, Housed>();
   long dialogCount;
+  final Handler main = new Handler(Looper.getMainLooper());
+  /* Its own processes' places (AppHost.SLOTS): taken until the process that had it has ended. */
+  final boolean[] slots = new boolean[MOST];
+  int nextSlot;
+  /* A process of its own didn't work on this phone: every app runs here until PocketGod starts again. */
+  boolean apart = true;
 
   Apps(PocketGod app, FrameLayout root) {
     this.app = app;
@@ -80,6 +110,21 @@ final class Apps {
     return id != null && id.matches("[a-z0-9][a-z0-9-]{0,39}");
   }
 
+  /* One running app: its view here, or the view of its own process. */
+  interface Housed {
+    View view();
+    void show(int x, int y, int w, int h);
+    void hide();
+    void eval(String js);
+    void reload();
+    /* Let go: its view taken away, it stopped. */
+    void end();
+    /* A PNG of it as it shows, in file (path, as the page named it): the answer to ident. */
+    void look(String ident, String path, File file);
+    /* PocketGod went away (true) or came back. */
+    void away(boolean away);
+  }
+
   /* One of the page's requests (on the screen's thread). */
   void ask(JSONObject a) {
     String op = a.optString("op", ""), id = a.optString("id", "");
@@ -88,23 +133,28 @@ final class Apps {
     else if ("hide".equals(op)) hide();
     else if ("unload".equals(op)) letGo(id);
     else if ("reload".equals(op)) {
-      WebView v = views.get(id);
+      Housed v = views.get(id);
       if (v != null) v.reload();
     } else if ("eval".equals(op)) {
-      WebView v = views.get(id);
-      if (v != null) v.evaluateJavascript(a.optString("js", ""), null);
+      Housed v = views.get(id);
+      if (v != null) v.eval(a.optString("js", ""));
     } else if ("dialog".equals(op)) {
       long n = a.optLong("dialog", -1);
-      JsResult r = dialogs.remove(n);
+      Object r = dialogs.remove(n);
       dialogViews.remove(n);
-      if (r == null) return;
       boolean yes = a.optBoolean("yes", false);
-      if (r instanceof JsPromptResult && yes) ((JsPromptResult) r).confirm(a.optString("text", ""));
-      else if (yes) r.confirm();
-      else r.cancel();
+      String text = a.optString("text", "");
+      if (r instanceof Waiting) ((Waiting) r).answer(yes, text);
+      else if (r instanceof JsPromptResult && yes) ((JsPromptResult) r).confirm(text);
+      else if (r instanceof JsResult && yes) ((JsResult) r).confirm();
+      else if (r instanceof JsResult) ((JsResult) r).cancel();
     } else if ("reset".equals(op)) {
-      for (String k : new ArrayList<String>(views.keySet())) letGo(k);
+      endAll();
     }
+  }
+
+  void endAll() {
+    for (String k : new ArrayList<String>(views.keySet())) letGo(k);
   }
 
   /* To the page: pgAppEvent(event). */
@@ -121,6 +171,41 @@ final class Apps {
     app.run("window.pgAppEvent&&pgAppEvent(" + e.toString() + ")");
   }
 
+  /* What an app says, to the page: pgApp(id, said). */
+  void said(String id, String said) {
+    app.run("(function(a){window.pgApp&&pgApp(a[0],a[1])})(" + new JSONArray().put(id).put(said).toString() + ")");
+  }
+
+  /* An alert, confirm or prompt of an app, to the page's sheet: n, its number there. */
+  long dialog(String id, Housed from, Object waiting, String type, String text, String value) {
+    long n = ++dialogCount;
+    dialogs.put(n, waiting);
+    dialogViews.put(n, from);
+    JSONObject e = new JSONObject();
+    try {
+      e.put("id", id);
+      e.put("kind", "dialog");
+      e.put("dialog", n);
+      e.put("type", type);
+      e.put("text", text == null ? "" : text);
+      e.put("value", value == null ? "" : value);
+    } catch (Exception x) {
+      return n;
+    }
+    app.run("window.pgAppEvent&&pgAppEvent(" + e.toString() + ")");
+    return n;
+  }
+
+  /* Its view let go: its alerts still waiting answered no. */
+  void dropDialogs(Housed v) {
+    for (Long n : new ArrayList<Long>(dialogViews.keySet())) {
+      if (dialogViews.get(n) != v) continue;
+      dialogViews.remove(n);
+      Object r = dialogs.remove(n);
+      if (r instanceof JsResult) ((JsResult) r).cancel();
+    }
+  }
+
   void load(final String id, String entry, String script) {
     if (!idOk(id)) return;
     letGo(id);
@@ -128,8 +213,133 @@ final class Apps {
       event(id, "failed", "text", "Too many apps are running at once: unload one first.", null, null);
       return;
     }
-    scripts.put(id, script);
-    WebView v = new WebView(app);
+    if (apart && Build.VERSION.SDK_INT >= OWN_PROCESS) {
+      int slot = freeSlot();
+      if (slot >= 0) {
+        Remote r = new Remote(id, entry, script, slot);
+        views.put(id, r);
+        if (r.start()) return;
+        views.remove(id);
+        r.end();
+        apart = false;
+        event(id, "note", "text", "(PocketGod) Its own process couldn't start on this phone: it runs inside PocketGod's.", null, null);
+      }
+    }
+    views.put(id, new Local(id, entry, script));
+  }
+
+  /* A place for an app's own process that no process has now, or -1 (they go round, so an ended one has time to go). */
+  int freeSlot() {
+    for (int k = 0; k < MOST; k++) {
+      int s = (nextSlot + k) % MOST;
+      if (!slots[s]) {
+        slots[s] = true;
+        nextSlot = (s + 1) % MOST;
+        return s;
+      }
+    }
+    return -1;
+  }
+
+  void show(String id, JSONObject rect) {
+    Housed v = views.get(id);
+    if (v == null || rect == null) return;
+    float d = app.getResources().getDisplayMetrics().density;
+    int w = Math.round((float) rect.optDouble("w", 0) * d), h = Math.round((float) rect.optDouble("h", 0) * d);
+    if (w < 1 || h < 1) return;
+    for (Housed o : views.values()) if (o != v) o.hide();
+    v.show(Math.round((float) rect.optDouble("x", 0) * d), Math.round((float) rect.optDouble("y", 0) * d), w, h);
+  }
+
+  void hide() {
+    for (Housed o : views.values()) o.hide();
+    if (app.web != null) app.web.requestFocus();
+  }
+
+  /* PocketGod away (its timers stopped, as Android's web views here are, all at once) or back. */
+  void away(boolean away) {
+    for (Housed o : views.values()) o.away(away);
+  }
+
+  void letGo(String id) {
+    Housed v = views.remove(id);
+    if (v == null) return;
+    dropDialogs(v);
+    v.end();
+  }
+
+  /* applook {app, path}: a picture of a running app, as it shows (drawn into a bitmap, behind the page or not), a PNG
+     at path in its folder (on the screen's thread). */
+  void look(String ident, JSONObject a) {
+    String id = a.optString("app", ""), path = a.optString("path", "");
+    Housed v = views.get(id);
+    if (v == null) { app.answer(ident, Files.refused("It isn't running: open it first.")); return; }
+    if (!path.startsWith("Apps/" + id + "/")) { app.answer(ident, Files.refused("Its picture goes in its own folder.")); return; }
+    try {
+      Files.Place p = Files.place(app, path, true);
+      if (p.file == null) { app.answer(ident, Files.refused(p.why)); return; }
+      v.look(ident, path, p.file);
+    } catch (Exception e) {
+      app.answer(ident, Files.refused("Its picture couldn't be taken: " + e.getMessage()));
+    }
+  }
+
+  /* A view drawn into a PNG file: its width, height and size, or why not. */
+  static JSONObject drawn(View v, File file) {
+    int w = v.getWidth(), h = v.getHeight();
+    if (w < 1 || h < 1) return Files.refused("It has no size to draw yet.");
+    try {
+      Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+      v.draw(new Canvas(b));
+      File parent = file.getParentFile();
+      if (parent != null) parent.mkdirs();
+      FileOutputStream out = new FileOutputStream(file);
+      b.compress(Bitmap.CompressFormat.PNG, 100, out);
+      out.close();
+      b.recycle();
+      JSONObject o = Files.answer(true);
+      o.put("width", w);
+      o.put("height", h);
+      o.put("size", file.length());
+      return o;
+    } catch (Exception e) {
+      return Files.refused("Its picture couldn't be taken: " + e.getMessage());
+    }
+  }
+
+  /* A link: to the app the phone has for it. */
+  void open(Uri u) {
+    try {
+      app.startActivity(new Intent(Intent.ACTION_VIEW, u));
+    } catch (ActivityNotFoundException e) {
+      /* (nothing on the phone opens it) */
+    } catch (Exception e) {
+      /* (not a link anything opens) */
+    }
+  }
+
+  /* A file for an app (its <input type=file>): the phone's own picker, as for the page; what is picked, to done. */
+  boolean choose(String[] types, boolean multiple, ValueCallback<Uri[]> done) {
+    if (app.choosing != null) app.choosing.onReceiveValue(null);
+    app.choosing = done;
+    Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
+    pick.addCategory(Intent.CATEGORY_OPENABLE);
+    pick.setType("*/*");
+    if (types != null && types.length == 1 && types[0] != null && types[0].contains("/")) pick.setType(types[0]);
+    if (multiple) pick.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+    try {
+      app.startActivityForResult(pick, PocketGod.CHOOSE);
+    } catch (ActivityNotFoundException e) {
+      app.choosing = null;
+      return false;
+    }
+    return true;
+  }
+
+  /* -- What both kinds share: an app's web view, its files, its links --------------------------------------------- */
+
+  /* A web view set as an app's: its own storage, no file access, black behind it. */
+  static void setUp(WebView v) {
     WebSettings s = v.getSettings();
     s.setJavaScriptEnabled(true);
     s.setDomStorageEnabled(true);
@@ -138,86 +348,74 @@ final class Apps {
     s.setAllowContentAccess(false);
     s.setMediaPlaybackRequiresUserGesture(true);
     v.setBackgroundColor(Color.BLACK);
-    v.addJavascriptInterface(new Said(id), "PocketGodApp");
-    v.setWebViewClient(new Client(id));
-    v.setWebChromeClient(new Chrome(id));
-    v.setZ(0f);
-    root.addView(v, 0, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-    views.put(id, v);
+  }
+
+  /* Where an app's page is: https://<id>.app.pocketgod.invalid/<entry>. */
+  static String address(String id, String entry) {
     String path = entry == null || entry.isEmpty() ? "index.html" : entry.replaceAll("^/+", "");
-    v.loadUrl("https://" + id + HOST + "/" + Uri.encode(path, "/"));
+    return "https://" + id + HOST + "/" + Uri.encode(path, "/");
   }
 
-  void show(String id, JSONObject rect) {
-    WebView v = views.get(id);
-    if (v == null || rect == null) return;
-    float d = app.getResources().getDisplayMetrics().density;
-    int w = Math.round((float) rect.optDouble("w", 0) * d), h = Math.round((float) rect.optDouble("h", 0) * d);
-    if (w < 1 || h < 1) return;
-    for (WebView o : views.values()) if (o != v) o.setZ(0f);
-    FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w, h);
-    lp.leftMargin = Math.round((float) rect.optDouble("x", 0) * d);
-    lp.topMargin = Math.round((float) rect.optDouble("y", 0) * d);
-    v.setLayoutParams(lp);
-    v.setZ(2f);
-    v.requestFocus();
+  /* Whether a link stays in its view: its own pages, and about:, blob: and data:; anything else goes out. */
+  static boolean stays(String id, Uri u) {
+    String scheme = u.getScheme();
+    return (id + HOST).equals(u.getHost()) || "about".equals(scheme) || "blob".equals(scheme) || "data".equals(scheme);
   }
 
-  void hide() {
-    for (WebView o : views.values()) o.setZ(0f);
-    if (app.web != null) app.web.requestFocus();
+  /* Told of a file its folder doesn't have. */
+  interface Missing {
+    void missing(String path, boolean main);
   }
 
-  /* Its view let go: an alert of its waiting answered no. */
-  void letGo(String id) {
-    WebView v = views.remove(id);
-    scripts.remove(id);
-    if (v == null) return;
-    for (Long n : new ArrayList<Long>(dialogViews.keySet())) {
-      if (dialogViews.get(n) != v) continue;
-      dialogViews.remove(n);
-      JsResult r = dialogs.remove(n);
-      if (r != null) r.cancel();
-    }
-    root.removeView(v);
-    v.stopLoading();
-    v.destroy();
-  }
-
-  String idOf(WebView v) {
-    for (Map.Entry<String, WebView> e : views.entrySet()) if (e.getValue() == v) return e.getKey();
-    return null;
-  }
-
-  /* applook {app, path}: a picture of a running app, as it shows (drawn into a bitmap, behind the page or not), a PNG
-     at path in its folder (on the screen's thread). */
-  void look(String ident, JSONObject a) {
-    String id = a.optString("app", ""), path = a.optString("path", "");
-    WebView v = views.get(id);
-    if (v == null) { app.answer(ident, Files.refused("It isn't running: open it first.")); return; }
-    if (!path.startsWith("Apps/" + id + "/")) { app.answer(ident, Files.refused("Its picture goes in its own folder.")); return; }
-    int w = v.getWidth(), h = v.getHeight();
-    if (w < 1 || h < 1) { app.answer(ident, Files.refused("It has no size to draw yet.")); return; }
+  /* One of its requests: its own address from its own folder (top: Apps/<id>), its script at the top of each of its
+     pages; anything else as a browser would (null). */
+  static WebResourceResponse serve(Context c, String id, String script, WebResourceRequest request, Missing missing) {
+    Uri u = request.getUrl();
+    if (u == null || !(id + HOST).equals(u.getHost())) return null;
+    byte[] none = "Not in this app's folder.".getBytes(UTF8);
     try {
-      Files.Place p = Files.place(app, path, true);
-      if (p.file == null) { app.answer(ident, Files.refused(p.why)); return; }
-      Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-      v.draw(new Canvas(b));
-      File parent = p.file.getParentFile();
-      if (parent != null) parent.mkdirs();
-      FileOutputStream out = new FileOutputStream(p.file);
-      b.compress(Bitmap.CompressFormat.PNG, 100, out);
-      out.close();
-      b.recycle();
-      JSONObject o = Files.answer(true);
-      o.put("path", path);
-      o.put("width", w);
-      o.put("height", h);
-      o.put("size", p.file.length());
-      app.answer(ident, o);
+      String path = u.getPath() == null ? "" : u.getPath();
+      File f = fileFor(new File(new File(Files.folder(c), Files.APPS), id), path);
+      if (f == null || !f.isFile()) {
+        missing.missing(named(path), request.isForMainFrame());
+        return respond(404, "Not Found", "text/plain", none);
+      }
+      byte[] data = readAll(f);
+      String kind = kindOf(f.getName());
+      if ("text/html".equals(kind) && script != null && !script.isEmpty()) data = withScript(data, script);
+      return respond(200, "OK", kind, data);
     } catch (Exception e) {
-      app.answer(ident, Files.refused("Its picture couldn't be taken: " + e.getMessage()));
+      return respond(500, "Error", "text/plain", ("It couldn't be read: " + e.getMessage()).getBytes(UTF8));
     }
+  }
+
+  /* The file a request's path names in an app's folder (top): index.html for none; null for one that would lead
+     outside it. (0.0.31: Files.inside reads a path from its second part, the first naming the folder, so the folder's
+     own name goes first; 0.0.30 gave it the path alone, and every file was looked for one folder off: index.html was
+     never found, and no app opened on Android.) */
+  static File fileFor(File top, String path) throws IOException {
+    List<String> parts = Files.parts(path == null ? "" : path);
+    if (parts.isEmpty()) parts.add("index.html");
+    for (String p : parts) if (".".equals(p) || "..".equals(p)) return null;
+    parts.add(0, top.getName());
+    return Files.inside(top, parts);
+  }
+
+  /* A request's path as its logs name it: its parts, index.html for none. */
+  static String named(String path) {
+    List<String> parts = Files.parts(path == null ? "" : path);
+    if (parts.isEmpty()) return "index.html";
+    StringBuilder b = new StringBuilder();
+    for (String p : parts) b.append(b.length() > 0 ? "/" : "").append(p);
+    return b.toString();
+  }
+
+  /* A page with its script just inside its <head> (or <html>), else at its very start. */
+  static byte[] withScript(byte[] data, String script) {
+    String text = new String(data, UTF8);
+    int at = tagEnd(text, "<head");
+    if (at == 0) at = tagEnd(text, "<html");
+    return (text.substring(0, at) + "<script>" + script + "</script>" + text.substring(at)).getBytes(UTF8);
   }
 
   /* What a file is, by its name's end, as a browser wants to be told. */
@@ -273,170 +471,505 @@ final class Apps {
     return new WebResourceResponse(kind, text ? "utf-8" : null, status, reason, headers, new ByteArrayInputStream(data));
   }
 
-  /* What an app says (its interface: a JSON string), to the page. */
-  final class Said {
-    final String id;
+  /* -- An app run here, in PocketGod's process (below Android 13, or when its own can't start) --------------------- */
 
-    Said(String id) {
+  final class Local implements Housed {
+    final String id, script;
+    final WebView web;
+
+    Local(String id, String entry, String script) {
       this.id = id;
+      this.script = script;
+      web = new WebView(app);
+      setUp(web);
+      web.addJavascriptInterface(new Said(), "PocketGodApp");
+      web.setWebViewClient(new Client());
+      web.setWebChromeClient(new Chrome());
+      web.setZ(0f);
+      root.addView(web, 0, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+      web.loadUrl(address(id, entry));
     }
 
-    @JavascriptInterface
-    public void post(final String said) {
-      if (said == null) return;
-      app.runOnUiThread(new Runnable() {
+    boolean mine() {
+      return views.get(id) == this;
+    }
+
+    public View view() {
+      return web;
+    }
+
+    public void show(int x, int y, int w, int h) {
+      FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w, h);
+      lp.leftMargin = x;
+      lp.topMargin = y;
+      web.setLayoutParams(lp);
+      web.setZ(2f);
+      web.requestFocus();
+    }
+
+    public void hide() {
+      web.setZ(0f);
+    }
+
+    public void eval(String js) {
+      web.evaluateJavascript(js, null);
+    }
+
+    public void reload() {
+      web.reload();
+    }
+
+    public void end() {
+      root.removeView(web);
+      web.stopLoading();
+      web.destroy();
+    }
+
+    public void look(String ident, String path, File file) {
+      JSONObject o = drawn(web, file);
+      if (o.optBoolean("ok")) Files.put(o, "path", path);
+      app.answer(ident, o);
+    }
+
+    public void away(boolean away) {
+      /* (its timers stop and start with the page's: Android's pauseTimers is every web view's in a process) */
+    }
+
+    /* What it says (its interface: a JSON string), to the page. */
+    final class Said {
+      @JavascriptInterface
+      public void post(final String text) {
+        if (text == null) return;
+        app.runOnUiThread(new Runnable() {
+          public void run() {
+            if (mine()) said(id, text);
+          }
+        });
+      }
+    }
+
+    /* Its files, from its own folder alone; a link out, to the app the phone has for it. */
+    final class Client extends WebViewClient {
+      @Override
+      public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+        return serve(app, id, script, request, new Missing() {
+          public void missing(final String path, final boolean main) {
+            app.runOnUiThread(new Runnable() {
+              public void run() {
+                event(id, "missing", "path", path, "main", main);
+              }
+            });
+          }
+        });
+      }
+
+      @Override
+      @SuppressWarnings("deprecation")
+      public boolean shouldOverrideUrlLoading(WebView view, String url) {
+        Uri u = Uri.parse(url);
+        if (stays(id, u)) return false;
+        open(u);
+        return true;
+      }
+
+      @Override
+      public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+        if (request.isForMainFrame() && mine()) event(id, "failed", "text", String.valueOf(error.getDescription()), null, null);
+      }
+
+      /* (Android 8 and on: newer than the android.jar it is built against, so no @Override) */
+      public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+        if (mine()) {
+          letGo(id);
+          event(id, "gone", null, null, null, null);
+        } else {
+          ViewGroup parent = (ViewGroup) view.getParent();
+          if (parent != null) parent.removeView(view);
+          view.destroy();
+        }
+        return true;
+      }
+    }
+
+    /* Its alert, confirm and prompt, in the page's sheet; a file picked for it as for the page; its camera and
+       microphone: not in this version. */
+    final class Chrome extends WebChromeClient {
+      boolean dialog(String type, String text, String value, JsResult result) {
+        Apps.this.dialog(id, Local.this, result, type, text, value);
+        return true;
+      }
+
+      @Override
+      public boolean onJsAlert(WebView view, String url, String message, JsResult result) {
+        return dialog("alert", message, null, result);
+      }
+
+      @Override
+      public boolean onJsConfirm(WebView view, String url, String message, JsResult result) {
+        return dialog("confirm", message, null, result);
+      }
+
+      @Override
+      public boolean onJsPrompt(WebView view, String url, String message, String value, JsPromptResult result) {
+        return dialog("prompt", message, value, result);
+      }
+
+      @Override
+      public void onPermissionRequest(PermissionRequest r) {
+        r.deny();
+      }
+
+      @Override
+      public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+        return choose(params.getAcceptTypes(), params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE, callback);
+      }
+    }
+  }
+
+  /* -- An app in a process of its own (Android 13 and newer: AppHost.java) ----------------------------------------- */
+
+  /* One of its alerts, waiting in its own process: the answer goes there. */
+  static final class Waiting {
+    final Remote from;
+    final int n;
+
+    Waiting(Remote from, int n) {
+      this.from = from;
+      this.n = n;
+    }
+
+    void answer(boolean yes, String text) {
+      Bundle b = new Bundle();
+      b.putInt("n", n);
+      b.putBoolean("yes", yes);
+      b.putString("text", text);
+      from.send(AppHost.ANSWER, b);
+    }
+  }
+
+  /*
+   * Here, a SurfaceView in the page's frame showing what its process draws (its SurfacePackage, from a
+   * SurfaceControlViewHost there), above PocketGod's window while it shows (so it takes the touches and the keys), and
+   * hidden otherwise; between the two, Messages (AppHost's numbers). Started by binding to its place (AppHost.SLOTS),
+   * which starts a process for it; ended by AppHost.END, after which that process ends itself.
+   *
+   * If it can't (no answer in 8 seconds, or it says it failed), or touches over it come to PocketGod's own window
+   * instead of to it (twice, a moment after it showed: this phone doesn't hand them on), it runs here instead, and so
+   * does every app after it until PocketGod starts again, with a line in its logs to say so.
+   */
+  final class Remote implements Housed, ServiceConnection, IBinder.DeathRecipient {
+    final String id, entry, script;
+    final int slot;
+    final SurfaceView surface;
+    final Messenger from = new Messenger(new Handler(Looper.getMainLooper()) {
+      @Override
+      public void handleMessage(Message m) {
+        heard(m);
+      }
+    });
+    final List<Message> early = new ArrayList<Message>();
+    Messenger to;
+    IBinder binder;
+    boolean bound, ended, packed, shown, freed;
+    int w, h, strays;
+    long shownAt;
+    final Runnable late = new Runnable() {
+      public void run() {
+        if (!packed) instead("it didn't answer in 8 seconds");
+      }
+    };
+    final Runnable free = new Runnable() {
+      public void run() {
+        freeSlot();
+      }
+    };
+
+    Remote(String id, String entry, String script, int slot) {
+      this.id = id;
+      this.entry = entry;
+      this.script = script;
+      this.slot = slot;
+      surface = new SurfaceView(app) {
+        @Override
+        public boolean onTouchEvent(MotionEvent e) {
+          stray(e);
+          return true;
+        }
+      };
+      surface.setZOrderOnTop(true);
+      surface.setFocusable(true);
+      surface.setFocusableInTouchMode(true);
+      surface.setVisibility(View.INVISIBLE);
+      surface.setZ(0f);
+      root.addView(surface, 0, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+      w = root.getWidth() > 0 ? root.getWidth() : app.getResources().getDisplayMetrics().widthPixels;
+      h = root.getHeight() > 0 ? root.getHeight() : app.getResources().getDisplayMetrics().heightPixels;
+    }
+
+    boolean start() {
+      try {
+        bound = app.bindService(new Intent(app, AppHost.SLOTS[slot]), this, Context.BIND_AUTO_CREATE | Context.BIND_IMPORTANT);
+      } catch (Exception e) {
+        bound = false;
+      }
+      if (bound) main.postDelayed(late, 8000);
+      return bound;
+    }
+
+    boolean mine() {
+      return !ended && views.get(id) == this;
+    }
+
+    public void onServiceConnected(ComponentName name, IBinder b) {
+      if (ended) return;
+      binder = b;
+      to = new Messenger(b);
+      try {
+        b.linkToDeath(this, 0);
+      } catch (RemoteException e) {
+        instead("its process ended as it started");
+        return;
+      }
+      Bundle o = new Bundle();
+      o.putString("id", id);
+      o.putString("entry", entry);
+      o.putString("script", script);
+      IBinder window = Embed.hostToken(surface);         // (PocketGod's window, for its view to be drawn into)
+      if (window == null || surface.getDisplay() == null) {
+        instead("PocketGod's window isn't there to draw in");
+        return;
+      }
+      o.putBinder("token", window);
+      o.putInt("display", surface.getDisplay().getDisplayId());
+      o.putInt("w", w);
+      o.putInt("h", h);
+      Message m = Message.obtain(null, AppHost.LOAD);
+      m.setData(o);
+      m.replyTo = from;
+      try {
+        to.send(m);
+      } catch (RemoteException e) {
+        instead("its process ended as it started");
+        return;
+      }
+      for (Message x : early) {
+        try {
+          to.send(x);
+        } catch (RemoteException e) {
+          break;
+        }
+      }
+      early.clear();
+    }
+
+    public void onServiceDisconnected(ComponentName name) {
+      died();
+    }
+
+    /* (Android 8 and on, 9 and on: newer than the android.jar it is built against, so no @Override) */
+    public void onBindingDied(ComponentName name) {
+      died();
+    }
+
+    public void onNullBinding(ComponentName name) {
+      instead("its process gave nothing to talk to");
+    }
+
+    public void binderDied() {
+      main.post(new Runnable() {
         public void run() {
-          if (!views.containsKey(id)) return;
-          app.run("(function(a){window.pgApp&&pgApp(a[0],a[1])})(" + new JSONArray().put(id).put(said).toString() + ")");
+          died();
         }
       });
     }
-  }
 
-  /* Its files, from its own folder alone; a link out, to the app the phone has for it. */
-  final class Client extends WebViewClient {
-    final String id;
-
-    Client(String id) {
-      this.id = id;
+    /* Its process ended: its place free again; if it was running, its view stopped, as a crash stops one here. */
+    void died() {
+      freeSlot();
+      if (!mine()) return;
+      letGo(id);
+      event(id, "gone", null, null, null, null);
     }
 
-    @Override
-    public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-      Uri u = request.getUrl();
-      if (u == null || !(id + HOST).equals(u.getHost())) return null;             // (anything else: as a browser would)
-      byte[] none = "Not in this app's folder.".getBytes(UTF8);
-      final boolean main = request.isForMainFrame();
+    void freeSlot() {
+      if (freed) return;
+      freed = true;
+      slots[slot] = false;
+      main.removeCallbacks(free);
+    }
+
+    /* It can't run apart on this phone: here instead, and every app after it. */
+    void instead(String why) {
+      if (!mine()) return;
+      apart = false;
+      event(id, "note", "text", "(PocketGod) Its own process didn't work on this phone (" + why + "): it runs inside PocketGod's.", null, null);
+      String e = entry, s = script;
+      letGo(id);
+      views.put(id, new Local(id, e, s));
+    }
+
+    /* A touch over it that came to PocketGod's window, not to it (see above). */
+    void stray(MotionEvent e) {
+      if (e.getActionMasked() != MotionEvent.ACTION_DOWN || !shown || !packed || !mine()) return;
+      if (SystemClock.uptimeMillis() - shownAt < 1500 || e.getX() >= w || e.getY() >= h) return;
+      if (++strays >= 2) instead("touches over it came to PocketGod's window");
+    }
+
+    void send(int what, Bundle b) {
+      if (ended) return;
+      Message m = Message.obtain(null, what);
+      if (b != null) m.setData(b);
+      if (to == null) {
+        early.add(m);
+        return;
+      }
       try {
-        List<String> parts = Files.parts(u.getPath() == null ? "" : u.getPath());
-        if (parts.isEmpty()) parts.add("index.html");
-        for (String p : parts) if (".".equals(p) || "..".equals(p)) return respond(404, "Not Found", "text/plain", none);
-        File top = new File(new File(Files.folder(app), Files.APPS), id);
-        File f = Files.inside(top, parts);
-        if (f == null || !f.isFile()) {
-          final StringBuilder path = new StringBuilder();
-          for (String p : parts) path.append(path.length() > 0 ? "/" : "").append(p);
-          app.runOnUiThread(new Runnable() {
-            public void run() {
-              event(id, "missing", "path", path.toString(), "main", main);
+        to.send(m);
+      } catch (RemoteException e) {
+        /* (its process is gone: died() says so) */
+      }
+    }
+
+    void heard(Message m) {
+      if (!mine()) return;
+      Bundle b = m.getData();
+      b.setClassLoader(Apps.class.getClassLoader());
+      switch (m.what) {
+        case AppHost.SHOWN:
+          main.removeCallbacks(late);
+          Parcelable p = b.getParcelable("package");
+          if (p == null || !Embed.show(surface, p)) {
+            instead("its view couldn't be shown here");
+            return;
+          }
+          packed = true;
+          return;
+        case AppHost.SAID:
+          said(id, b.getString("said", ""));
+          return;
+        case AppHost.EVENT: {
+          String kind = b.getString("kind", "");
+          if ("missing".equals(kind)) event(id, "missing", "path", b.getString("path", ""), "main", b.getBoolean("main"));
+          else if ("failed".equals(kind)) event(id, "failed", "text", b.getString("text", ""), null, null);
+          else if ("gone".equals(kind)) {
+            letGo(id);
+            event(id, "gone", null, null, null, null);
+          }
+          return;
+        }
+        case AppHost.DIALOG:
+          dialog(id, this, new Waiting(this, b.getInt("n")), b.getString("type", "alert"), b.getString("text", ""), b.getString("value", ""));
+          return;
+        case AppHost.CHOOSE: {
+          final Remote r = this;
+          boolean asked = choose(b.getStringArray("types"), b.getBoolean("multiple"), new ValueCallback<Uri[]>() {
+            public void onReceiveValue(Uri[] picked) {
+              Bundle o = new Bundle();
+              if (picked != null) o.putParcelableArray("uris", picked);
+              r.send(AppHost.CHOSEN, o);
             }
           });
-          return respond(404, "Not Found", "text/plain", none);
+          if (!asked) send(AppHost.CHOSEN, new Bundle());
+          return;
         }
-        byte[] data = readAll(f);
-        String kind = kindOf(f.getName());
-        String script = scripts.get(id);
-        if ("text/html".equals(kind) && script != null && !script.isEmpty()) {
-          String text = new String(data, UTF8);
-          int at = tagEnd(text, "<head");
-          if (at == 0) at = tagEnd(text, "<html");
-          data = (text.substring(0, at) + "<script>" + script + "</script>" + text.substring(at)).getBytes(UTF8);
+        case AppHost.LINK:
+          open(Uri.parse(b.getString("url", "")));
+          return;
+        case AppHost.LOOKED: {
+          JSONObject o = Files.answer(b.getBoolean("ok"));
+          if (b.getBoolean("ok")) {
+            Files.put(o, "path", b.getString("path", ""));
+            Files.put(o, "width", b.getInt("width"));
+            Files.put(o, "height", b.getInt("height"));
+            Files.put(o, "size", b.getLong("size"));
+          } else {
+            Files.put(o, "text", b.getString("text", "Its picture couldn't be taken."));
+          }
+          app.answer(b.getString("ident", ""), o);
+          return;
         }
-        return respond(200, "OK", kind, data);
-      } catch (Exception e) {
-        return respond(500, "Error", "text/plain", ("It couldn't be read: " + e.getMessage()).getBytes(UTF8));
+        case AppHost.BACK:
+          app.onBackPressed();
+          return;
+        case AppHost.FAILED:
+          instead(b.getString("text", "it failed"));
+          return;
+        default:
       }
     }
 
-    @Override
-    @SuppressWarnings("deprecation")
-    public boolean shouldOverrideUrlLoading(WebView view, String url) {
-      Uri u = Uri.parse(url);
-      String scheme = u.getScheme();
-      if ((id + HOST).equals(u.getHost()) || "about".equals(scheme) || "blob".equals(scheme) || "data".equals(scheme)) return false;
-      try {
-        app.startActivity(new Intent(Intent.ACTION_VIEW, u));
-      } catch (ActivityNotFoundException e) {
-        /* (nothing on the phone opens it) */
+    public View view() {
+      return surface;
+    }
+
+    public void show(int x, int y, int nw, int nh) {
+      FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(nw, nh);
+      lp.leftMargin = x;
+      lp.topMargin = y;
+      surface.setLayoutParams(lp);
+      if (nw != w || nh != h) {
+        w = nw;
+        h = nh;
+        Bundle b = new Bundle();
+        b.putInt("w", w);
+        b.putInt("h", h);
+        send(AppHost.SIZE, b);
+        shownAt = SystemClock.uptimeMillis();
       }
-      return true;
-    }
-
-    @Override
-    public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-      if (request.isForMainFrame() && views.get(id) == view) event(id, "failed", "text", String.valueOf(error.getDescription()), null, null);
-    }
-
-    /* (Android 8 and on: newer than the android.jar it is built against, so no @Override) */
-    public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
-      if (views.get(id) == view) {
-        letGo(id);
-        event(id, "gone", null, null, null, null);
-      } else {
-        ViewGroup parent = (ViewGroup) view.getParent();
-        if (parent != null) parent.removeView(view);
-        view.destroy();
+      if (!shown) {
+        shown = true;
+        strays = 0;
+        shownAt = SystemClock.uptimeMillis();
       }
-      return true;
-    }
-  }
-
-  /* Its alert, confirm and prompt, in the page's sheet; a file picked for it as for the page; its camera and
-     microphone: not in this version. */
-  final class Chrome extends WebChromeClient {
-    final String id;
-
-    Chrome(String id) {
-      this.id = id;
+      surface.setVisibility(View.VISIBLE);
+      surface.setZ(2f);
+      surface.requestFocus();
     }
 
-    boolean dialog(WebView view, String type, String text, String value, JsResult result) {
-      long n = ++dialogCount;
-      dialogs.put(n, result);
-      dialogViews.put(n, view);
-      JSONObject e = new JSONObject();
-      try {
-        e.put("id", id);
-        e.put("kind", "dialog");
-        e.put("dialog", n);
-        e.put("type", type);
-        e.put("text", text == null ? "" : text);
-        e.put("value", value == null ? "" : value);
-      } catch (Exception x) {
-        result.cancel();
-        return true;
+    public void hide() {
+      shown = false;
+      surface.setZ(0f);
+      surface.setVisibility(View.INVISIBLE);
+    }
+
+    public void eval(String js) {
+      Bundle b = new Bundle();
+      b.putString("js", js);
+      send(AppHost.EVAL, b);
+    }
+
+    public void reload() {
+      send(AppHost.RELOAD, null);
+    }
+
+    public void end() {
+      if (ended) return;
+      send(AppHost.END, null);
+      ended = true;
+      main.removeCallbacks(late);
+      root.removeView(surface);
+      if (bound) {
+        try {
+          app.unbindService(this);
+        } catch (Exception e) {
+          /* (already let go) */
+        }
       }
-      app.run("window.pgAppEvent&&pgAppEvent(" + e.toString() + ")");
-      return true;
+      /* Its place is free once its process has ended (binderDied), or in 3 seconds at the latest. */
+      if (binder == null) freeSlot();
+      else main.postDelayed(free, 3000);
     }
 
-    @Override
-    public boolean onJsAlert(WebView view, String url, String message, JsResult result) {
-      return dialog(view, "alert", message, null, result);
+    public void look(String ident, String path, File file) {
+      Bundle b = new Bundle();
+      b.putString("ident", ident);
+      b.putString("path", path);
+      b.putString("file", file.getAbsolutePath());
+      send(AppHost.LOOK, b);
     }
 
-    @Override
-    public boolean onJsConfirm(WebView view, String url, String message, JsResult result) {
-      return dialog(view, "confirm", message, null, result);
-    }
-
-    @Override
-    public boolean onJsPrompt(WebView view, String url, String message, String value, JsPromptResult result) {
-      return dialog(view, "prompt", message, value, result);
-    }
-
-    @Override
-    public void onPermissionRequest(PermissionRequest r) {
-      r.deny();
-    }
-
-    @Override
-    public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
-      if (app.choosing != null) app.choosing.onReceiveValue(null);
-      app.choosing = callback;
-      Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
-      pick.addCategory(Intent.CATEGORY_OPENABLE);
-      pick.setType("*/*");
-      String[] types = params.getAcceptTypes();
-      if (types != null && types.length == 1 && types[0] != null && types[0].contains("/")) pick.setType(types[0]);
-      if (params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) pick.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-      try {
-        app.startActivityForResult(pick, PocketGod.CHOOSE);
-      } catch (ActivityNotFoundException e) {
-        app.choosing = null;
-        return false;
-      }
-      return true;
+    public void away(boolean away) {
+      send(away ? AppHost.PAUSE : AppHost.RESUME, null);
     }
   }
 }

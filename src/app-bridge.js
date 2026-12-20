@@ -49,7 +49,10 @@
  * What it says goes to its logs (logs/<yyyy-mm-dd>.log in its folder): console.log, info, warn, error and debug, each
  * error thrown and not caught, each promise refused and not caught, each file it couldn't load. navigator.geolocation
  * is PocketGod's location (asked the same way). alert, confirm and prompt show as PocketGod's own sheets (its app on
- * the phone hands them to PocketGod's page, which shows them over the app and gives back the answer).
+ * the phone hands them to PocketGod's page, which shows them over the app and gives back the answer). So do (0.0.31)
+ * the pickers of its lists (<select>) and of its date, time, date-and-time, month, week and color fields: a tap on one
+ * opens PocketGod's picker, the same on both phones, and what is chosen goes into the field with its input and change
+ * events, as the phone's own picker would put it (showPicker() opens it too).
  *
  * For agents on the computer (phone_app_look, phone_app_do), PocketGod asks it through __pg.drive: what is on its
  * screen now, as numbered lines (look); taps, typing, keys, scrolling, waiting, an action, JavaScript (do).
@@ -363,6 +366,105 @@
     }
     await frame();
     return `${did.join('\n') || '(nothing to do)'}\n\nNow:\n${look()}`;
+  }
+
+  /* ---- its lists and its date, time, date-and-time, month, week and color fields: PocketGod's own pickers (0.0.31),
+     the same on both phones. On Android an app may run in a process of its own, drawn into PocketGod's window, where
+     Android's own pickers can't open; so a tap on one asks PocketGod (pick), which shows its sheet over the app, and
+     what is chosen goes in with input and change, as the phone's picker would put it. Only a person's tap opens one:
+     agents choose and type (phone_app_do). */
+  const PICKS = { date: 1, time: 1, 'datetime-local': 1, month: 1, week: 1, color: 1 };
+  function pickable(e) {
+    if (!e || e.disabled) return false;
+    if (e.tagName === 'SELECT') return true;
+    return e.tagName === 'INPUT' && !e.readOnly && !!PICKS[String(e.getAttribute('type') || '').toLowerCase()];
+  }
+  function pickFor(t) {
+    const c = t && t.closest ? t.closest('select, input, label') : null;
+    if (!c) return null;
+    const e = c.tagName === 'LABEL' ? c.control : c;
+    return pickable(e) ? e : null;
+  }
+  /* A field's label, without the words of the field itself (a label may hold its list, and so all its options). */
+  function labelOf(e) {
+    const l = e.labels && e.labels[0];
+    if (!l) return '';
+    const c = l.cloneNode(true);
+    for (const k of c.querySelectorAll('select, input, textarea, button, datalist, output')) k.remove();
+    return c.textContent;
+  }
+  let picking = false;
+  function pickPut(e, kind, v) {
+    const fire = () => { e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); };
+    if (kind === 'list') {
+      const on = new Set((Array.isArray(v) ? v : []).map(Number));
+      if (!e.multiple) {
+        const i = on.size ? Array.from(on)[0] : -1;
+        if (i >= 0 && i < e.options.length && e.selectedIndex !== i) { e.selectedIndex = i; fire(); }
+        return;
+      }
+      let changed = false;
+      Array.from(e.options).forEach((o, i) => { if (o.selected !== on.has(i)) { o.selected = on.has(i); changed = true; } });
+      if (changed) fire();
+      return;
+    }
+    const s = String(v == null ? '' : v);
+    if (s !== e.value) setValue(e, s);
+  }
+  function openPick(e) {
+    if (picking || !pickable(e)) return;
+    const kind = e.tagName === 'SELECT' ? 'list' : String(e.getAttribute('type')).toLowerCase();
+    const name = e.getAttribute('aria-label') || labelOf(e) || e.title || '';
+    const a = { kind, name: clean(name, 60), required: !!e.required };
+    if (kind === 'list') {
+      a.multiple = !!e.multiple;
+      a.options = Array.from(e.options).slice(0, 1000).map((o) => {
+        const g = o.parentElement && o.parentElement.tagName === 'OPTGROUP' ? o.parentElement : null;
+        return { text: clean(o.label || o.text, 120), on: o.selected, off: o.disabled || !!(g && g.disabled), group: g ? clean(g.label, 80) : '' };
+      });
+    } else {
+      a.value = e.value;
+      a.min = e.min || '';
+      a.max = e.max || '';
+      a.step = e.getAttribute('step') || '';
+    }
+    picking = true;
+    ask('pick', a).then((v) => pickPut(e, kind, v), () => { /* put away: nothing changes */ }).then(() => { picking = false; });
+  }
+  let touchAt = null;
+  document.addEventListener('touchstart', (ev) => {
+    const t = ev.touches && ev.touches[0];
+    touchAt = t && ev.touches.length === 1 ? { x: t.clientX, y: t.clientY } : null;
+  }, { capture: true, passive: true });
+  document.addEventListener('touchend', (ev) => {
+    const e = pickFor(ev.target);
+    if (!e) return;
+    const t = ev.changedTouches && ev.changedTouches[0];
+    if (!touchAt || !t || Math.abs(t.clientX - touchAt.x) > 10 || Math.abs(t.clientY - touchAt.y) > 10) return;   // (a scroll that began on it)
+    ev.preventDefault();                             // (no click, no focus: the phone's own picker never opens)
+    openPick(e);
+  }, { capture: true, passive: false });
+  document.addEventListener('mousedown', (ev) => { if (pickFor(ev.target)) ev.preventDefault(); }, true);
+  document.addEventListener('click', (ev) => {
+    const e = pickFor(ev.target);
+    if (!e) return;
+    ev.preventDefault();
+    if (ev.isTrusted) openPick(e);
+  }, true);
+  document.addEventListener('keydown', (ev) => {
+    if (!pickable(ev.target)) return;
+    const k = ev.key;
+    if (k === 'F4' || (ev.altKey && (k === 'ArrowDown' || k === 'ArrowUp')) || (ev.target.tagName === 'SELECT' && (k === ' ' || k === 'Enter'))) {
+      ev.preventDefault();
+      openPick(ev.target);
+    }
+  }, true);
+  for (const P of [window.HTMLInputElement, window.HTMLSelectElement]) {
+    const was = P && P.prototype && P.prototype.showPicker;
+    try {
+      Object.defineProperty(P.prototype, 'showPicker', { configurable: true, writable: true,
+        value: function showPicker() { if (pickable(this)) return openPick(this); if (was) return was.call(this); return undefined; } });
+    } catch (e) { /* kept as it was */ }
   }
 
   /* ---- navigator.geolocation: PocketGod's own location, asked as the rest is */

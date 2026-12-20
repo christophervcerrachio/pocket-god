@@ -198,6 +198,33 @@ own notice, and with no crash or memory report on the phone. Nothing the page us
   file went in the message as `[File: <name>]` and its text in a fenced block. 0.0.17: any kind, size and number
   (below, "What goes with a message").
 
+## In 0.0.31
+
+A newcomer's pass over every screen (each finding, the ways weighed, the one chosen and the check that holds it are in
+the project's notes), and the two phones made to do the same.
+- **One moving sign at a time.** While a model loads, the strip's light alone turns: the chat's subtitle light and a
+  waiting message's clock are still (`#subtitle .light`, `.cap.waiting`), and a strip with its light turning has no
+  sweep under it. While a sheet is open nothing under it moves (`body.sheet-up`: every animation of the screens
+  paused); the sheet's own steps go on.
+- **The resting world is a background** (Settings > Background, `BACKS`: "3D world, resting"), not a switch: Power
+  saving's switch is gone. The resting world is the old switch on: still until you tilt the phone, its particles held,
+  nothing drawn while the phone is still. A phone that had the switch on with the 3D world gets the resting world, once
+  (`pg.power` is set to false then). Each background's line fits one line on a phone.
+- **The palettes look like the background chosen** (Settings > Colors, `drawPalettes`): with Gradient, Plain color or
+  Soft glow, each palette is drawn as that background would draw it; with the 3D worlds or the picture, its world.
+- **Words.** Every section label in sentence case (no capitals: the fence's sheet, the connecting screen's "Or type
+  them"); the camera's and the recorder's sheets say Cancel; a screen whose back label would repeat its title says
+  Back (an app's page said "< Tally" under "Tally"); long titles of asking sheets balanced over their lines; This
+  phone's note in three short sentences.
+- **Settings**: Endpoints sits with the computer's rows, after Models; the Advanced section (one row) is gone.
+- **Back, as the phones give it** (`pgBack`): a sheet put away, else a screen back; on the first screen with no sheet,
+  no. Android's Back key and gesture ask it first and send PocketGod to the background only on no (before, Back left
+  PocketGod from every screen); the iPhone's edge swipe over an app's view asks it too (`apps.md`).
+- **An app's view** reaches the screen's foot on the iPhone (it stopped short by the home bar's room, the world showing
+  below it) and ends at the top of Android's navigation keys (it ran under them): `.app-slot`.
+- **PocketGod's own pickers for an app's fields** (`#app-pick-sheet`, `src/apps.js` "pickers"): its lists, dates,
+  times, dates and times, months, weeks and colors, the same on both phones (`apps.md`).
+
 ## In 0.0.30
 
 One change: apps housed in PocketGod (`apps.md`, `src/apps.js`, `src/app-bridge.js`).
@@ -592,11 +619,12 @@ one place, one way to each action:
   from here shows its steps, each ticked off as the computer says it is done (`A start, step by step`, below). It is looked at every 2 s while open, every second
   while a start goes on.
 - **Settings**: Computer: how it is ("Connected" alone; or what is wrong, with Try again), its address
-  (Change), the fence's row, and Models (the model sheet; the one running by name, else how many); the phone key
-  (Save key once a new one is typed; it checks it and says so); Colors (the swatch picked is marked: its name isn't
-  over them again); Power saving (0.0.19: a switch; `In 0.0.19`); This phone (0.0.20: PocketGod's folder and its Downloads, each with where the Files app
-  shows it, nothing to choose: `phone-files.md`; 0.0.25: the Terminal); under Advanced, Endpoints;
-  the app's version and PocketGod's on the computer. Agents (0.0.18), under the phone key: a row for each, what its
+  (Change), the fence's row, Models (the model sheet; the one running by name, else how many) and Endpoints (0.0.31:
+  here, no longer alone under Advanced); the phone key (Save key once a new one is typed; it checks it and says so);
+  Background (six, the resting world among them: 0.0.31, Power saving's switch before); Colors (the swatch picked is
+  marked: its name isn't over them again; drawn as the background chosen draws it); This phone (0.0.20: PocketGod's
+  folder and its Downloads, each with where the Files app shows it, nothing to choose: `phone-files.md`; 0.0.25: the
+  Terminal); the app's version and PocketGod's on the computer. Agents (0.0.18), under the phone key: a row for each, what its
   commands do (`In 0.0.18`).
   0.0.15 took out what Settings said twice: the version and the models' count under Connected, the palette's name, a
   second explanation of endpoints.
@@ -762,7 +790,9 @@ Its storage for the computer's address (`pg.` before each name): `key` (the phon
 picked), `endpoints` (those added here), `chats` and `chat.<id>` (models' chats), `models`, `open` (the chat open last), `live` (a run going
 on), `lastEp`, `lastAgent` and `lastModel` (New chat's last picks), `choices` (the model each agent's chat was
 started with), `connected` (connected once: no connecting screen again), `draft` (what was being written in a chat,
-or waiting, when you left it), `power` (Power saving: `true` or `false`), `deleting` (0.0.24: chats deleted here that
+or waiting, when you left it), `back` (the background: `3d`, `rest`, `picture`, `gradient`, `plain`, `glow`),
+`power` (0.0.19 to 0.0.30, Power saving's switch: carried into `back` once in 0.0.31, `rest` when it was on with the
+3D world, and `false` from then), `deleting` (0.0.24: chats deleted here that
 their agent on the computer is still to delete, `[{ep, chat, title, at}]`, 200 at most). Storage that fails keeps them in memory
 only. A new version installed over the old one keeps all of it (the app's own data); a new computer address starts
 afresh, as another address's storage.

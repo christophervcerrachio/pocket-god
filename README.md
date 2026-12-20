@@ -29,7 +29,7 @@ phone's only way in. It works with any model server that speaks OpenAI's API, as
 that keeps chats and runs.
 
 > [!NOTE]
-> PocketGod is young (version 0.0.30): built first for one person's computer and phones, then shared. Expect rough
+> PocketGod is young (version 0.0.31): built first for one person's computer and phones, then shared. Expect rough
 > edges, and say what you find in an issue.
 
 ## ✨ What it does
@@ -47,16 +47,17 @@ that keeps chats and runs.
 - 🤖 **Its own agent**, for whoever has none. [More](docs/harness.md)
 - 🌌 **Seventeen worlds** behind the app, each a 3D scene of its own, ray-traced live on your phone.
 
-<p align="center"><img src="docs/assets/screens.jpg" width="820" alt="Four screens, each on its own phone: Chats and New chat on an iPhone 18 Pro; the fence's proof, and Power saving and This phone (Downloads, PocketGod, Terminal) in Settings, on a Galaxy S26 Ultra"></p>
+<p align="center"><img src="docs/assets/screens.jpg" width="820" alt="Four screens, each on its own phone: Chats and New chat on an iPhone 18 Pro; the fence's proof, and This phone (Downloads, Apps, PocketGod, Terminal) in Settings, on a Galaxy S26 Ultra"></p>
 
-### 🆕 New in 0.0.30
+### 🆕 New in 0.0.31
 
-- **Apps inside PocketGod**: your agent makes web apps on the fly, and you open, reload or put them away from the new
-  Apps button.
-- **Everything PocketGod has, in each app**: the phone's tools, the terminal, web requests, files, the other apps and
-  your own models, each as you allow it, app by app.
-- **Your agent drives them**: it reads what an app shows, taps and types in it, and reads its logs, which stay with the
-  app.
+- **A calmer app**: every screen gone over as a newcomer meets it. One moving sign at a time, nothing moving under an
+  open sheet, plainer words.
+- **The resting world is a background** (the power-saving switch is gone), and the Colors pictures follow the
+  background you pick.
+- **Both phones alike**: Back, apps' alerts, links and new windows; apps in processes of their own on Android 13 and
+  newer, as on the iPhone; PocketGod's own pickers for an app's lists, dates, times and colors.
+- **Fixed**: apps open on Android (0.0.30 never found their first page there).
 
 Every version's changes: [CHANGELOG.md](CHANGELOG.md).
 
@@ -99,7 +100,8 @@ Nothing to move around by hand. PocketGod comes with no apps of its own: every o
 <p align="center"><img src="docs/assets/palettes.jpg" width="820" alt="The seventeen worlds, as Settings, Colors names them: Gilded, a gold ring over a checkered floor at dusk; Ember, a ring of cooling lava over a lava field; Glacier, an ice ring over a frozen lake; Jade; Amethyst, a cut gem under a nebula; Sakura, a pearl ring over a pond; Abyss, on the seabed; Saffron, a rope of gold; Noir; Synthwave, a neon ring on the grid; Dune; Aurora, obsidian under the northern lights; Crimson, red lacquer and gold leaf under a blood moon; Rose Gold; Midnight; Matcha; Contour, the grid, its sun and its ring drawn as their lines alone, white on black"></p>
 
 Seventeen worlds in **Settings › Colors**, each changing the scene behind every screen, with the app's colors to match.
-To save battery, **Settings › Background** has still backgrounds in the palette's colors.
+To save battery, **Settings › Background** has a resting 3D world, still until you tilt the phone, and still
+backgrounds in the palette's colors.
 
 ## 📚 Learn more
 
@@ -115,7 +117,8 @@ To save battery, **Settings › Background** has still backgrounds in the palett
 
 Crash reports are the one thing the two phones do differently: the iPhone app reads them with nothing to set up, and an
 Android phone needs one step from a computer, once (`adb shell pm grant app.pocketgod android.permission.READ_LOGS`).
-[The steps](docs/android.md#crash-reports-a-computers-step-once)
+[The steps](docs/android.md#crash-reports-a-computers-step-once) Apps inside PocketGod run in processes of their own on the
+iPhone and on Android 13 and newer; on Android 10 to 12 they share PocketGod's, so one that crashes restarts its page.
 
 ## ❓ Questions
 

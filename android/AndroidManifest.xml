@@ -73,6 +73,20 @@
     <receiver android:name=".Phone$Reminder" android:exported="false" />
     <!-- (0.0.27) The step counter's reading at midnight, so the steps are counted from midnight, as on an iPhone. -->
     <receiver android:name=".Phone$StepsAtMidnight" android:exported="false" />
+    <!-- (0.0.31) The apps PocketGod houses, each in a process of its own on Android 13 and newer, as on an iPhone: a
+         crash of one stops it alone (java/app/pocketgod/AppHost.java; twelve, as twelve may run at once). -->
+    <service android:name=".AppHost$In0" android:process=":app0" android:exported="false" />
+    <service android:name=".AppHost$In1" android:process=":app1" android:exported="false" />
+    <service android:name=".AppHost$In2" android:process=":app2" android:exported="false" />
+    <service android:name=".AppHost$In3" android:process=":app3" android:exported="false" />
+    <service android:name=".AppHost$In4" android:process=":app4" android:exported="false" />
+    <service android:name=".AppHost$In5" android:process=":app5" android:exported="false" />
+    <service android:name=".AppHost$In6" android:process=":app6" android:exported="false" />
+    <service android:name=".AppHost$In7" android:process=":app7" android:exported="false" />
+    <service android:name=".AppHost$In8" android:process=":app8" android:exported="false" />
+    <service android:name=".AppHost$In9" android:process=":app9" android:exported="false" />
+    <service android:name=".AppHost$In10" android:process=":app10" android:exported="false" />
+    <service android:name=".AppHost$In11" android:process=":app11" android:exported="false" />
     <provider
       android:name=".Folder"
       android:authorities="app.pocketgod.folder"

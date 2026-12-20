@@ -2,6 +2,25 @@
 
 Each version: what changed for you. Installing and updating: the [README](README.md).
 
+## 0.0.31
+
+- **A calmer app, screen by screen.** Every screen was gone over as a newcomer meets it: one moving sign at a time while
+  a model loads (three turned at once before), nothing moving under an open sheet, every label in sentence case,
+  Cancel where a key said Don't, Back where a back label repeated its screen's title, Endpoints with the computer's
+  rows (no Advanced section of one row), each background's line on one line, This phone's note shorter.
+- **The resting world is a background.** Power saving's switch is gone: "3D world, resting" sits with the other five
+  backgrounds and does what the switch did (still until you tilt the phone). If the switch was on with the 3D world,
+  the resting world is chosen for you. The Colors pictures follow the background you pick: with Gradient, each palette shows as a
+  gradient, no longer as its 3D world.
+- **Both phones alike.** Android's Back goes back a screen or puts a sheet away before it leaves PocketGod; the
+  iPhone's edge swipe goes back over an app too; an app's alerts, new windows and links behave the same on both; an
+  app's view ends at the screen's foot on the iPhone and above Android's keys.
+- **Apps in processes of their own on Android 13 and newer**, as on the iPhone: an app that crashes stops alone, and
+  PocketGod's page stays. Below 13 they run in PocketGod's own process, as before.
+- **PocketGod's own pickers for apps.** An app's lists and its date, time, month, week and color fields open PocketGod's
+  picker, the same on both phones.
+- **Fixed:** on Android, 0.0.30 never found an app's `index.html` (it looked one folder off), so no app opened there.
+
 ## 0.0.30
 
 - **Apps inside PocketGod.** PocketGod houses web apps of its own, in its Apps folder on the phone: your agent writes

@@ -2594,7 +2594,7 @@ static void appSaid(id view, id body) {
 
 /* Its alert, confirm or prompt: the completion WebKit gives, kept (Block_copy) until the page has the answer. */
 struct pending { long n; int type; struct block *done; id view; };
-static struct pending dialogs_[4];
+static struct pending dialogs_[APPS_MOST];    /* (0.0.31: one for each app that can run, as Android holds any number; was 4) */
 static long dialogCount_;
 static void *(*blockCopy_)(const void *);
 static void (*blockRelease_)(const void *);
@@ -2616,7 +2616,7 @@ static void askDialog(id webView, int type, id text, id value, struct block *don
     blockRelease_ = (void (*)(const void *))dlsym(RTLD_DEFAULT, "_Block_release");
   }
   struct pending *slot = 0;
-  for (int i = 0; i < 4 && ident && blockCopy_; i++) if (!dialogs_[i].done) { slot = &dialogs_[i]; break; }
+  for (int i = 0; i < APPS_MOST && ident && blockCopy_; i++) if (!dialogs_[i].done) { slot = &dialogs_[i]; break; }
   if (!slot) {                                    /* (the page's own, or too many at once: answered at once, as before) */
     if (type == 0) ((void (*)(struct block *))done->invoke)(done);
     else if (type == 1) ((void (*)(struct block *, bool))done->invoke)(done, false);
@@ -2653,7 +2653,7 @@ static void jsPrompt(id self, SEL cmd, id webView, id prompt, id given, id frame
 static void appLetGo(id ident) {
   id view = appViewOf(ident);
   if (!view) return;
-  for (int i = 0; i < 4; i++) if (dialogs_[i].done && dialogs_[i].view == view) finishDialog(&dialogs_[i], false, 0);
+  for (int i = 0; i < APPS_MOST; i++) if (dialogs_[i].done && dialogs_[i].view == view) finishDialog(&dialogs_[i], false, 0);
   MSG(void)(view, sel("stopLoading"));
   id content = MSG(id)(MSG(id)(view, sel("configuration")), sel("userContentController"));
   MSG(void, id)(content, sel("removeScriptMessageHandlerForName:"), string("pgapp"));
@@ -2690,6 +2690,14 @@ static void appLoad(id self, id ident, id entry, id script) {
   MSG(void, id)(view, sel("setUIDelegate:"), self);
   if (MSG(bool, SEL)(view, sel("respondsToSelector:"), sel("setInspectable:"))) MSG(void, bool)(view, sel("setInspectable:"), true);
   MSG(void, id, id)(holder, sel("insertSubview:belowSubview:"), view, web_);
+  /* (0.0.31) The edge swipe back, over its view as over the page's screens (the page never sees touches on it): Back,
+     as Android's Back key gives it (pgBack). */
+  id edge = MSG(id, id, SEL)(MSG(id)(class("UIScreenEdgePanGestureRecognizer"), sel("alloc")), sel("initWithTarget:action:"), self, sel("appEdge:"));
+  MSG(void, unsigned long)(edge, sel("setEdges:"), 2 /* UIRectEdgeLeft */);
+  MSG(void, id)(view, sel("addGestureRecognizer:"), edge);
+  /* (its scrolling waits on it, as a navigation controller's edge swipe is given the first say over a scroll view) */
+  MSG(void, id)(MSG(id)(MSG(id)(view, sel("scrollView")), sel("panGestureRecognizer")), sel("requireGestureRecognizerToFail:"), edge);
+  release(edge);
   MSG(void, id, id)(appViews_, sel("setObject:forKey:"), view, ident);
   release(view);
   id address = join(join(join(string("pgapp://"), ident), string("/")), entry ? entry : string("index.html"));
@@ -2738,7 +2746,7 @@ static void appsAsked(id self, id ask) {
     long n = (long)numberAt(ask, "dialog", -1);
     bool yesNow = false;
     yesFor(ask, "yes", &yesNow);
-    for (int i = 0; i < 4; i++) if (dialogs_[i].done && dialogs_[i].n == n) finishDialog(&dialogs_[i], yesNow, said(ask, "text"));
+    for (int i = 0; i < APPS_MOST; i++) if (dialogs_[i].done && dialogs_[i].n == n) finishDialog(&dialogs_[i], yesNow, said(ask, "text"));
     return;
   }
   if (is(op, "reset")) {
@@ -2838,6 +2846,25 @@ static void appTask(id self, SEL cmd, id webView, id task) {
   respond(task, url, 200, kind, data);
 }
 static void appTaskStop(id self, SEL cmd, id webView, id task) { (void)self, (void)cmd, (void)webView, (void)task; }
+
+/* (0.0.31) An edge swipe ended over an app's view: Back, as the page has it (a sheet put away, else a screen back). */
+static void appEdge(id self, SEL cmd, id recognizer) {
+  (void)self, (void)cmd;
+  if (MSG(long)(recognizer, sel("state")) != 3 /* UIGestureRecognizerStateEnded */ || !web_) return;
+  MSG(void, id, id)(web_, sel("evaluateJavaScript:completionHandler:"), string("window.pgBack&&pgBack()"), (id)0);
+}
+/* (0.0.31) WKUIDelegate webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures: — an app's
+   window.open, or a link with a target of its own, goes where it points in the app's own view, as Android's web views
+   take it (one window each): appDecide below then keeps the app's own pages there and sends a link out to the app the
+   phone has for it. No new view either way, and nothing for about:blank; PocketGod's own page is unchanged (nil). */
+static id appNewWindow(id self, SEL cmd, id webView, id configuration, id action, id features) {
+  (void)self, (void)cmd, (void)configuration, (void)features;
+  id request = action ? MSG(id)(action, sel("request")) : 0;
+  id url = request ? MSG(id)(request, sel("URL")) : 0;
+  id scheme = url ? MSG(id)(url, sel("scheme")) : 0;
+  if (appIdOf(webView) && scheme && !is(scheme, "about")) MSG(id, id)(webView, sel("loadRequest:"), request);
+  return 0;
+}
 
 /* An app's view asks to go somewhere: its own pages, about:, blob: and data: stay in it, and frames inside it load what
    they load; anything else its whole view would go to (a link out) opens in the app the phone has for it. */
@@ -2956,6 +2983,8 @@ int main(int argc, char *argv[]) {
   class_addMethod(scene, sel("webView:didFailNavigation:withError:"), (IMP)unloaded, "v@:@@@");
   class_addMethod(scene, sel("webView:didFailProvisionalNavigation:withError:"), (IMP)unloaded, "v@:@@@");
   class_addMethod(scene, sel("retry"), (IMP)retry, "v@:");
+  class_addMethod(scene, sel("appEdge:"), (IMP)appEdge, "v@:@");                                   /* (0.0.31) */
+  class_addMethod(scene, sel("webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:"), (IMP)appNewWindow, "@@:@@@@");
   /* (0.0.25) The phone itself: where it is and its compass, its senses gathered, a web request, the camera and mic. */
   class_addMethod(scene, sel("locationManagerDidChangeAuthorization:"), (IMP)placeLet, "v@:@");
   class_addMethod(scene, sel("locationManager:didUpdateLocations:"), (IMP)placeFound, "v@:@@");

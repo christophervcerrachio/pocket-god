@@ -206,12 +206,14 @@ public class PocketGod extends Activity {
       web.resumeTimers();
     }
     if (pageMotion) motion.start();
+    if (apps != null) apps.away(false);
   }
 
   /* Away: nothing read, and the page waits (as it does on an iPhone) until the app is back. */
   @Override
   protected void onPause() {
     motion.stop();
+    if (apps != null) apps.away(true);              // (0.0.31: an app in a process of its own stops with the page)
     if (web != null) {
       web.onPause();
       web.pauseTimers();
@@ -223,15 +225,23 @@ public class PocketGod extends Activity {
   protected void onDestroy() {
     files.close();
     phone.close();
+    if (apps != null) apps.endAll();                // (0.0.31: their own processes end with PocketGod)
     if (web != null) web.destroy();
     web = null;
     super.onDestroy();
   }
 
-  /* Back, with nothing of the page's own to close: the app goes to the background, as on an iPhone, and stays open. */
+  /* Back (the key, or the edge gesture): the page's own first, as the iPhone's edge swipe (0.0.31: pgBack puts a sheet
+     away, else goes back a screen; before, Back left PocketGod from every screen). With nothing of the page's own to
+     close, the app goes to the background, as on an iPhone, and stays open. */
   @Override
   public void onBackPressed() {
-    moveTaskToBack(true);
+    if (web == null) { moveTaskToBack(true); return; }
+    web.evaluateJavascript("window.pgBack?pgBack():false", new ValueCallback<String>() {
+      public void onReceiveValue(String v) {
+        if (!"true".equals(v)) moveTaskToBack(true);
+      }
+    });
   }
 
   /* Android's answer to a question the app asked the user: where the phone is and notifications (Phone.java), the
