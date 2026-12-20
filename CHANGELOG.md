@@ -2,6 +2,19 @@
 
 Each version: what changed for you. Installing and updating: the [README](README.md).
 
+## 0.0.32
+
+- **A launch of its own.** PocketGod opens on its ring, put together in your palette's colours: the sky comes up, a
+  spark draws the ring round, the heart drops into it and lights. It stays until the screen PocketGod opens on is
+  complete, then the ring grows a little as the picture fades. Once a session: opened again, the ring shows whole and
+  still. With Reduce Motion it is still from the start and goes at once.
+- **No blank screen at the start.** 0.0.31 showed the chats, then jumped to the chat you had open, "< Chats" at its top
+  left and its messages still coming: a blank screen with a back button. That chat now opens under the picture and is
+  shown with its messages; should the picture go before your computer answers, PocketGod stays where you are.
+- **The phones' own launch screens are black**, as the picture starts: the iPhone's is no longer white when the phone is
+  in light mode, and Android 12 and newer no longer put the app's icon on theirs.
+- **Nothing heavy while it moves:** the 3D world is made once the picture has played, and drawn under it before it goes.
+
 ## 0.0.31
 
 - **A calmer app, screen by screen.** Every screen was gone over as a newcomer meets it: one moving sign at a time while

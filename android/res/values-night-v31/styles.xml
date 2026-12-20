@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- (0.0.32) Android 12 and newer: the app's look (values/styles.xml), and the launch screen the phone shows before the
+     app has drawn anything, plain black with no icon on it, as the iPhone's own is: the page's launch picture then
+     starts from black (src/launch.js). The same as values-v31. -->
+<resources>
+  <style name="Page" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+    <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+    <item name="android:windowBackground">@android:color/black</item>
+    <item name="android:statusBarColor">@android:color/transparent</item>
+    <item name="android:navigationBarColor">@android:color/transparent</item>
+    <item name="android:windowLightStatusBar">false</item>
+    <item name="android:windowSplashScreenBackground">@android:color/black</item>
+    <item name="android:windowSplashScreenAnimatedIcon">@android:color/transparent</item>
+  </style>
+</resources>

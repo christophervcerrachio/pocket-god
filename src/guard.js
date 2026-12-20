@@ -16,7 +16,8 @@
  *
  * Not started 8 seconds after the page was read, or an error before it started that it doesn't get past within 2
  * seconds: a notice says so, and offers to try again or to open without the 3D scene, with what went wrong a tap away;
- * the app is told ({failed: true}), so it doesn't step in itself. The notice has the app's own look, and needs
+ * the app is told ({failed: true}), so it doesn't step in itself, and the launch picture (launch.js, 0.0.32), should it
+ * still show, goes at once. The notice has the app's own look, and needs
  * nothing else of the page's to have run: the scene's sky and checkered floor, drawn here as the scene draws them
  * (without WebGL, which may be what failed), the ring as the scene draws it at rest (ring.js: pictures), and a glass
  * card; the stylesheet's colours where it came, else the same colours written here.
@@ -149,6 +150,7 @@
     if (boot.ok || notice || !document.body) return;
     boot.failed = true;
     tell({ failed: true });
+    try { if (window.PG_LAUNCH) window.PG_LAUNCH.away('notice'); } catch (e) { /* (0.0.32: the launch picture, gone at once) */ }
     var safe = boot.safe === 'no-scene';
     notice = el('div', 'pgb');
     notice.setAttribute('role', 'alert');

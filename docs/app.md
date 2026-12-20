@@ -1,7 +1,7 @@
 # The app
 
-One page (`src/index.html`, `style.css`, `palettes.js`, `swatches.js`, `scene.js`, `app.js`; plain JavaScript, no
-libraries), built into
+One page (`src/index.html`, `style.css`, `palettes.js`, `launch.js`, `swatches.js`, `scene.js`, `app.js`; plain
+JavaScript, no libraries), built into
 one file (`dist/index.html`) that the iPhone app and the Android app (`android.md`) carry and open as if from
 the computer's address. Everything it asks for goes to that address: PocketGod's door at `/pocket-god`
 (`pc-side.md`), or an endpoint added on the phone. The look: `design.md`.
@@ -197,6 +197,42 @@ own notice, and with no crash or memory report on the phone. Nothing the page us
 - **The paperclip** (0.0.6): a photo (4 at most) or a text file (6 at most, 300 kB each, UTF-8) with a message; a
   file went in the message as `[File: <name>]` and its text in a fenced block. 0.0.17: any kind, size and number
   (below, "What goes with a message").
+
+## In 0.0.32
+
+The start: why a blank screen with a back button showed before the first screen, and a launch picture in its place.
+
+- **Why there was a blank screen with a back button.** The page opened on the chats, shimmering while it asked the
+  computer for them; once the computer answered (a second or more over Tailscale), it opened the chat that was open
+  when the app was left (`pg.open`), with no slide, and asked for that chat's messages. Until they came the chat showed
+  "< Chats" at its top left, its title, the box, and faint shimmering bubbles: on the phone, a blank screen with a back
+  button. Before the page, the phones showed their own plain screens: the iPhone's white with the phone in light mode,
+  then the window's black; Android 12 and newer the app's icon on theirs.
+- **The launch picture** (`#launch`, the body's first element; `src/launch.js` in the head; `style.css`, "The launch
+  picture"; `design.md`): the app's ring put together in the palette's colours from the page's first frame, before its
+  code has run: the sky comes up, a spark draws the ring round, the heart drops into it, lands and lights (2.45 s). It
+  holds until the first screen is complete (`PG_LAUNCH.ready()`, below) and, with the 3D world as the background, until
+  the scene has drawn its first frame; at most 4 s once it has played, the heart's glow breathing meanwhile. Then the
+  ring grows to 1.06 as it fades into the sky, and the sky lifts (0.48 s). While it shows it takes the taps (it covers
+  the page), Back (`pgBack` answers yes and does nothing) and the keys.
+- **The first screen, whole, under it** (`begin()`): the computer's first answer is waited for (a moment's drop is tried
+  again soon, `lookHelper`), then the chat open when the app was left is opened again with its messages drawn
+  (`openChat` gives a promise of them), or the chats are drawn; only then may the picture go. Once it has gone, the page
+  stays where it is: a chat is never opened over the screen you are on. Connect and the welcome are ready at once.
+- **Nothing heavy while it moves:** the 3D scene is made (its shaders built, its frames drawn) only once the picture has
+  played (`LAUNCH.afterPlayed`, `sceneShown`), under it; a still background needs nothing.
+- **Once a session** (`sessionStorage` `pg.opened`): opened again in the same session (a reload, Try again), the ring
+  shows whole and still until the first screen is ready, then fades without growing. With Reduce Motion, as everywhere
+  in the app, nothing of it moves: whole from the first frame, gone at once.
+- **It never stays:** the start notice (`guard.js`) takes it away at once (`PG_LAUNCH.away('notice')`); should
+  `launch.js` not run, `html.launching` is never set and the page opens without it, as before.
+- **The phones' own launch screens are black**, as the picture starts: the iPhone's dark always (`UIUserInterfaceStyle`
+  `Dark` in its Info.plist: `build.md`), Android's window black and its own launch screen on Android 12 and newer black
+  with no icon (`android.md`).
+- **The start log** (the iPhone's): "launch picture: played (2.5 s)", then "launch picture: the first screen is ready;
+  going at 2.7 s" (or "waited 4 s for the first screen", or "notice").
+- `window.PG_LAUNCH` (`launch.js`): `{showing, again, still, played, going, gone, why, at, need(name), met(name),
+  ready(), afterPlayed(fn), onGone(fn), covering(), away(), look()}`.
 
 ## In 0.0.31
 
@@ -794,5 +830,5 @@ or waiting, when you left it), `back` (the background: `3d`, `rest`, `picture`, 
 `power` (0.0.19 to 0.0.30, Power saving's switch: carried into `back` once in 0.0.31, `rest` when it was on with the
 3D world, and `false` from then), `deleting` (0.0.24: chats deleted here that
 their agent on the computer is still to delete, `[{ep, chat, title, at}]`, 200 at most). Storage that fails keeps them in memory
-only. A new version installed over the old one keeps all of it (the app's own data); a new computer address starts
+only. For the page's session only (`sessionStorage`, 0.0.32): `pg.opened`, the launch picture has played. A new version installed over the old one keeps all of it (the app's own data); a new computer address starts
 afresh, as another address's storage.

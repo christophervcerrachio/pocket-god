@@ -312,6 +312,10 @@
     // Where the scene can't be drawn: its sky, as a gradient.
     const fb = wo.floorB || wo.floorA;
     out['--sky'] = `linear-gradient(180deg, ${hex(shown(wo.skyTop))}, ${hex(shown(wo.skyMid))} 45%, ${hex(shown(wo.skyHor))} 72%, ${hex(shown(wo.floorA.map((v, i) => (v + fb[i]) / 2)))})`;
+    // (0.0.32) The launch picture's sky: the world's, top to horizon, as the Gradient background draws it (swatch()).
+    out['--l-top'] = hex(shown(p.world.skyTop));
+    out['--l-mid'] = hex(shown(p.world.skyMid));
+    out['--l-hor'] = hex(shown(p.world.skyHor));
     return out;
   }
   const block = (o) => Object.entries(o).map(([k, v]) => `  ${k}: ${v};`).join('\n');

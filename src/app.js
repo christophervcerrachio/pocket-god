@@ -25,6 +25,11 @@ const SETUP = location.hostname === 'pocketgod.invalid';      // (the app, opene
 const BOOT = window.PG_BOOT || { errors: [], safe: null, done() {}, note() {}, log() {} };
 const say = (text) => { try { if (BOOT.log) BOOT.log(text); } catch { /* (only words for the app's start log) */ } };
 const SAFE = BOOT.safe === 'no-scene';
+// (0.0.32) The launch picture (launch.js): it goes once the first screen is complete (ready) and, with the 3D world as
+// the background, the scene has drawn its first frame (need, met); the scene is made only once it has played. Without
+// it (launch.js didn't run), the page opens as before.
+const LAUNCH = window.PG_LAUNCH || { played: true, going: true, gone: true, need() {}, met() {}, ready() {}, afterPlayed(f) { f(); },
+  onGone(f) { f(); }, covering: () => false, away() {}, look: () => ({}) };
 const IOS = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.pocketgod);
 // The phone the app was built for, as the iPhone or Android app tells it before the page runs (devices.json, at the
 // build): {model, system, tier}. Shown in Settings (the 3D scene is drawn the same way on every phone: DRAW).
@@ -213,7 +218,7 @@ tellSaving();
 let SCENE_HELD = false;
 function makeScene() { return (() => {
   const none = { state() {}, wake() {}, palette() {}, look() { return {}; } };
-  const off = (why) => { document.documentElement.classList.add('no-scene'); say(`3D scene off${why ? ': ' + why : ''}`); if (why) BOOT.errors.push(why); return none; };
+  const off = (why) => { document.documentElement.classList.add('no-scene'); say(`3D scene off${why ? ': ' + why : ''}`); if (why) BOOT.errors.push(why); LAUNCH.met('scene'); return none; };
   if (SAFE) return off();
   const canvas = $('scene');
   let gl = null;
@@ -432,7 +437,7 @@ function makeScene() { return (() => {
         if (changing) { R.trace('live', f); dirty = false; }      // (the picture: drawn again only when it changes)
         if (R.pics.live) { R.show(R.pics.live, f, particlesOn() ? partTime(now) : 0, cw, ch); drawn++; }
       } catch (e) { broken = true; off(`The 3D scene stopped drawing: ${(e && e.message) || e}`); return; }
-      if (!firstShown) { firstShown = true; say(`3D scene: first frame, ${cw} x ${ch} on the screen`); }
+      if (!firstShown) { firstShown = true; say(`3D scene: first frame, ${cw} x ${ch} on the screen`); LAUNCH.met('scene'); }
       if (changing || particlesMove()) { asked = true; requestAnimationFrame(frame); }    // (else it rests until asked)
     }
     function go() { if (!asked) { asked = true; requestAnimationFrame(frame); } }
@@ -534,9 +539,18 @@ function drawBacks() {
   $('backs-foot').textContent = { '3d': 'Drawn live, turning with the phone.', rest: 'It rests while you hold the phone still, however it is tilted, and turns as you tilt it.' }[BACK]
     || 'Still: nothing is drawn frame by frame, and the phone\'s motion isn\'t read.';
 }
+let sceneWaits = false;
 function sceneShown(on) {                           // (the 3D background chosen, or a still one)
   SCENE_HELD = !on;
   if (!on) return;
+  if (!realScene && !SAFE && !LAUNCH.played) {      // (0.0.32: nothing heavy while the launch picture moves: the scene
+    if (!sceneWaits) {                              //  is made once it has played, and drawn under it before it goes)
+      sceneWaits = true;
+      LAUNCH.need('scene');
+      LAUNCH.afterPlayed(() => { sceneWaits = false; if (SCENE_HELD) LAUNCH.met('scene'); else sceneShown(true); });
+    }
+    return;
+  }
   if (!realScene) { realScene = makeScene(); if (moodNow) realScene.state(moodNow); }
   if (realScene.resume) realScene.resume();
 }
@@ -928,6 +942,7 @@ for (const b of document.querySelectorAll('[data-back]')) b.onclick = () => pop(
    view, which the page doesn't see): a sheet put away, else a screen back. False on the first screen with no sheet:
    Android then sends PocketGod to the background, as before. */
 window.pgBack = () => {
+  if (LAUNCH.covering()) return true;              // (0.0.32: the launch picture takes it, as it takes taps)
   if (sheet) { closeSheet(); return true; }
   if (screens.length > 1) { pop(); return true; }
   return false;
@@ -2318,11 +2333,10 @@ function openChat(epId, chatId, title, still) {
   if (draft && draft.ep === epId && draft.chat === chatId) { box.value = draft.text; grow(); store.set('draft', null); }
   const kept = drafts[`${epId} ${chatId}`];
   if (kept) { delete drafts[`${epId} ${chatId}`]; atts = kept.filter((a) => !a.gone); drawAtts(); }
-  if (ep.kind === 'chat') drawHere();
-  else if (chatId) {
-    loading(true);
-    loadAgentChat(chatId).then(() => { loading(false); if (live && live.chat === chatId) { live.seq = -1; checkRun(); } });
-  }
+  if (ep.kind === 'chat') { drawHere(); return Promise.resolve(); }
+  if (!chatId) return Promise.resolve();
+  loading(true);
+  return loadAgentChat(chatId).then(() => { loading(false); if (live && live.chat === chatId) { live.seq = -1; checkRun(); } });
 }
 /* While a chat's history comes: a few shimmering bubbles where it will be. */
 function loading(on) {
@@ -5320,14 +5334,27 @@ window.pgPair = pgPair;
 
 // ---- start
 
+/* (0.0.32) The first screen is made whole under the launch picture: the computer's first answer (a moment's drop is
+   tried again soon: waited for while the picture covers the page), then the chat open when the app was left, opened
+   again with its messages drawn, or the chats; then the picture may go. Once it has gone, the page stays where it is:
+   no chat is opened over the screen you are on. */
 function begin() {
   skeleton();
   (async () => {
-    await lookHelper();
-    await lookMine();
-    const open = store.get('open', null);
-    if (open && endpoint(open.ep) && !deletingNow(open.ep, open.chat)) openChat(open.ep, open.chat, open.title, true);
-    drawChats();
+    try {
+      await lookHelper();
+      while (!looked && LAUNCH.covering()) await new Promise((done) => setTimeout(done, 200));
+      await lookMine();
+      const open = store.get('open', null);
+      let first = null;
+      if (open && (LAUNCH.covering() || !window.PG_LAUNCH) && endpoint(open.ep) && !deletingNow(open.ep, open.chat)) first = openChat(open.ep, open.chat, open.title, true);
+      drawChats();
+      if (first) await first;
+    } catch (e) {
+      say(`the first screen: ${(e && e.message) || e}`);
+    } finally {
+      LAUNCH.ready();
+    }
   })();
   setInterval(lookHelper, 15000);
   setInterval(lookMine, 30000);
@@ -5335,8 +5362,8 @@ function begin() {
 }
 fit();
 say(`palette ${PAL.current()}; first screen: ${SETUP ? 'the computer\'s address' : onboarding ? 'welcome' : 'chats'}`);
-if (SETUP) setup();
-else if (onboarding) onboard();
+if (SETUP) { setup(); LAUNCH.ready(); }
+else if (onboarding) { onboard(); LAUNCH.ready(); }
 else { $('setup').hidden = true; begin(); }
 if (window.PG_PAIR) pgPair(window.PG_PAIR);     // (the Android app gives it as the page opens; the iPhone app, after)
 BOOT.done();                                    // (started: guard.js tells the app, two frames on)

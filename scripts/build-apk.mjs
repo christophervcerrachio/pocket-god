@@ -10,7 +10,8 @@
  *
  * It is built with the Android SDK's own tools: aapt2 (or aapt) for the manifest and resources, javac (a JDK) for the
  * classes, d8 (or dx) to make them Android's, then zipalign and apksigner; against an android.jar of Android 6 (API 23)
- * or newer. Each is found where ANDROID_JAR, AAPT, D8, ZIPALIGN, APKSIGNER, JAVAC or KEYTOOL says, else in the Android
+ * or newer (an older one than Android 12's is given the two attributes of Android 12's own launch screen: launchShim).
+ * Each is found where ANDROID_JAR, AAPT, D8, ZIPALIGN, APKSIGNER, JAVAC or KEYTOOL says, else in the Android
  * SDK (ANDROID_HOME or ANDROID_SDK_ROOT, or where Android Studio puts it: its newest build-tools and platform), else on
  * the PATH (JAVA_HOME for the JDK's).
  *
@@ -258,6 +259,32 @@ function withFile(archive, name, data) {
   return Buffer.concat([files, local, nameBytes, packed, newDirectory, record]);
 }
 
+/**
+ * (0.0.32) Android 12 and newer show a launch screen of their own before the app has drawn anything: res/values-v31 makes
+ * it plain black, with no icon on it, as the iPhone's own is, by two attributes Android 12 (API 31) added. An older
+ * platform's android.jar (Debian's SDK has Android 6's, which its aapt2 reads; Android 16's table is newer than that
+ * aapt2 can read) hasn't them, so aapt2 is given them in a table of their own: the platform's (package android, 0x01),
+ * public, with the numbers android.R.attr gives them since Android 12. The .apk's resources then come out as linked
+ * against Android 12's. With a platform that has them (android.R.attr names them), nothing is added.
+ */
+const SPLASH = [['windowSplashScreenBackground', 'color', '0x0101062c'], ['windowSplashScreenAnimatedIcon', 'reference', '0x0101062d']];
+function launchShim(folder) {
+  let named = null;
+  try { named = unzipEntry(readFileSync(jar), 'android/R$attr.class'); } catch { named = null; }
+  if (named && named.includes(Buffer.from(SPLASH[0][0]))) return [];
+  if (!tools.aapt2) { console.error(`${jar} is older than Android 12's, and only aapt2 can be given Android 12's launch screen beside it.`); process.exit(1); }
+  const res = join(folder, 'res', 'values');
+  mkdirSync(res, { recursive: true });
+  writeFileSync(join(res, 'attrs.xml'), `<resources>\n${SPLASH.map(([name, format]) => `  <attr name="${name}" format="${format}" />`).join('\n')}\n</resources>\n`);
+  writeFileSync(join(res, 'public.xml'), `<resources>\n${SPLASH.map(([name, , id]) => `  <public type="attr" name="${name}" id="${id}" />`).join('\n')}\n</resources>\n`);
+  writeFileSync(join(folder, 'AndroidManifest.xml'), '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="android" />\n');
+  const compiled = join(folder, 'res.zip');
+  const table = join(folder, 'android-12-launch.apk');
+  run(tools.aapt2, ['compile', '--dir', join(folder, 'res'), '-o', compiled]);
+  run(tools.aapt2, ['link', '-o', table, '--manifest', join(folder, 'AndroidManifest.xml'), compiled]);
+  return ['-I', table];
+}
+
 const work = mkdtempSync(join(tmpdir(), 'pocket-god-apk-'));
 try {
   const assets = join(work, 'assets');
@@ -283,8 +310,10 @@ try {
     // (aapt2 keeps resources.arsc uncompressed, as Android 11 and newer want it)
     const compiled = join(work, 'res.zip');
     run(tools.aapt2, ['compile', '--dir', res, '-o', compiled]);
-    run(tools.aapt2, ['link', '-o', base, '-I', jar, '--manifest', manifest, '-A', assets, ...numbers, compiled]);
+    const shim = launchShim(join(work, 'android-12'));
+    run(tools.aapt2, ['link', '-o', base, '-I', jar, ...shim, '--manifest', manifest, '-A', assets, ...numbers, compiled]);
   } else {
+    launchShim(join(work, 'android-12'));          // (stops, with an older platform: aapt can't be given them)
     run(tools.aapt, ['package', '-f', '-M', manifest, '-S', res, '-A', assets, '-I', jar, '-F', base, '-0', 'arsc', ...numbers]);
   }
 

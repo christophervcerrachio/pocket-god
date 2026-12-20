@@ -21,7 +21,8 @@
  *
  * Not started 8 seconds after the page was read, or an error before it started that it doesn't get past within 2
  * seconds: a notice says so, and offers to try again or to open without the 3D scene, with what went wrong a tap away;
- * the app is told ({failed: true}), so it doesn't step in itself. The notice has the app's own look, and needs
+ * the app is told ({failed: true}), so it doesn't step in itself, and the launch picture (launch.js, 0.0.32), should it
+ * still show, goes at once. The notice has the app's own look, and needs
  * nothing else of the page's to have run: the scene's sky and checkered floor, drawn here as the scene draws them
  * (without WebGL, which may be what failed), the ring as the scene draws it at rest (ring.js: pictures), and a glass
  * card; the stylesheet's colours where it came, else the same colours written here.
@@ -154,6 +155,7 @@
     if (boot.ok || notice || !document.body) return;
     boot.failed = true;
     tell({ failed: true });
+    try { if (window.PG_LAUNCH) window.PG_LAUNCH.away('notice'); } catch (e) { /* (0.0.32: the launch picture, gone at once) */ }
     var safe = boot.safe === 'no-scene';
     notice = el('div', 'pgb');
     notice.setAttribute('role', 'alert');
@@ -334,6 +336,85 @@ html.still-back #still { display: block; }
   animation: still-breathe 8s ease-in-out infinite; will-change: opacity; }
 @keyframes still-breathe { 50% { opacity: .25; } }
 @media (prefers-reduced-motion: reduce) { #still[data-kind="glow"]::after { animation: none; } }
+/* (0.0.32) The launch picture (#launch, src/launch.js; docs/design.md, "The launch picture"): the app's ring put
+   together in the palette's colours while the page starts, from its first frame. Each part is a layer of its own moved
+   by transform and opacity alone, so the phone moves it without drawing it again, however busy the page is. A part's
+   own style is where it ends, its animation brings it there; shown again in a session (html.launch-again), nothing
+   moves. From its first frame: the sky comes up (0 to 0.52 s) and the dusk rises (0.15 to 1.05); a spark draws the ring
+   round (0.3 to 1.3: two halves, each a half ring turned in under its own edge), and the ring glows as it closes (1.26);
+   the heart drops in (1.25 to 1.61), lands, lights (to 2.31) and sends out a ripple (1.63 to 2.45). Played at 2.45 s;
+   should the first screen not be ready yet, the heart's glow breathes (1.6 s each way) while the picture waits.
+   Going: the ring grows to 1.06 as it fades into the sky (0.22 s), then the sky lifts (0.3 s, from 0.18 s), so the ring
+   never crosses the words of the screen coming up under it; shown again, the ring fades (0.2 s) without growing, then
+   the sky. With Reduce Motion, still and whole from the first frame, and gone at once. */
+#launch { display: none; }
+html.launching #launch { display: block; position: fixed; inset: 0; z-index: 100; overflow: hidden; background: #000;
+  --lz: min(280px, 70vw); --lt: calc(var(--lz) * .056); animation: launch-played 2450ms linear both; }
+.launch-sky, .launch-dusk, .launch-zoom { position: absolute; inset: 0; }
+.launch-sky { background: linear-gradient(180deg, var(--l-top, #212a4d), var(--l-mid, #5b4d89) 58%);
+  animation: launch-in 520ms cubic-bezier(.3, 0, .2, 1) both; }
+.launch-dusk { background: linear-gradient(180deg, transparent 58%, var(--l-hor, #daa462));
+  animation: launch-dusk 900ms cubic-bezier(.2, .7, .3, 1) 150ms both; }
+.launch-zoom { transform-origin: 50% 44%; }
+.launch-art { position: absolute; left: 50%; top: 44%; width: var(--lz); height: var(--lz); margin: calc(var(--lz) / -2) 0 0 calc(var(--lz) / -2); }
+.launch-art div { position: absolute; }
+.launch-halo, .launch-ring, .launch-spin, .launch-ripple { left: 19%; top: 19%; width: 62%; height: 62%; border-radius: 50%; }
+.launch-ring { border: var(--lt) solid var(--tint); animation: launch-in 1ms linear 1290ms both; }
+.launch-halo { border: var(--lt) solid transparent; opacity: .75;
+  box-shadow: 0 0 calc(var(--lz) * .09) calc(var(--lz) * .012) var(--tint-glow), inset 0 0 calc(var(--lz) * .09) calc(var(--lz) * .012) var(--tint-glow);
+  animation: launch-halo 900ms ease-out 1260ms both; }
+.launch-half { top: 19%; width: 31%; height: 62%; overflow: hidden; opacity: 0; }
+/* The halves overlap by a point either side of the middle line (on a screen whose middle falls between the phone's
+   pixels, two halves meeting edge to edge leave a hairline between them). Each is drawn only while it moves: the right
+   from 0.35 s, once it has turned a degree, the left from 0.8 s; waiting, a half ring has its ends on the middle line,
+   and a sliver of each would show in the other half. At 1.29 s, as the spark closes it, the whole ring takes their
+   place (over them, which go at 1.31 s): one circle, its edge the same all round. */
+.launch-r { left: calc(50% - 1px); width: calc(31% + 1px); animation: launch-shown 960ms linear 350ms; }
+.launch-l { left: 19%; width: calc(31% + 1px); animation: launch-shown 510ms linear 800ms; }
+.launch-arc { top: 0; width: calc(var(--lz) * .62); height: calc(var(--lz) * .62); border-radius: 50%; border: var(--lt) solid transparent;
+  border-top-color: var(--tint); border-right-color: var(--tint); }
+.launch-r .launch-arc { right: 0; transform: rotate(45deg); animation: launch-arc-r 1000ms 300ms both; }
+.launch-l .launch-arc { left: 0; transform: rotate(225deg); animation: launch-arc-l 1000ms 300ms both; }
+.launch-spin { transform: rotate(360deg); animation: launch-orbit 1000ms 300ms both; }
+.launch-spark { left: 50%; top: calc(var(--lt) / 2); width: calc(var(--lz) * .11); height: calc(var(--lz) * .11);
+  margin: calc(var(--lz) * -.055) 0 0 calc(var(--lz) * -.055); border-radius: 50%; opacity: 0;
+  background: radial-gradient(circle, #fff 0, #fff 16%, var(--tint) 38%, transparent 70%); animation: launch-spark 1150ms linear 280ms both; }
+.launch-ripple { border: calc(var(--lz) * .012) solid var(--tint); opacity: 0; animation: launch-ripple 820ms cubic-bezier(.2, .6, .35, 1) 1630ms forwards; }
+.launch-drop { left: 42.5%; top: 42.5%; width: 15%; height: 15%; animation: launch-fall 360ms cubic-bezier(.33, 0, .67, .33) 1250ms both; }
+.launch-heart { inset: 0; transform-origin: 50% 80%; animation: launch-land 440ms 1610ms both; }
+.launch-glow { left: -95%; top: -95%; width: 290%; height: 290%; border-radius: 50%;
+  background: radial-gradient(circle, var(--tint-glow) 0, transparent 68%);
+  animation: launch-bloom 700ms ease-out 1610ms both, launch-breathe 1600ms ease-in-out 2450ms infinite alternate; }
+.launch-core { inset: 0; border-radius: 50%; background: radial-gradient(circle at 42% 38%, #fff 0, #fff7e8 34%, var(--tint) 100%);
+  box-shadow: 0 0 calc(var(--lz) * .05) var(--tint); }
+html.launch-going #launch { pointer-events: none; animation: launch-go 300ms cubic-bezier(.4, 0, .2, 1) 180ms forwards; }
+html.launch-going .launch-zoom { animation: launch-grow 220ms cubic-bezier(.4, 0, 1, 1) forwards; }
+html.launch-again .launch-sky, html.launch-again .launch-dusk, html.launch-again .launch-art div { animation: none; }
+html.launch-going.launch-again .launch-zoom { animation: launch-go 200ms ease-in forwards; }
+@keyframes launch-played { from { opacity: 1; } to { opacity: 1; } }
+@keyframes launch-in { from { opacity: 0; } }
+@keyframes launch-shown { from, to { opacity: 1; } }
+@keyframes launch-dusk { from { opacity: 0; transform: translateY(24%); } }
+@keyframes launch-arc-r { 0% { transform: rotate(-135deg); animation-timing-function: cubic-bezier(.5, 0, .75, .5); } 50%, 100% { transform: rotate(45deg); } }
+@keyframes launch-arc-l { 0%, 50% { transform: rotate(45deg); animation-timing-function: cubic-bezier(.25, .5, .5, 1); } 100% { transform: rotate(225deg); } }
+@keyframes launch-orbit { 0% { transform: rotate(0deg); animation-timing-function: cubic-bezier(.5, 0, .75, .5); }
+  50% { transform: rotate(180deg); animation-timing-function: cubic-bezier(.25, .5, .5, 1); } 100% { transform: rotate(360deg); } }
+@keyframes launch-spark { 0% { opacity: 0; transform: scale(0); } 6% { opacity: 1; transform: scale(1.3); } 14% { transform: none; }
+  86% { opacity: 1; transform: none; } 100% { opacity: 0; transform: scale(1.8); } }
+@keyframes launch-halo { 0% { opacity: 0; } 14% { opacity: 1; } }
+@keyframes launch-fall { 0% { opacity: 0; transform: translateY(-600%); } 16% { opacity: 1; } 100% { opacity: 1; transform: none; } }
+@keyframes launch-land { 0% { transform: none; animation-timing-function: ease-out; } 12% { transform: scale(1.24, .76); animation-timing-function: ease-in-out; }
+  45% { transform: scale(.9, 1.1); animation-timing-function: ease-in-out; } 75% { transform: scale(1.04, .97); animation-timing-function: ease-in-out; } 100% { transform: none; } }
+@keyframes launch-bloom { 0% { opacity: 0; transform: scale(.35); } 30% { opacity: 1; transform: scale(1.12); } 100% { opacity: 1; transform: none; } }
+@keyframes launch-breathe { from { opacity: 1; transform: none; } to { opacity: .45; transform: scale(.88); } }
+@keyframes launch-ripple { 0% { opacity: .85; transform: scale(.24); } 100% { opacity: 0; transform: scale(1.7); } }
+@keyframes launch-go { to { opacity: 0; } }
+@keyframes launch-grow { to { transform: scale(1.06); opacity: 0; } }
+/* Reduce Motion: as everywhere in the app ("With Reduce Motion", below: animations take no time), each part is where
+   it ends from the first frame, the ring whole and still (launch.js counts it played at once), and it goes at once. */
+@media (prefers-reduced-motion: reduce) {
+  .launch-half, .launch-spin, .launch-ripple { display: none; }
+}
 .back-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 8px 16px; }
 .back-row + .back-row { border-top: .5px solid var(--sep, rgb(128 128 128 / .3)); }
 .back-row .back-art { width: 34px; height: 34px; border-radius: 8px; flex: none; background: var(--fill2); background-size: cover; background-position: center; }
@@ -1634,6 +1715,10 @@ body.sheet-up .screen *, body.sheet-up .screen *::before, body.sheet-up .screen 
     // Where the scene can't be drawn: its sky, as a gradient.
     const fb = wo.floorB || wo.floorA;
     out['--sky'] = `linear-gradient(180deg, ${hex(shown(wo.skyTop))}, ${hex(shown(wo.skyMid))} 45%, ${hex(shown(wo.skyHor))} 72%, ${hex(shown(wo.floorA.map((v, i) => (v + fb[i]) / 2)))})`;
+    // (0.0.32) The launch picture's sky: the world's, top to horizon, as the Gradient background draws it (swatch()).
+    out['--l-top'] = hex(shown(p.world.skyTop));
+    out['--l-mid'] = hex(shown(p.world.skyMid));
+    out['--l-hor'] = hex(shown(p.world.skyHor));
     return out;
   }
   const block = (o) => Object.entries(o).map(([k, v]) => `  ${k}: ${v};`).join('\n');
@@ -1681,8 +1766,146 @@ body.sheet-up .screen *, body.sheet-up .screen *::before, body.sheet-up .screen 
   window.PG_PALETTES = { list: P, get, current: () => now, apply, css, scene, swatch, contrast, toLch, toRgb, vars };
 })();
 </script>
+<script>
+'use strict';
+/*
+ * (0.0.32) The launch picture: index.html's #launch, the first thing in the page's body. The app's ring is put together
+ * on the screen in the palette's colours while the page starts: the sky comes up out of the dark, the ring is drawn
+ * round by a spark, the heart drops into it, lands and lights. Its parts are drawn and moved by the stylesheet alone
+ * (style.css, "The launch picture"), each a layer of its own moved by transform and opacity, so the phone moves them
+ * without drawing them again however busy the page is, from the page's first frame, before its code has run. This
+ * script says when it goes (docs/design.md, "The launch picture"; docs/app.md, "In 0.0.32").
+ *
+ * It plays (PLAYED ms from its first frame), then holds still until the first screen is complete: app.js says so
+ * (ready()) once the computer has answered and the screen the app opens on is drawn whole (the chat open when the app
+ * was left, with its messages, or the chats, or Connect), and, with the 3D world as the background, once the scene has
+ * drawn its first frame (need('scene'), met('scene')). It waits at most WAIT_AT_MOST once it has played, the heart's
+ * glow breathing meanwhile (a wait shows). Two frames after, it goes: the ring grows to 1.06 as it fades into the sky,
+ * then the sky lifts (0.48 s in all; shown again, the ring fades without growing). Until it starts to go it covers the
+ * page, so it takes the taps, and it takes the keys meant for the page.
+ *
+ * Nothing heavy begins while it moves: the 3D scene is made only once it has played (afterPlayed), and drawn under it.
+ * Once a session (sessionStorage pg.opened): opened again in the same session (a reload), the ring shows complete and
+ * still until the first screen is ready. With Reduce Motion, as everywhere in the app (its animations take no time:
+ * style.css), the ring is whole and still from the first frame, counted played at once, and it goes at once. It shows only while html.launching is set, by this script: should this script
+ * fail, there is no picture and the page opens as before. The start notice (guard.js) takes it away at once (away()).
+ *
+ * window.PG_LAUNCH: {showing, again, still, played, going, gone, why, at, need(name), met(name), ready(), afterPlayed(fn),
+ *   onGone(fn), covering(), away(), look()}
+ *   at    when (ms since this script ran): played, going, gone
+ *   why   why it went: 'ready' (the first screen was), 'waited' (WAIT_AT_MOST passed), 'notice' (guard.js), 'away'
+ */
+(function () {
+  var PLAYED = 2450, WAIT_AT_MOST = 4000, ONCE = 'pg.opened';
+  var root = document.documentElement;
+  var clock = function () { return window.performance && performance.now ? performance.now() : Date.now(); };
+  var t0 = clock();
+  var L = { showing: true, again: false, still: false, played: false, going: false, gone: false, why: '', at: {} };
+  var needs = { screen: true }, after = [], gone = [], waiting = 0, asked = false;
+  window.PG_LAUNCH = L;
+  function log(text) { try { if (window.PG_BOOT && window.PG_BOOT.log) window.PG_BOOT.log('launch picture: ' + text); } catch (e) { /* words only */ } }
+  function run(list) {
+    var fns = list.splice(0, list.length);
+    for (var i = 0; i < fns.length; i++) { try { fns[i](); } catch (e) { log('a step after it failed: ' + (e && e.message)); } }
+  }
+
+  try { L.again = sessionStorage.getItem(ONCE) === '1'; sessionStorage.setItem(ONCE, '1'); } catch (e) { L.again = false; }
+  var calm = false;
+  try { calm = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { calm = false; }
+  L.still = L.again || calm;                     // (nothing of it moves: counted played at once)
+  root.classList.add('launching');
+  if (L.again) root.classList.add('launch-again');
+
+  // The keys meant for the page, held while it shows (taps it takes by covering the page).
+  var KEYS = ['keydown', 'keypress', 'keyup'];
+  function held(e) { if (!L.going) { e.preventDefault(); e.stopImmediatePropagation(); } }
+  for (var k = 0; k < KEYS.length; k++) window.addEventListener(KEYS[k], held, true);
+  function letGo() { for (var i = 0; i < KEYS.length; i++) window.removeEventListener(KEYS[i], held, true); }
+
+  function end() {
+    if (L.gone) return;
+    var el = document.getElementById('launch');
+    if (el && el.parentNode) el.parentNode.removeChild(el);
+    root.classList.remove('launching');
+    root.classList.remove('launch-going');
+    root.classList.remove('launch-again');
+    L.showing = false;
+    L.gone = true;
+    L.at.gone = Math.round(clock() - t0);
+    run(gone);
+  }
+  function go(why) {
+    if (L.going) return;
+    L.going = true;
+    L.why = why;
+    L.at.going = Math.round(clock() - t0);
+    clearTimeout(waiting);
+    letGo();
+    log((why === 'ready' ? 'the first screen is ready' : why === 'waited' ? 'waited ' + WAIT_AT_MOST / 1000 + ' s for the first screen' : why) +
+      '; going at ' + (L.at.going / 1000).toFixed(1) + ' s');
+    var el = document.getElementById('launch');
+    if (!el || why === 'notice' || why === 'away') { end(); return; }
+    root.classList.add('launch-going');
+    el.addEventListener('animationend', function (e) { if (e.target === el && e.animationName === 'launch-go') end(); });
+    setTimeout(end, 900);                         // (should the end of its fade not be heard)
+  }
+  function check() {
+    if (!L.played || L.going || asked) return;
+    for (var name in needs) if (needs[name]) return;
+    asked = true;
+    // Two frames more, so that what was drawn under it is on the screen before it fades.
+    var next = window.requestAnimationFrame || function (f) { return setTimeout(f, 16); };
+    next(function () { next(function () { go('ready'); }); });
+  }
+  function played() {
+    if (L.played) return;
+    L.played = true;
+    L.at.played = Math.round(clock() - t0);
+    if (!L.still) log('played (' + (L.at.played / 1000).toFixed(1) + ' s)');
+    run(after);
+    if (!L.going) waiting = setTimeout(function () { go('waited'); }, WAIT_AT_MOST);
+    check();
+  }
+  // Played: its own clock (the end of #launch's launch-played, from its first frame), or at once when nothing of it moves;
+  // a timer besides, should that end not be heard.
+  if (L.still) played();
+  else {
+    document.addEventListener('animationend', function (e) { if (e.animationName === 'launch-played') played(); }, true);
+    setTimeout(played, PLAYED + 1500);
+  }
+
+  L.need = function (name) { if (!L.going) needs[name] = true; };
+  L.met = function (name) { if (needs[name]) { needs[name] = false; check(); } };
+  L.ready = function () { L.met('screen'); };
+  L.afterPlayed = function (fn) { if (L.played) fn(); else after.push(fn); };
+  L.onGone = function (fn) { if (L.gone) fn(); else gone.push(fn); };
+  L.covering = function () { return L.showing && !L.going; };
+  L.away = function (why) { go(why || 'away'); };
+  L.look = function () {
+    var open = [];
+    for (var name in needs) if (needs[name]) open.push(name);
+    return { showing: L.showing, again: L.again, still: L.still, played: L.played, going: L.going, gone: L.gone, why: L.why, at: L.at, needs: open,
+      PLAYED: PLAYED, WAIT_AT_MOST: WAIT_AT_MOST };
+  };
+})();
+</script>
 </head>
 <body>
+<!-- (0.0.32) The launch picture: the app's ring put together in the palette's colours while the page starts; it gives
+     way once the first screen is complete (src/launch.js; style.css, "The launch picture"). -->
+<div id="launch" aria-hidden="true">
+  <div class="launch-sky"></div>
+  <div class="launch-dusk"></div>
+  <div class="launch-zoom"><div class="launch-art">
+    <div class="launch-halo"></div>
+    <div class="launch-half launch-r"><div class="launch-arc"></div></div>
+    <div class="launch-half launch-l"><div class="launch-arc"></div></div>
+    <div class="launch-ring"></div>
+    <div class="launch-spin"><div class="launch-spark"></div></div>
+    <div class="launch-ripple"></div>
+    <div class="launch-drop"><div class="launch-heart"><div class="launch-glow"></div><div class="launch-core"></div></div></div>
+  </div></div>
+</div>
 <svg class="defs" aria-hidden="true">
   <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.4M12 18.8v2.4M21.2 12h-2.4M5.2 12H2.8M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7M18.5 18.5l-1.7-1.7M7.2 7.2 5.5 5.5"/><circle cx="12" cy="12" r="6.4"/></symbol>
   <symbol id="i-compose" viewBox="0 0 24 24"><path d="M11 4H6.5A2.5 2.5 0 0 0 4 6.5v11A2.5 2.5 0 0 0 6.5 20h11a2.5 2.5 0 0 0 2.5-2.5V13"/><path d="M17.6 3.6a1.9 1.9 0 0 1 2.8 2.8L12 14.8 8.6 15.4l.6-3.4z"/></symbol>
@@ -1859,7 +2082,7 @@ body.sheet-up .screen *, body.sheet-up .screen *::before, body.sheet-up .screen 
       <p class="foot" id="phone-files-foot"></p>
       <h2 class="section">About</h2>
       <div class="group">
-        <div class="row"><span>PocketGod</span><span id="version" class="value">0.0.31</span></div>
+        <div class="row"><span>PocketGod</span><span id="version" class="value">0.0.32</span></div>
         <div class="row"><span>On the computer</span><span id="desk-version" class="value">-</span></div>
         <div class="row" id="built-row" hidden><span>Built for</span><span id="built-for" class="value"></span></div>
       </div>
@@ -9191,6 +9414,11 @@ const SETUP = location.hostname === 'pocketgod.invalid';      // (the app, opene
 const BOOT = window.PG_BOOT || { errors: [], safe: null, done() {}, note() {}, log() {} };
 const say = (text) => { try { if (BOOT.log) BOOT.log(text); } catch { /* (only words for the app's start log) */ } };
 const SAFE = BOOT.safe === 'no-scene';
+// (0.0.32) The launch picture (launch.js): it goes once the first screen is complete (ready) and, with the 3D world as
+// the background, the scene has drawn its first frame (need, met); the scene is made only once it has played. Without
+// it (launch.js didn't run), the page opens as before.
+const LAUNCH = window.PG_LAUNCH || { played: true, going: true, gone: true, need() {}, met() {}, ready() {}, afterPlayed(f) { f(); },
+  onGone(f) { f(); }, covering: () => false, away() {}, look: () => ({}) };
 const IOS = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.pocketgod);
 // The phone the app was built for, as the iPhone or Android app tells it before the page runs (devices.json, at the
 // build): {model, system, tier}. Shown in Settings (the 3D scene is drawn the same way on every phone: DRAW).
@@ -9379,7 +9607,7 @@ tellSaving();
 let SCENE_HELD = false;
 function makeScene() { return (() => {
   const none = { state() {}, wake() {}, palette() {}, look() { return {}; } };
-  const off = (why) => { document.documentElement.classList.add('no-scene'); say(`3D scene off${why ? ': ' + why : ''}`); if (why) BOOT.errors.push(why); return none; };
+  const off = (why) => { document.documentElement.classList.add('no-scene'); say(`3D scene off${why ? ': ' + why : ''}`); if (why) BOOT.errors.push(why); LAUNCH.met('scene'); return none; };
   if (SAFE) return off();
   const canvas = $('scene');
   let gl = null;
@@ -9598,7 +9826,7 @@ function makeScene() { return (() => {
         if (changing) { R.trace('live', f); dirty = false; }      // (the picture: drawn again only when it changes)
         if (R.pics.live) { R.show(R.pics.live, f, particlesOn() ? partTime(now) : 0, cw, ch); drawn++; }
       } catch (e) { broken = true; off(`The 3D scene stopped drawing: ${(e && e.message) || e}`); return; }
-      if (!firstShown) { firstShown = true; say(`3D scene: first frame, ${cw} x ${ch} on the screen`); }
+      if (!firstShown) { firstShown = true; say(`3D scene: first frame, ${cw} x ${ch} on the screen`); LAUNCH.met('scene'); }
       if (changing || particlesMove()) { asked = true; requestAnimationFrame(frame); }    // (else it rests until asked)
     }
     function go() { if (!asked) { asked = true; requestAnimationFrame(frame); } }
@@ -9700,9 +9928,18 @@ function drawBacks() {
   $('backs-foot').textContent = { '3d': 'Drawn live, turning with the phone.', rest: 'It rests while you hold the phone still, however it is tilted, and turns as you tilt it.' }[BACK]
     || 'Still: nothing is drawn frame by frame, and the phone\'s motion isn\'t read.';
 }
+let sceneWaits = false;
 function sceneShown(on) {                           // (the 3D background chosen, or a still one)
   SCENE_HELD = !on;
   if (!on) return;
+  if (!realScene && !SAFE && !LAUNCH.played) {      // (0.0.32: nothing heavy while the launch picture moves: the scene
+    if (!sceneWaits) {                              //  is made once it has played, and drawn under it before it goes)
+      sceneWaits = true;
+      LAUNCH.need('scene');
+      LAUNCH.afterPlayed(() => { sceneWaits = false; if (SCENE_HELD) LAUNCH.met('scene'); else sceneShown(true); });
+    }
+    return;
+  }
   if (!realScene) { realScene = makeScene(); if (moodNow) realScene.state(moodNow); }
   if (realScene.resume) realScene.resume();
 }
@@ -10094,6 +10331,7 @@ for (const b of document.querySelectorAll('[data-back]')) b.onclick = () => pop(
    view, which the page doesn't see): a sheet put away, else a screen back. False on the first screen with no sheet:
    Android then sends PocketGod to the background, as before. */
 window.pgBack = () => {
+  if (LAUNCH.covering()) return true;              // (0.0.32: the launch picture takes it, as it takes taps)
   if (sheet) { closeSheet(); return true; }
   if (screens.length > 1) { pop(); return true; }
   return false;
@@ -11484,11 +11722,10 @@ function openChat(epId, chatId, title, still) {
   if (draft && draft.ep === epId && draft.chat === chatId) { box.value = draft.text; grow(); store.set('draft', null); }
   const kept = drafts[`${epId} ${chatId}`];
   if (kept) { delete drafts[`${epId} ${chatId}`]; atts = kept.filter((a) => !a.gone); drawAtts(); }
-  if (ep.kind === 'chat') drawHere();
-  else if (chatId) {
-    loading(true);
-    loadAgentChat(chatId).then(() => { loading(false); if (live && live.chat === chatId) { live.seq = -1; checkRun(); } });
-  }
+  if (ep.kind === 'chat') { drawHere(); return Promise.resolve(); }
+  if (!chatId) return Promise.resolve();
+  loading(true);
+  return loadAgentChat(chatId).then(() => { loading(false); if (live && live.chat === chatId) { live.seq = -1; checkRun(); } });
 }
 /* While a chat's history comes: a few shimmering bubbles where it will be. */
 function loading(on) {
@@ -14486,14 +14723,27 @@ window.pgPair = pgPair;
 
 // ---- start
 
+/* (0.0.32) The first screen is made whole under the launch picture: the computer's first answer (a moment's drop is
+   tried again soon: waited for while the picture covers the page), then the chat open when the app was left, opened
+   again with its messages drawn, or the chats; then the picture may go. Once it has gone, the page stays where it is:
+   no chat is opened over the screen you are on. */
 function begin() {
   skeleton();
   (async () => {
-    await lookHelper();
-    await lookMine();
-    const open = store.get('open', null);
-    if (open && endpoint(open.ep) && !deletingNow(open.ep, open.chat)) openChat(open.ep, open.chat, open.title, true);
-    drawChats();
+    try {
+      await lookHelper();
+      while (!looked && LAUNCH.covering()) await new Promise((done) => setTimeout(done, 200));
+      await lookMine();
+      const open = store.get('open', null);
+      let first = null;
+      if (open && (LAUNCH.covering() || !window.PG_LAUNCH) && endpoint(open.ep) && !deletingNow(open.ep, open.chat)) first = openChat(open.ep, open.chat, open.title, true);
+      drawChats();
+      if (first) await first;
+    } catch (e) {
+      say(`the first screen: ${(e && e.message) || e}`);
+    } finally {
+      LAUNCH.ready();
+    }
   })();
   setInterval(lookHelper, 15000);
   setInterval(lookMine, 30000);
@@ -14501,8 +14751,8 @@ function begin() {
 }
 fit();
 say(`palette ${PAL.current()}; first screen: ${SETUP ? 'the computer\'s address' : onboarding ? 'welcome' : 'chats'}`);
-if (SETUP) setup();
-else if (onboarding) onboard();
+if (SETUP) { setup(); LAUNCH.ready(); }
+else if (onboarding) { onboard(); LAUNCH.ready(); }
 else { $('setup').hidden = true; begin(); }
 if (window.PG_PAIR) pgPair(window.PG_PAIR);     // (the Android app gives it as the page opens; the iPhone app, after)
 BOOT.done();                                    // (started: guard.js tells the app, two frames on)

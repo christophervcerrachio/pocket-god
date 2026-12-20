@@ -18,7 +18,8 @@ a web view. Every build has one beside the iPhone's: `dist/PocketGod-<version>.a
 | The keyboard | It covers the page's foot (the visual viewport shrinks, the page doesn't): the page lifts its sheets by as much (`--kb`, 0.0.18) | The page ends at its top (above), so nothing is under it |
 | Pairing links (0.0.18) | `pocketgod://pair?a=<computer>&c=<code>` (`CFBundleURLTypes`): the scene's `openURLContexts`, or the `URLContexts` it was opened with. The address kept, the page opened there and, once it has started, given the code: `pgPair(code)` | The same link (an intent filter for `pocketgod://pair`, the activity one task: `singleTask`, `onNewIntent`): the address kept, the page opened there with `window.PG_PAIR` set before it runs |
 | This phone's Tailscale (0.0.18) | `{net: true}`: whether a tunnel (`utun`) has one of Tailscale's addresses (100.64.0.0/10, fd7a:115c:a1e0::/48), from `getifaddrs`; answered `pgNet({tailscale})` | The same, a `tun` interface's addresses (`NetworkInterface`): no permission asked |
-| Light and dark | Dark always (0.0.14): its window held dark | Dark always (0.0.14): the app's theme is dark (`values/styles.xml`), its bars' words light; the page is dark in either mode |
+| Light and dark | Dark always (0.0.14): its window held dark; since 0.0.32 the whole app (`UIUserInterfaceStyle` `Dark`), so its own launch screen is black in light mode too | Dark always (0.0.14): the app's theme is dark (`values/styles.xml`), its bars' words light; the page is dark in either mode |
+| Before the page (0.0.32) | The system's launch screen, black, then the window's black: the page's launch picture starts from black (`app.md`) | The window's background black (`android:windowBackground`); on Android 12 and newer the phone's own launch screen black, with no icon on it (`values-v31`, `values-night-v31`: `windowSplashScreenBackground`, `windowSplashScreenAnimatedIcon`) |
 | Files for a message (the paperclip) | iOS's own menu | Android's picker (`ACTION_GET_CONTENT`), one file or several |
 | This phone's files | `phone-files.md`: On My iPhone › PocketGod (its Documents) | `phone-files.md`: PocketGod's own folder (`files/PocketGod`), a place called PocketGod in Android's Files app and file picker (`Folder.java`, a `DocumentsProvider` in the manifest, `MANAGE_DOCUMENTS`); agents write only in its Downloads, text or (0.0.24) a file of any kind sent in parts (`put`, `Files.putPart`) |
 | The phone itself (0.0.25) | `phone-files.md`, "On an iPhone": CoreLocation, CoreMotion's altimeter, UIDevice, NSURLSession, UserNotifications, the share list (`UIActivityViewController`) | `Phone.java`: `LocationManager`, `SensorManager`, `BatteryManager`, `HttpURLConnection` (plain http allowed: `usesCleartextTraffic`), notifications in a channel of its own and by an alarm for later (`Phone.Reminder`, a receiver), `ACTION_VIEW` (a file from PocketGod's place, through Android's list of apps) |
@@ -75,6 +76,13 @@ Until then, `phone_crashes` and `crashes` in the terminal say this step is missi
 
 1. `aapt2` (or `aapt`): the manifest, the theme and the icons (`android/AndroidManifest.xml`, `android/res/`), and the
    page as `assets/index.html`, into an .apk; `resources.arsc` stored uncompressed, as Android 11 and newer need.
+   (0.0.32) The theme for Android 12 and newer names two of Android 12's attributes (its launch screen's background and
+   icon). Linked against an older platform's `android.jar`, which hasn't them (the cloud's stand-in has Android 6's:
+   Debian's `aapt2` can't read Android 16's table), `aapt2` is given them in a table of their own, made by `aapt2` at the
+   build as the platform's (package `android`) and public, with the numbers `android.R.attr` gives them since Android
+   12 (`0x0101062c`, `0x0101062d`): `launchShim` in `scripts/build-apk.mjs`. The .apk's resources come out as linked
+   against Android 12's. With a platform that has them (android-36 on this PC), nothing is added; `aapt` alone can't
+   be given them, and stops with an older platform.
 2. `javac` (a JDK): `android/java/` against an `android.jar` (Android 6 or newer: the app asks nothing newer of it at
    build time; what newer phones add, it reaches by its number or by name), as Java 8 classes. `android/stubs/`
    holds classes only to build against (`RenderProcessGoneDetail`), never put in the app.

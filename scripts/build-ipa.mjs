@@ -179,9 +179,11 @@ const info = plist({
   PGTier: phone.tier,
   UIRequiredDeviceCapabilities: ['arm64'],
   UISupportedInterfaceOrientations: ['UIInterfaceOrientationPortrait'],
-  // A launch screen of the system's own, light or dark as the phone is: without one, the app would be shown at an old
-  // phone's size. The status bar follows the phone too.
+  // A launch screen of the system's own: without one, the app would be shown at an old phone's size. Dark always, as
+  // the app is (0.0.32): black, as the page's launch picture starts, and as Android's own is (android/res/values-v31),
+  // never white when the phone is in light mode. The status bar's words light over it.
   UILaunchScreen: {},
+  UIUserInterfaceStyle: 'Dark',
   UIStatusBarStyle: 'UIStatusBarStyleDefault',
   UIViewControllerBasedStatusBarAppearance: false,
   UIApplicationSceneManifest: {

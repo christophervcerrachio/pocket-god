@@ -80,6 +80,85 @@ html.still-back #still { display: block; }
   animation: still-breathe 8s ease-in-out infinite; will-change: opacity; }
 @keyframes still-breathe { 50% { opacity: .25; } }
 @media (prefers-reduced-motion: reduce) { #still[data-kind="glow"]::after { animation: none; } }
+/* (0.0.32) The launch picture (#launch, src/launch.js; docs/design.md, "The launch picture"): the app's ring put
+   together in the palette's colours while the page starts, from its first frame. Each part is a layer of its own moved
+   by transform and opacity alone, so the phone moves it without drawing it again, however busy the page is. A part's
+   own style is where it ends, its animation brings it there; shown again in a session (html.launch-again), nothing
+   moves. From its first frame: the sky comes up (0 to 0.52 s) and the dusk rises (0.15 to 1.05); a spark draws the ring
+   round (0.3 to 1.3: two halves, each a half ring turned in under its own edge), and the ring glows as it closes (1.26);
+   the heart drops in (1.25 to 1.61), lands, lights (to 2.31) and sends out a ripple (1.63 to 2.45). Played at 2.45 s;
+   should the first screen not be ready yet, the heart's glow breathes (1.6 s each way) while the picture waits.
+   Going: the ring grows to 1.06 as it fades into the sky (0.22 s), then the sky lifts (0.3 s, from 0.18 s), so the ring
+   never crosses the words of the screen coming up under it; shown again, the ring fades (0.2 s) without growing, then
+   the sky. With Reduce Motion, still and whole from the first frame, and gone at once. */
+#launch { display: none; }
+html.launching #launch { display: block; position: fixed; inset: 0; z-index: 100; overflow: hidden; background: #000;
+  --lz: min(280px, 70vw); --lt: calc(var(--lz) * .056); animation: launch-played 2450ms linear both; }
+.launch-sky, .launch-dusk, .launch-zoom { position: absolute; inset: 0; }
+.launch-sky { background: linear-gradient(180deg, var(--l-top, #212a4d), var(--l-mid, #5b4d89) 58%);
+  animation: launch-in 520ms cubic-bezier(.3, 0, .2, 1) both; }
+.launch-dusk { background: linear-gradient(180deg, transparent 58%, var(--l-hor, #daa462));
+  animation: launch-dusk 900ms cubic-bezier(.2, .7, .3, 1) 150ms both; }
+.launch-zoom { transform-origin: 50% 44%; }
+.launch-art { position: absolute; left: 50%; top: 44%; width: var(--lz); height: var(--lz); margin: calc(var(--lz) / -2) 0 0 calc(var(--lz) / -2); }
+.launch-art div { position: absolute; }
+.launch-halo, .launch-ring, .launch-spin, .launch-ripple { left: 19%; top: 19%; width: 62%; height: 62%; border-radius: 50%; }
+.launch-ring { border: var(--lt) solid var(--tint); animation: launch-in 1ms linear 1290ms both; }
+.launch-halo { border: var(--lt) solid transparent; opacity: .75;
+  box-shadow: 0 0 calc(var(--lz) * .09) calc(var(--lz) * .012) var(--tint-glow), inset 0 0 calc(var(--lz) * .09) calc(var(--lz) * .012) var(--tint-glow);
+  animation: launch-halo 900ms ease-out 1260ms both; }
+.launch-half { top: 19%; width: 31%; height: 62%; overflow: hidden; opacity: 0; }
+/* The halves overlap by a point either side of the middle line (on a screen whose middle falls between the phone's
+   pixels, two halves meeting edge to edge leave a hairline between them). Each is drawn only while it moves: the right
+   from 0.35 s, once it has turned a degree, the left from 0.8 s; waiting, a half ring has its ends on the middle line,
+   and a sliver of each would show in the other half. At 1.29 s, as the spark closes it, the whole ring takes their
+   place (over them, which go at 1.31 s): one circle, its edge the same all round. */
+.launch-r { left: calc(50% - 1px); width: calc(31% + 1px); animation: launch-shown 960ms linear 350ms; }
+.launch-l { left: 19%; width: calc(31% + 1px); animation: launch-shown 510ms linear 800ms; }
+.launch-arc { top: 0; width: calc(var(--lz) * .62); height: calc(var(--lz) * .62); border-radius: 50%; border: var(--lt) solid transparent;
+  border-top-color: var(--tint); border-right-color: var(--tint); }
+.launch-r .launch-arc { right: 0; transform: rotate(45deg); animation: launch-arc-r 1000ms 300ms both; }
+.launch-l .launch-arc { left: 0; transform: rotate(225deg); animation: launch-arc-l 1000ms 300ms both; }
+.launch-spin { transform: rotate(360deg); animation: launch-orbit 1000ms 300ms both; }
+.launch-spark { left: 50%; top: calc(var(--lt) / 2); width: calc(var(--lz) * .11); height: calc(var(--lz) * .11);
+  margin: calc(var(--lz) * -.055) 0 0 calc(var(--lz) * -.055); border-radius: 50%; opacity: 0;
+  background: radial-gradient(circle, #fff 0, #fff 16%, var(--tint) 38%, transparent 70%); animation: launch-spark 1150ms linear 280ms both; }
+.launch-ripple { border: calc(var(--lz) * .012) solid var(--tint); opacity: 0; animation: launch-ripple 820ms cubic-bezier(.2, .6, .35, 1) 1630ms forwards; }
+.launch-drop { left: 42.5%; top: 42.5%; width: 15%; height: 15%; animation: launch-fall 360ms cubic-bezier(.33, 0, .67, .33) 1250ms both; }
+.launch-heart { inset: 0; transform-origin: 50% 80%; animation: launch-land 440ms 1610ms both; }
+.launch-glow { left: -95%; top: -95%; width: 290%; height: 290%; border-radius: 50%;
+  background: radial-gradient(circle, var(--tint-glow) 0, transparent 68%);
+  animation: launch-bloom 700ms ease-out 1610ms both, launch-breathe 1600ms ease-in-out 2450ms infinite alternate; }
+.launch-core { inset: 0; border-radius: 50%; background: radial-gradient(circle at 42% 38%, #fff 0, #fff7e8 34%, var(--tint) 100%);
+  box-shadow: 0 0 calc(var(--lz) * .05) var(--tint); }
+html.launch-going #launch { pointer-events: none; animation: launch-go 300ms cubic-bezier(.4, 0, .2, 1) 180ms forwards; }
+html.launch-going .launch-zoom { animation: launch-grow 220ms cubic-bezier(.4, 0, 1, 1) forwards; }
+html.launch-again .launch-sky, html.launch-again .launch-dusk, html.launch-again .launch-art div { animation: none; }
+html.launch-going.launch-again .launch-zoom { animation: launch-go 200ms ease-in forwards; }
+@keyframes launch-played { from { opacity: 1; } to { opacity: 1; } }
+@keyframes launch-in { from { opacity: 0; } }
+@keyframes launch-shown { from, to { opacity: 1; } }
+@keyframes launch-dusk { from { opacity: 0; transform: translateY(24%); } }
+@keyframes launch-arc-r { 0% { transform: rotate(-135deg); animation-timing-function: cubic-bezier(.5, 0, .75, .5); } 50%, 100% { transform: rotate(45deg); } }
+@keyframes launch-arc-l { 0%, 50% { transform: rotate(45deg); animation-timing-function: cubic-bezier(.25, .5, .5, 1); } 100% { transform: rotate(225deg); } }
+@keyframes launch-orbit { 0% { transform: rotate(0deg); animation-timing-function: cubic-bezier(.5, 0, .75, .5); }
+  50% { transform: rotate(180deg); animation-timing-function: cubic-bezier(.25, .5, .5, 1); } 100% { transform: rotate(360deg); } }
+@keyframes launch-spark { 0% { opacity: 0; transform: scale(0); } 6% { opacity: 1; transform: scale(1.3); } 14% { transform: none; }
+  86% { opacity: 1; transform: none; } 100% { opacity: 0; transform: scale(1.8); } }
+@keyframes launch-halo { 0% { opacity: 0; } 14% { opacity: 1; } }
+@keyframes launch-fall { 0% { opacity: 0; transform: translateY(-600%); } 16% { opacity: 1; } 100% { opacity: 1; transform: none; } }
+@keyframes launch-land { 0% { transform: none; animation-timing-function: ease-out; } 12% { transform: scale(1.24, .76); animation-timing-function: ease-in-out; }
+  45% { transform: scale(.9, 1.1); animation-timing-function: ease-in-out; } 75% { transform: scale(1.04, .97); animation-timing-function: ease-in-out; } 100% { transform: none; } }
+@keyframes launch-bloom { 0% { opacity: 0; transform: scale(.35); } 30% { opacity: 1; transform: scale(1.12); } 100% { opacity: 1; transform: none; } }
+@keyframes launch-breathe { from { opacity: 1; transform: none; } to { opacity: .45; transform: scale(.88); } }
+@keyframes launch-ripple { 0% { opacity: .85; transform: scale(.24); } 100% { opacity: 0; transform: scale(1.7); } }
+@keyframes launch-go { to { opacity: 0; } }
+@keyframes launch-grow { to { transform: scale(1.06); opacity: 0; } }
+/* Reduce Motion: as everywhere in the app ("With Reduce Motion", below: animations take no time), each part is where
+   it ends from the first frame, the ring whole and still (launch.js counts it played at once), and it goes at once. */
+@media (prefers-reduced-motion: reduce) {
+  .launch-half, .launch-spin, .launch-ripple { display: none; }
+}
 .back-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 8px 16px; }
 .back-row + .back-row { border-top: .5px solid var(--sep, rgb(128 128 128 / .3)); }
 .back-row .back-art { width: 34px; height: 34px; border-radius: 8px; flex: none; background: var(--fill2); background-size: cover; background-position: center; }

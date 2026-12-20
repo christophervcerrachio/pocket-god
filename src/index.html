@@ -9,8 +9,24 @@
 <title>PocketGod</title>
 <link rel="stylesheet" href="style.css">
 <script src="palettes.js"></script>
+<script src="launch.js"></script>
 </head>
 <body>
+<!-- (0.0.32) The launch picture: the app's ring put together in the palette's colours while the page starts; it gives
+     way once the first screen is complete (src/launch.js; style.css, "The launch picture"). -->
+<div id="launch" aria-hidden="true">
+  <div class="launch-sky"></div>
+  <div class="launch-dusk"></div>
+  <div class="launch-zoom"><div class="launch-art">
+    <div class="launch-halo"></div>
+    <div class="launch-half launch-r"><div class="launch-arc"></div></div>
+    <div class="launch-half launch-l"><div class="launch-arc"></div></div>
+    <div class="launch-ring"></div>
+    <div class="launch-spin"><div class="launch-spark"></div></div>
+    <div class="launch-ripple"></div>
+    <div class="launch-drop"><div class="launch-heart"><div class="launch-glow"></div><div class="launch-core"></div></div></div>
+  </div></div>
+</div>
 <svg class="defs" aria-hidden="true">
   <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.4M12 18.8v2.4M21.2 12h-2.4M5.2 12H2.8M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7M18.5 18.5l-1.7-1.7M7.2 7.2 5.5 5.5"/><circle cx="12" cy="12" r="6.4"/></symbol>
   <symbol id="i-compose" viewBox="0 0 24 24"><path d="M11 4H6.5A2.5 2.5 0 0 0 4 6.5v11A2.5 2.5 0 0 0 6.5 20h11a2.5 2.5 0 0 0 2.5-2.5V13"/><path d="M17.6 3.6a1.9 1.9 0 0 1 2.8 2.8L12 14.8 8.6 15.4l.6-3.4z"/></symbol>
