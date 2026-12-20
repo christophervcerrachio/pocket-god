@@ -4,7 +4,8 @@
  * ring, drawn, for the notice guard.js shows should the start fail), src/style.css,
  * src/palettes.js (in the head: the colours chosen, before anything is drawn), src/swatches.js (each palette's world, as
  * the scene draws it, for Settings), src/scene.js (the scene's shaders and its renderer), src/shell.js (0.0.25: the shell
- * built into PocketGod, on the phone's files) and src/app.js put inside it
+ * built into PocketGod, on the phone's files), src/app.js, src/app-bridge.js (0.0.30: what each app PocketGod houses gets,
+ * kept as text) and src/apps.js (0.0.30: the apps PocketGod houses) put inside it
  * and the version put in (the phone's app opens one file, with nothing else to fetch).
  *
  * First, the page's own files are held to the phones it is built for (devices.json; scripts/floor.mjs): a feature
@@ -32,7 +33,7 @@ try {
   process.exit(1);
 }
 const own = [['guard.js', 'js'], ['ring.js', 'js'], ['palettes.js', 'js'], ['swatches.js', 'js'], ['scene.js', 'js'], ['shell.js', 'js'], ['app.js', 'js'],
-  ['style.css', 'css'], ['index.html', 'html']]
+  ['apps.js', 'js'], ['app-bridge.js', 'js'], ['style.css', 'css'], ['index.html', 'html']]
   .map(([name, kind]) => ({ name: `src/${name}`, text: read(name), kind }));
 const late = beyond(own, phones.iphone.safari, phones.android.chrome);
 const arrays = uniformArrays(own);
@@ -54,6 +55,10 @@ const parts = [
   ['<script src="scene.js"></script>', () => `<script>\n${read('scene.js').replaceAll('</script', '<\\/script')}</script>`],
   ['<script src="shell.js"></script>', () => `<script>\n${read('shell.js').replaceAll('</script', '<\\/script')}</script>`],
   ['<script src="app.js"></script>', () => `<script>\n${read('app.js').replaceAll('</script', '<\\/script')}</script>`],
+  // (0.0.30) what each app PocketGod houses gets, as text the page hands the phone's app (never run in the page itself)
+  ['<script type="text/x-pocketgod-app" id="app-bridge" src="app-bridge.js"></script>',
+    () => `<script type="text/x-pocketgod-app" id="app-bridge">\n${read('app-bridge.js').replaceAll('</script', '<\\/script')}</script>`],
+  ['<script src="apps.js"></script>', () => `<script>\n${read('apps.js').replaceAll('</script', '<\\/script')}</script>`],
 ];
 for (const [tag, inside] of parts) {
   if (!page.includes(tag)) {

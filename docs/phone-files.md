@@ -7,8 +7,10 @@ picture, a zip). Since 0.0.25 they also have a shell on the phone over those two
 from it, a photo you take, a recording, a notification, and a link or a file opened; since 0.0.26 also its network,
 the Bluetooth devices around it and an NFC tag held to it, and its steps and memory (below). Nothing else on the
 phone is shared: on an iPhone, installed by TrollStore or signed with an Apple ID alike, the folder is On My iPhone ›
-PocketGod in the Files app; on Android, a place called PocketGod in its Files app and in any app's file picker. Agents
-ask while PocketGod is open on the phone; the phone's app does the reading, writing and the rest.
+PocketGod in the Files app; on Android, a place called PocketGod in its Files app and in any app's file picker. Since
+0.0.30 they also write in its Apps, where the apps PocketGod houses live, and use those apps: open them, read their
+screens and logs, tap and type in them (`apps.md`). Agents ask while PocketGod is open on the phone; the phone's app
+does the reading, writing and the rest.
 `launch/phone.py` (the queue, and what each agent may use), the phone tools in `harness.py` and `fenced.py` (MCP),
 `agents.py` (Settings > Agents > On this phone), the page's side in `src/app.js` (`phoneWork`, `phoneTool`,
 `phoneFiles`, `askUser`, `takePhoto`, `recordSound`) and `src/shell.js`, and each app's own: `ios/app.c` ("The
@@ -30,10 +32,10 @@ any agent (on the computer)         PocketGod (serve.py)            the page (on
 
 | Tool | Arguments | What comes back |
 | --- | --- | --- |
-| `phone_list_files` | `path`: `""` for the two folders (`Downloads/`, `PocketGod/`), else `<folder>/<path in it>` | One line a thing in it: `name/` for a folder, `name  (<n> bytes)` for a file |
+| `phone_list_files` | `path`: `""` for the folders (`Downloads/`, `Apps/` since 0.0.30, `PocketGod/`), else `<folder>/<path in it>` | One line a thing in it: `name/` for a folder, `name  (<n> bytes)` for a file |
 | `phone_read_file` | `path` | The file's text (up to 200 kB, cut at a whole character, "(... the rest left out)"), or what it is when it isn't text |
-| `phone_write_file` | `path` (under `Downloads/`), `content` | Where it was written; anywhere else is refused |
-| `phone_send_file` (0.0.24) | `from`: a file on the computer; `path`: `Downloads/<name>` (left out: its own name) | Where it was written and its size ("Written on the phone: Downloads/App.ipa (5242884 bytes)"); anywhere but Downloads is refused |
+| `phone_write_file` | `path` (under `Downloads/`, or since 0.0.30 `Apps/<id>/`), `content` | Where it was written; anywhere else is refused |
+| `phone_send_file` (0.0.24) | `from`: a file on the computer; `path`: `Downloads/<name>` (left out: its own name; or since 0.0.30 `Apps/<id>/<path>`) | Where it was written and its size ("Written on the phone: Downloads/App.ipa (5242884 bytes)"); anywhere but Downloads and Apps is refused |
 | `phone_shell` (0.0.25) | `command`: a command line | What it wrote, then what it said wrong, then `(exit code <n>)` when it failed (100 kB at most). `phone-shell.md` |
 | `phone_location` (0.0.25) | (none) | Latitude, longitude and how close; altitude, speed and heading where known; when; a map link |
 | `phone_sensors` (0.0.25) | (none) | How it is held and moving, its compass, air pressure, light and proximity, battery, storage, which phone; since 0.0.26 its steps and memory; since 0.0.27 the same on both phones: steps since midnight (Android keeps its step counter's reading at midnight), memory as the phone's total and free and what PocketGod may still use; what it can't read |
@@ -46,6 +48,12 @@ any agent (on the computer)         PocketGod (serve.py)            the page (on
 | `phone_record` (0.0.25) | `seconds` (1 to 120, 10 when left out), `why` | Where the recording is on the computer (`recording-<time>.m4a`, `.webm` on Android), its length and size |
 | `phone_notify` (0.0.25) | `title`, `text`, `after` (seconds from now, 0 to 7 days) | That it was shown, or set for when |
 | `phone_open` (0.0.25) | `path` (a file in PocketGod's folder) or `url` (a link) | A file: the share list is open (the user picks the app); a link: opened. An app's install link is refused: an app goes to the phone as a file and is opened this way |
+| `phone_apps` (0.0.30) | (none) | The apps PocketGod houses (id, name, version, running or open, about, actions, last error) and what an app is made of. `apps.md` |
+| `phone_app` (0.0.30) | `id`, `action`: `open`, `reload`, `unload`, `remove` | What was done |
+| `phone_app_install` (0.0.30, done by the computer) | `from`: a folder on the computer; `id` (left out: the folder's name) | The app in place in `Apps/<id>/`, what it was before in the Trash as one folder, its data and logs kept |
+| `phone_app_look` (0.0.30) | `id`, `picture` | What it shows, as lines, those to tap or type in numbered; with `picture`, where its picture is on the computer |
+| `phone_app_do` (0.0.30) | `id`, `actions` (taps, typing, keys, choices, scrolling, waiting, its actions, JavaScript) | What each did, what it shows now, what it logged meanwhile |
+| `phone_app_logs` (0.0.30) | `id`, `lines` (80; 400 at most) | Its last lines, from `logs/<day>.log` in its folder |
 
 Paths are the folder's name, then the path inside it: `PocketGod/notes/ideas.md`, `Downloads/summary.txt`. The
 PocketGod folder's own listing leaves out its Downloads, listed on its own. A path with `..` or `.` in it is refused;
@@ -72,6 +80,7 @@ whatever its recipe declares; the computer keeps them in `agents.json`, and chan
 | Notifications | `phone_notify` (`notify`) | On |
 | Opening links and files | `phone_open` (and `open` in its shell) | Ask |
 | Crash reports (0.0.28) | `phone_crashes` (`crashes`) | Ask |
+| Apps (0.0.30) | `phone_apps`, `phone_app`, `phone_app_install`, `phone_app_look`, `phone_app_do`, `phone_app_logs`, and writing in `Apps/` (with Ask, a yes holds ten minutes for that app) | On |
 
 - **Off** is refused by the door before the phone hears of it ("\<agent> may not use the phone's location: it is off for
   it on the phone (PocketGod's Settings > Agents > \<agent> > On this phone)."), `phone.Phone.call`.
@@ -124,6 +133,11 @@ tool, `levels` for all, which its shell uses for curl and open). The phone asks 
 seconds while there is none) as long as PocketGod is open on it; when it hasn't asked for 45 seconds, a request is
 answered at once: "PocketGod isn't open on the user's phone". Each answer (`POST /phone/answer {"id", "ok", "text"}`)
 goes back to whichever agent asked.
+
+`install` (0.0.30, `phone_app_install`, done for both agents: `harness.py` and `fenced.py`'s MCP tool) sends a folder
+from the computer as an app: `phone_app {action: "begin"}`, then each file to `Apps/.incoming/<id>/` with
+`phone_send_file` (names starting with a dot, `node_modules`, `__pycache__`, `data/` and `logs/` left out; 500 files
+and 50 MB at most), then `phone_app {action: "install"}` (`apps.md`, "Putting an app in place").
 
 ## A file of any kind (`phone_send_file`, 0.0.24)
 
@@ -191,7 +205,10 @@ The shell's file operations, on the same two folders by the same rules (`phone-s
 - A path is put together from its parts and must still be inside its folder once its links are followed (the nearest
   part of it that exists is the folder or inside it). Writing replaces a file whole (written beside it first).
 - Listing leaves out hidden files, 500 things at most.
-- **A file sent** (`put`, 0.0.24): only in Downloads; each part's base64 decoded (`NSData
+- **Apps** (0.0.30): `Documents/Apps`, made when missing, written as Downloads is; the folder's own listing leaves it
+  out, listed on its own. Each app there runs in a web view of its own (`apps.md`); `applook {app, path}` takes a
+  picture of a running one (`takeSnapshotWithConfiguration:`) and writes it as a PNG at `path`.
+- **A file sent** (`put`, 0.0.24): in Downloads (and Apps since 0.0.30); each part's base64 decoded (`NSData
   initWithBase64EncodedString:options:`; one that isn't base64 is refused); the first written to `.\<name>.part`
   whole and atomically, each next one added at its end (`NSFileHandle`); after the last, its size (`NSFileSize`)
   checked against the one sent, then the old file removed and the partial one moved into its place. Anything gone wrong
@@ -242,7 +259,9 @@ The shell's file operations, on the same two folders by the same rules (`phone-s
   (`Folder.java`, Android's `DocumentsProvider`, declared in the manifest with `MANAGE_DOCUMENTS`, so only the system's
   own Files app and picker open it). There you save, copy, make, rename and remove files and folders in it, as in any
   other place; the folder itself and its Downloads stay. Nothing is asked: the files are PocketGod's own.
-- Agents read all of it (plain files, a path's canonical form inside the folder's) and write only in its Downloads,
+- **Apps** (0.0.30): `files/PocketGod/Apps`, written as Downloads is; each app there runs in a web view of its own
+  (`Apps.java`, `apps.md`); `applook {app, path}` draws a running one into a picture and writes it as a PNG at `path`.
+- Agents read all of it (plain files, a path's canonical form inside the folder's) and write in its Downloads (and Apps),
   each file written beside itself and then put in its place; Android's Files app is told of the change.
 - **A file sent** (`put`, 0.0.24): only in Downloads, as on an iPhone: each part's base64 decoded
   (`android.util.Base64`), put together in `.<name>.part` by `Files.putPart` (the first part starts it, the rest are
@@ -286,9 +305,9 @@ The page asks for the next request while it is open and connected (`phoneWork`),
 (`postMessage({files: {id, op, ...}})`, answered by `pgFiles(id, answer)`), and answers the computer. A part of a
 file sent goes to the app as `{op: "put", path, data, part, parts, size}`, with a minute for the app to answer. In a browser
 (not the app) it answers that the phone's files can't be reached from there. Settings, "This phone" (0.0.25; "This
-phone's files" before), shows the two folders, then the Terminal (`phone-shell.md`); each with where the phone shows it and what agents do there: Downloads ("Write") first, then PocketGod
+phone's files" before), shows the folders (Apps between them since 0.0.30), then the Terminal (`phone-shell.md`); each with where the phone shows it and what agents do there: Downloads ("Write") first, then PocketGod
 ("Read"). Where each is comes from the app (its `grants` answer), and reads the same before it answers: on an iPhone
 "On My iPhone › PocketGod › Downloads" and "On My iPhone › PocketGod"; on Android "PocketGod › Downloads" and "Its own
 place in Android's Files app" (there the folder is a place in Files, not a folder in a path). Under them, that agents read PocketGod's folder and write only in its Downloads while PocketGod is
-open, that what else each may use is in its settings under Agents, and how to give them a file on this phone. Nothing there to choose, add or change (0.0.18 to 0.0.19 had the
+open (and in its Apps since 0.0.30), that what else each may use is in its settings under Agents, and how to give them a file on this phone. Nothing there to choose, add or change (0.0.18 to 0.0.19 had the
 pickers, a field for a typed path, and Downloads' Change).

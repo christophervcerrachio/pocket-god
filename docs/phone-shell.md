@@ -38,8 +38,9 @@ any agent: phone_shell {"command": "unzip -l App.ipa | tail -1"}
 
 | Path | What | Here |
 | --- | --- | --- |
-| `/` | the two folders | listed, nothing else |
+| `/` | the folders | listed, nothing else |
 | `/Downloads` (also `~`) | PocketGod > Downloads, where a session starts | read and written |
+| `/Apps` (0.0.30) | PocketGod > Apps, the apps it houses, a folder each (`apps.md`); an app's own session starts in its folder | read and written; `/Apps` itself stays (not removed or moved) |
 | `/PocketGod` | PocketGod's own folder (its Downloads listed on its own) | read only: writing, moving out or removing refused ("read only here") |
 | `/PocketGod/Trash` | what `rm` moved there | read only |
 | `/Downloads/.tmp` | where `mktemp` makes its files (`$TMPDIR`) | read and written |

@@ -99,6 +99,7 @@ static long motionSent_;
 static char *number(char *s, double v, int places);
 static void conform(Class cls, const char *name);
 static void crashes(id ident, id ask);
+static void appLook(id ident, id ask);
 static id join(id a, id b);
 typedef struct {
   unsigned long location, length;
@@ -376,14 +377,19 @@ static bool yesFor(id body, const char *key, bool *value) {
  * own notice that it couldn't ({failed: true}); or asks for its 3D scene off or back on ({safe: true | false}); or
  * tells its power saving switch ({saving: true | false}: the phone's motion, below). Anything else is let be.
  */
+static void appsAsked(id self, id ask);           /* (0.0.30: the apps PocketGod houses, below) */
+static void appSaid(id view, id body);
 static void told(id self, SEL cmd, id controller, id message) {
   (void)self, (void)cmd, (void)controller;
   id body = MSG(id)(message, sel("body"));
+  if (is(MSG(id)(message, sel("name")), "pgapp")) { appSaid(MSG(id)(message, sel("webView")), body); return; }
   if (body && MSG(bool, id)(body, sel("isKindOfClass:"), class("NSDictionary"))) {
     id kind = MSG(id, id)(body, sel("objectForKey:"), string("haptic"));
     if (kind && MSG(bool, id)(kind, sel("isKindOfClass:"), class("NSString"))) haptic(kind);
     id files = MSG(id, id)(body, sel("objectForKey:"), string("files"));
     if (files && MSG(bool, id)(files, sel("isKindOfClass:"), class("NSDictionary"))) filesAsked(self, files);
+    id apps = MSG(id, id)(body, sel("objectForKey:"), string("apps"));
+    if (apps && MSG(bool, id)(apps, sel("isKindOfClass:"), class("NSDictionary"))) appsAsked(self, apps);
     id line = MSG(id, id)(body, sel("objectForKey:"), string("log"));
     if (line && MSG(bool, id)(line, sel("isKindOfClass:"), class("NSString"))) say(join(string("page: "), line));
     if (MSG(id, id)(body, sel("objectForKey:"), string("beat"))) beatAt_ = now();
@@ -714,6 +720,8 @@ struct block {
 };
 /* A decision handler taking an NSInteger (WebKit's policies and permissions). */
 #define DECIDE(b, value) ((void (*)(struct block *, long))(b)->invoke)((b), (value))
+static bool appDecide(id webView, id action, struct block *decided);       /* (0.0.30: an app's own view: below) */
+static bool appEnded(id webView, id error, bool gone);
 
 /*
  * WKNavigationDelegate webView:decidePolicyForNavigationAction:decisionHandler: — the page opens in the web view, as
@@ -721,7 +729,8 @@ struct block {
  * else (a link in an answer) goes to the app the phone has for it: Safari.
  */
 static void decide(id self, SEL cmd, id webView, id action, struct block *decided) {
-  (void)cmd, (void)webView;
+  (void)cmd;
+  if (webView != web_ && appDecide(webView, action, decided)) return;
   id url = MSG(id)(MSG(id)(action, sel("request")), sel("URL"));
   id scheme = MSG(id)(url, sel("scheme"));
   id host = MSG(id)(url, sel("host"));
@@ -750,21 +759,25 @@ static void motion(id self, SEL cmd, id webView, id origin, id frame, struct blo
 
 /* WKNavigationDelegate webView:didCommitNavigation: — the page is under way, whether or not the web view asked first. */
 static void committed(id self, SEL cmd, id webView, id navigation) {
-  (void)self, (void)cmd, (void)webView, (void)navigation;
+  (void)self, (void)cmd, (void)navigation;
+  if (webView != web_) return;
   opening_ = false;
   sayC("page under way (committed)");
 }
 /* WKNavigationDelegate: the page begun, loaded, or not loaded. */
 static void loading(id self, SEL cmd, id webView, id navigation) {
-  (void)self, (void)cmd, (void)webView, (void)navigation;
+  (void)self, (void)cmd, (void)navigation;
+  if (webView != web_) return;
   sayC("page loading");
 }
 static void loaded(id self, SEL cmd, id webView, id navigation) {
-  (void)self, (void)cmd, (void)webView, (void)navigation;
+  (void)self, (void)cmd, (void)navigation;
+  if (webView != web_) return;
   sayC("page loaded");
 }
 static void unloaded(id self, SEL cmd, id webView, id navigation, id error) {
-  (void)self, (void)cmd, (void)webView, (void)navigation;
+  (void)self, (void)cmd, (void)navigation;
+  if (webView != web_ && appEnded(webView, error, false)) return;
   say(join(string("page didn't load: "), error ? MSG(id)(error, sel("localizedDescription")) : string("no reason given")));
 }
 
@@ -786,6 +799,7 @@ static void notice(void);
  */
 static void stopped(id self, SEL cmd, id webView) {
   (void)cmd;
+  if (webView != web_ && appEnded(webView, 0, true)) return;      /* (0.0.30: an app's own view) */
   if (webView != web_) return;                    /* (one let go of already) */
   double since = now() - stoppedAt_;
   stoppedAt_ = now();
@@ -955,16 +969,17 @@ static void fold(id self, SEL cmd) {
  * Agents see PocketGod's own folder alone (0.0.20), on every iPhone (installed by TrollStore or signed with an Apple
  * ID, sandboxed alike: 0.0.21): its Documents, which the Files app shows as On My iPhone > PocketGod (Info.plist's
  * UIFileSharingEnabled and LSSupportsOpeningDocumentsInPlace), read in full; and its Downloads in it (made when
- * missing), the one place they may write. Paths are "<folder>/<path in it>": "Downloads/..." or "PocketGod/..."; the
- * PocketGod folder's own listing leaves out its Downloads, listed on its own. Nothing else is opened: no folder picked
+ * missing) and, since 0.0.30, its Apps (the apps PocketGod houses: below), the two places they may write. Paths are
+ * "<folder>/<path in it>": "Downloads/...", "Apps/..." or "PocketGod/..."; the PocketGod folder's own listing leaves out
+ * its Downloads and Apps, listed on their own. Nothing else is opened: no folder picked
  * in Files, no typed path. A path is put together from its parts, none of them "." or "..", and must still be inside
  * its folder once its links are followed.
  *
  *   grants           {downloads: {where, path}, folder: {where, path}}: where the two are, in the Files app's words
- *   list {path}      [{name, dir, size}]: "" gives the two folders
+ *   list {path}      [{name, dir, size}]: "" gives the three folders
  *   read {path, max} {kind: "text", text} or {kind: "binary", size, type}
- *   write {path, text}  only under Downloads
- *   put {path, data, part, parts, size}  only under Downloads: a file of any kind sent from the computer (0.0.24), in
+ *   write {path, text}  only under Downloads or Apps
+ *   put {path, data, part, parts, size}  only under Downloads or Apps: a file of any kind sent from the computer (0.0.24), in
  *                    parts, each its bytes in base64; put together beside it (".<name>.part") and, after the last
  *                    part, checked against its size and put in its place
  *
@@ -972,10 +987,11 @@ static void fold(id self, SEL cmd) {
  *
  *   stat {path}      {dir, size, mtime}; list's entries carry mtime too (ms since 1970)
  *   get {path, at, max}  bytes of a file of any kind, from at (4 MB a time at most), in base64: {data, size, at, count}
- *   mkdir {path}     a folder in Downloads, and the folders it goes in
+ *   mkdir {path}     a folder in Downloads or Apps, and the folders it goes in
  *   write {path, text, append}, put {..., append}  added to the end of the file there (the shell's >>)
- *   move, copy {from, to}  to a path in Downloads (moved only from Downloads); a file there replaced, never a folder
- *   trash {path}     from Downloads to PocketGod's Trash (PocketGod > Trash), never deleted
+ *   move, copy {from, to}  to a path in Downloads or Apps (moved only from those); a file there replaced, never a folder
+ *   trash {path}     from Downloads or Apps to PocketGod's Trash (PocketGod > Trash), never deleted
+ *   applook {app, path}  (0.0.30) a picture of a running app as it shows: a PNG written at path (Apps/...)
  *
  * Before 0.0.20 the user could also let agents read folders picked in Files or typed as paths, kept in the app's
  * settings (files.read, files.write): forgetOldFolders removes those as the app starts.
@@ -1027,7 +1043,16 @@ static id ownFolder(void) {
   return MSG(id, unsigned long, unsigned long, id, bool, id *)(fileManager(), sel("URLForDirectory:inDomain:appropriateForURL:create:error:"), 9 /* documents */, 1 /* the user's */, (id)0, true, (id *)0);
 }
 
-/* Its Downloads, made when missing: the one place agents write. */
+/* (0.0.30) Its Apps, made when missing: the apps PocketGod houses (docs/apps.md), the other place agents write. */
+static id ownApps(void) {
+  id docs = ownFolder();
+  if (!docs) return 0;
+  id url = MSG(id, id)(docs, sel("URLByAppendingPathComponent:"), string("Apps"));
+  MSG(bool, id, bool, id, id *)(fileManager(), sel("createDirectoryAtURL:withIntermediateDirectories:attributes:error:"), url, true, (id)0, (id *)0);
+  return url;
+}
+
+/* Its Downloads, made when missing: one of the two places agents write. */
 static id ownDownloads(void) {
   id docs = ownFolder();
   if (!docs) return 0;
@@ -1071,11 +1096,11 @@ static id inside(id root, id parts, unsigned long from) {
   return url;
 }
 
-/* The two folders, as a listing: Downloads, then PocketGod. */
+/* The three folders, as a listing: Downloads, Apps (0.0.30), then PocketGod. */
 static void listRoots(id ident) {
   id out = MSG(id)(class("NSMutableArray"), sel("array"));
-  const char *names[] = {"Downloads", "PocketGod"};
-  for (int i = 0; i < 2; i++) {
+  const char *names[] = {"Downloads", "Apps", "PocketGod"};
+  for (int i = 0; i < 3; i++) {
     id e = dict();
     put(e, "name", string(names[i]));
     put(e, "dir", yes(true));
@@ -1110,8 +1135,9 @@ static bool isFolder(id url) {
 static bool there(id url) { return MSG(bool, id)(fileManager(), sel("fileExistsAtPath:"), MSG(id)(url, sel("path"))); }
 
 /*
- * A path the page gives ("Downloads/..." or "PocketGod/..."), as a URL inside its folder; its parts, the folder's name
- * first; whether it is in Downloads, the one place written. Or nothing, and why not: write asks for Downloads.
+ * A path the page gives ("Downloads/...", "Apps/..." or "PocketGod/..."), as a URL inside its folder; its parts, the
+ * folder's name first; whether it is in Downloads or Apps (0.0.30), the two places written. Or nothing, and why not:
+ * write asks for one of those two.
  */
 static id where(id path, bool write, id *partsOut, bool *inDownloads, const char **why) {
   path = MSG(id, id, id)(path ? path : string(""), sel("stringByReplacingOccurrencesOfString:withString:"), string("\\"), string("/"));
@@ -1125,11 +1151,12 @@ static id where(id path, bool write, id *partsOut, bool *inDownloads, const char
   if (partsOut) *partsOut = parts;
   if (!MSG(unsigned long)(parts, sel("count"))) { *why = "Name a file in Downloads or PocketGod."; return 0; }
   id first = MSG(id, unsigned long)(parts, sel("objectAtIndex:"), 0);
-  bool writable = is(first, "Downloads");
+  bool apps = is(first, "Apps");
+  bool writable = apps || is(first, "Downloads");
   if (inDownloads) *inDownloads = writable;
-  if (!writable && !is(first, "PocketGod")) { *why = "No such folder here: agents see Downloads and PocketGod on this phone."; return 0; }
-  if (write && !writable) { *why = "Refused: agents may write only in Downloads on this phone."; return 0; }
-  id root = writable ? ownDownloads() : ownFolder();
+  if (!writable && !is(first, "PocketGod")) { *why = "No such folder here: agents see Downloads, Apps and PocketGod on this phone."; return 0; }
+  if (write && !writable) { *why = "Refused: agents may write only in Downloads and Apps on this phone."; return 0; }
+  id root = apps ? ownApps() : writable ? ownDownloads() : ownFolder();
   if (!root) { *why = "PocketGod's folder couldn't be opened."; return 0; }
   id url = inside(root, parts, 1);
   if (!url) { *why = "Refused: that path leads outside its folder."; return 0; }
@@ -1170,7 +1197,7 @@ static void onPath(id ident, id op, id path, id ask) {
     for (unsigned long i = 0; i < n && i < 5000; i++) {
       id item = MSG(id, unsigned long)(items, sel("objectAtIndex:"), i);
       id name = MSG(id)(item, sel("lastPathComponent"));
-      if (!writable && top && is(name, "Downloads")) continue;     /* (listed on its own) */
+      if (!writable && top && (is(name, "Downloads") || is(name, "Apps"))) continue;     /* (listed on their own) */
       id attrs = MSG(id, id, id *)(fm, sel("attributesOfItemAtPath:error:"), MSG(id)(item, sel("path")), (id *)0);
       id e = dict();
       put(e, "name", name);
@@ -1359,7 +1386,7 @@ static void twoPaths(id ident, id op, id ask) {
   id to = where(said(ask, "to"), true, &toParts, 0, &why);
   if (!to) return refuse(ident, why);
   if (MSG(unsigned long)(fromParts, sel("count")) < 2) return refuse(ident, "Name a file or a folder in it, not the folder itself.");
-  if (MSG(unsigned long)(toParts, sel("count")) < 2) return refuse(ident, "Name where it goes, in Downloads.");
+  if (MSG(unsigned long)(toParts, sel("count")) < 2) return refuse(ident, "Name where it goes, in Downloads or Apps.");
   if (!there(from)) return refuse(ident, "No such file or folder.");
   if (!isFolder(MSG(id)(to, sel("URLByDeletingLastPathComponent")))) return refuse(ident, "The folder it goes in isn't there.");
   if (isFolder(to)) return refuse(ident, "A folder has that name there: it was left as it is.");
@@ -1382,7 +1409,7 @@ static void trash(id ident, id ask) {
   id parts = 0;
   id url = where(said(ask, "path"), true, &parts, 0, &why);
   if (!url) return refuse(ident, why);
-  if (MSG(unsigned long)(parts, sel("count")) < 2) return refuse(ident, "Downloads stays where it is.");
+  if (MSG(unsigned long)(parts, sel("count")) < 2) return refuse(ident, "That folder stays where it is.");
   if (!there(url)) return refuse(ident, "No such file or folder.");
   id fm = fileManager();
   id bin = MSG(id, id)(ownFolder(), sel("URLByAppendingPathComponent:"), string("Trash"));
@@ -2475,9 +2502,415 @@ static void filesAsked(id self, id ask) {
   if (is(op, "notify")) return notify(ident, ask);
   if (is(op, "open")) return openIt(ident, ask);
   if (is(op, "crashes")) return crashes(ident, ask);
+  if (is(op, "applook")) return appLook(ident, ask);              /* (0.0.30) */
   id path = said(ask, "path");
   if (!path) path = string("");
   onPath(ident, op, path, ask);
+}
+
+/* -- The apps PocketGod houses (0.0.30) ---------------------------------------------------------------------------- */
+
+/*
+ * Web apps, each a folder in PocketGod's Apps (docs/apps.md: Apps/<id>/, its app.json, its web files, its data/ and
+ * logs/), each run here in a web view of its own: its own configuration and process pool, its pages at an address of
+ * their own, pgapp://<id>/..., served from its folder alone (WKURLSchemeHandler: webView:startURLSchemeTask:), so it
+ * never sees PocketGod's page, its key, its chats or another app. Its message handler, pgapp, takes what it says to
+ * PocketGod (window.pocketgod, the page's src/app-bridge.js: put at the top of each page of it as it is served) and
+ * hands it to the page as pgApp(id, said); the page answers in it with eval. The page asks {apps: {op, ...}}:
+ *
+ *   load {id, entry, script}  its view made (behind the page, out of sight), entry opened in it; script kept, put at
+ *                    the top of each of its pages served
+ *   show {id, rect}  in front of the page, at rect ({x, y, w, h} in the page's own points: under PocketGod's bar)
+ *   hide {}          every app's view behind the page again (each keeps running)
+ *   unload {id}      its view let go (an alert of its waiting: answered no)
+ *   reload {id}      opened again from its files
+ *   eval {id, js}    JavaScript run in it (the page's answers, its asks for agents)
+ *   dialog {dialog, yes, text}  the answer to its alert, confirm or prompt, shown by the page
+ *   reset {}         none loaded (the page started afresh)
+ *
+ * And it tells the page pgAppEvent({id, kind, ...}): missing {path, main} (a file asked for that its folder doesn't
+ * have), failed {text} (its page didn't open), gone (its web content process stopped: its view let go), dialog
+ * {dialog, type: alert | confirm | prompt, text, value}. A picture of it is a files op, applook {app, path}.
+ */
+#define APPS_MOST 12
+typedef struct {
+  double width, height;
+} Size;                           /* (CGSize) */
+static id appViews_;              /* NSMutableDictionary: id -> its web view */
+static id appScripts_;            /* id -> the script put in its pages */
+static id holderOf(void) { return web_ ? MSG(id)(web_, sel("superview")) : 0; }
+static id appViewOf(id ident) { return ident && appViews_ ? MSG(id, id)(appViews_, sel("objectForKey:"), ident) : 0; }
+static id appIdOf(id view) {
+  if (!view || !appViews_) return 0;
+  id keys = MSG(id)(appViews_, sel("allKeys"));
+  unsigned long n = MSG(unsigned long)(keys, sel("count"));
+  for (unsigned long i = 0; i < n; i++) {
+    id k = MSG(id, unsigned long)(keys, sel("objectAtIndex:"), i);
+    if (appViewOf(k) == view) return k;
+  }
+  return 0;
+}
+static bool appIdOk(id ident) {
+  const char *c = ident ? MSG(const char *)(ident, sel("UTF8String")) : 0;
+  int n = 0;
+  if (!c || !((c[0] >= 'a' && c[0] <= 'z') || (c[0] >= '0' && c[0] <= '9'))) return false;
+  for (; c[n]; n++) if (!((c[n] >= 'a' && c[n] <= 'z') || (c[n] >= '0' && c[n] <= '9') || c[n] == '-')) return false;
+  return n <= 40;
+}
+
+/* To the page: pgAppEvent(event). */
+static void appEvent(id event) {
+  if (!web_) return;
+  id data = MSG(id, id, unsigned long, id *)(class("NSJSONSerialization"), sel("dataWithJSONObject:options:error:"), event, 0, (id *)0);
+  if (!data) return;
+  id json = MSG(id, id, unsigned long)(MSG(id)(class("NSString"), sel("alloc")), sel("initWithData:encoding:"), data, 4);
+  id js = join(join(string("window.pgAppEvent&&pgAppEvent("), json), string(")"));
+  release(json);
+  MSG(void, id, id)(web_, sel("evaluateJavaScript:completionHandler:"), js, (id)0);
+}
+static void appSay(id ident, const char *kind, const char *key, id value, const char *key2, id value2) {
+  id e = dict();
+  put(e, "id", ident);
+  put(e, "kind", string(kind));
+  if (key) put(e, key, value);
+  if (key2) put(e, key2, value2);
+  appEvent(e);
+}
+
+/* What an app said (its pgapp handler: a JSON string), to the page as pgApp(id, said). */
+static void appSaid(id view, id body) {
+  id ident = appIdOf(view);
+  if (!ident || !web_ || !body || !MSG(bool, id)(body, sel("isKindOfClass:"), class("NSString"))) return;
+  id pair = MSG(id)(class("NSMutableArray"), sel("array"));
+  MSG(void, id)(pair, sel("addObject:"), ident);
+  MSG(void, id)(pair, sel("addObject:"), body);
+  id data = MSG(id, id, unsigned long, id *)(class("NSJSONSerialization"), sel("dataWithJSONObject:options:error:"), pair, 0, (id *)0);
+  if (!data) return;
+  id json = MSG(id, id, unsigned long)(MSG(id)(class("NSString"), sel("alloc")), sel("initWithData:encoding:"), data, 4);
+  id js = join(join(string("(function(a){window.pgApp&&pgApp(a[0],a[1])})("), json), string(")"));
+  release(json);
+  MSG(void, id, id)(web_, sel("evaluateJavaScript:completionHandler:"), js, (id)0);
+}
+
+/* Its alert, confirm or prompt: the completion WebKit gives, kept (Block_copy) until the page has the answer. */
+struct pending { long n; int type; struct block *done; id view; };
+static struct pending dialogs_[4];
+static long dialogCount_;
+static void *(*blockCopy_)(const void *);
+static void (*blockRelease_)(const void *);
+static void finishDialog(struct pending *p, bool yes, id text) {
+  struct block *b = p->done;
+  p->done = 0;
+  p->view = 0;
+  if (!b) return;
+  if (p->type == 0) ((void (*)(struct block *))b->invoke)(b);
+  else if (p->type == 1) ((void (*)(struct block *, bool))b->invoke)(b, yes);
+  else ((void (*)(struct block *, id))b->invoke)(b, yes ? (text ? text : string("")) : (id)0);
+  if (blockRelease_) blockRelease_(b);
+}
+static void askDialog(id webView, int type, id text, id value, struct block *done) {
+  static const char *types[] = {"alert", "confirm", "prompt"};
+  id ident = appIdOf(webView);
+  if (!blockCopy_) {
+    blockCopy_ = (void *(*)(const void *))dlsym(RTLD_DEFAULT, "_Block_copy");
+    blockRelease_ = (void (*)(const void *))dlsym(RTLD_DEFAULT, "_Block_release");
+  }
+  struct pending *slot = 0;
+  for (int i = 0; i < 4 && ident && blockCopy_; i++) if (!dialogs_[i].done) { slot = &dialogs_[i]; break; }
+  if (!slot) {                                    /* (the page's own, or too many at once: answered at once, as before) */
+    if (type == 0) ((void (*)(struct block *))done->invoke)(done);
+    else if (type == 1) ((void (*)(struct block *, bool))done->invoke)(done, false);
+    else ((void (*)(struct block *, id))done->invoke)(done, (id)0);
+    return;
+  }
+  slot->n = ++dialogCount_;
+  slot->type = type;
+  slot->done = (struct block *)blockCopy_(done);
+  slot->view = webView;
+  id e = dict();
+  put(e, "id", ident);
+  put(e, "kind", string("dialog"));
+  put(e, "dialog", count(slot->n));
+  put(e, "type", string(types[type]));
+  put(e, "text", text ? text : string(""));
+  put(e, "value", value ? value : string(""));
+  appEvent(e);
+}
+static void jsAlert(id self, SEL cmd, id webView, id message, id frame, struct block *done) {
+  (void)self, (void)cmd, (void)frame;
+  askDialog(webView, 0, message, 0, done);
+}
+static void jsConfirm(id self, SEL cmd, id webView, id message, id frame, struct block *done) {
+  (void)self, (void)cmd, (void)frame;
+  askDialog(webView, 1, message, 0, done);
+}
+static void jsPrompt(id self, SEL cmd, id webView, id prompt, id given, id frame, struct block *done) {
+  (void)self, (void)cmd, (void)frame;
+  askDialog(webView, 2, prompt, given, done);
+}
+
+/* Its view let go: off the screen, its handler taken off, an alert of its waiting answered no. */
+static void appLetGo(id ident) {
+  id view = appViewOf(ident);
+  if (!view) return;
+  for (int i = 0; i < 4; i++) if (dialogs_[i].done && dialogs_[i].view == view) finishDialog(&dialogs_[i], false, 0);
+  MSG(void)(view, sel("stopLoading"));
+  id content = MSG(id)(MSG(id)(view, sel("configuration")), sel("userContentController"));
+  MSG(void, id)(content, sel("removeScriptMessageHandlerForName:"), string("pgapp"));
+  MSG(void)(view, sel("removeFromSuperview"));
+  MSG(void, id)(appViews_, sel("removeObjectForKey:"), ident);
+  if (appScripts_) MSG(void, id)(appScripts_, sel("removeObjectForKey:"), ident);
+}
+
+static void appLoad(id self, id ident, id entry, id script) {
+  id holder = holderOf();
+  if (!holder || !appIdOk(ident)) return;
+  if (!appViews_) appViews_ = make("NSMutableDictionary");          /* (kept for the app's life) */
+  if (!appScripts_) appScripts_ = make("NSMutableDictionary");
+  appLetGo(ident);
+  if (MSG(unsigned long)(appViews_, sel("count")) >= APPS_MOST) {
+    appSay(ident, "failed", "text", string("Too many apps are running at once: unload one first."), 0, 0);
+    return;
+  }
+  MSG(void, id, id)(appScripts_, sel("setObject:forKey:"), script ? script : string(""), ident);
+  id configuration = make("WKWebViewConfiguration");
+  MSG(void, bool)(configuration, sel("setAllowsInlineMediaPlayback:"), true);
+  id pool = make("WKProcessPool");
+  MSG(void, id)(configuration, sel("setProcessPool:"), pool);
+  release(pool);
+  MSG(void, id, id)(configuration, sel("setURLSchemeHandler:forURLScheme:"), self, string("pgapp"));
+  id content = MSG(id)(configuration, sel("userContentController"));
+  MSG(void, id, id)(content, sel("addScriptMessageHandler:name:"), self, string("pgapp"));
+  Rect frame = MSG(Rect)(holder, sel("bounds"));
+  id view = MSG(id, Rect, id)(MSG(id)((id)&OBJC_CLASS_$_WKWebView, sel("alloc")), sel("initWithFrame:configuration:"), frame, configuration);
+  release(configuration);
+  MSG(void, bool)(view, sel("setOpaque:"), false);
+  MSG(void, id)(view, sel("setBackgroundColor:"), backdrop());
+  MSG(void, id)(view, sel("setNavigationDelegate:"), self);
+  MSG(void, id)(view, sel("setUIDelegate:"), self);
+  if (MSG(bool, SEL)(view, sel("respondsToSelector:"), sel("setInspectable:"))) MSG(void, bool)(view, sel("setInspectable:"), true);
+  MSG(void, id, id)(holder, sel("insertSubview:belowSubview:"), view, web_);
+  MSG(void, id, id)(appViews_, sel("setObject:forKey:"), view, ident);
+  release(view);
+  id address = join(join(join(string("pgapp://"), ident), string("/")), entry ? entry : string("index.html"));
+  id url = MSG(id, id)(class("NSURL"), sel("URLWithString:"), MSG(id, id)(address, sel("stringByAddingPercentEncodingWithAllowedCharacters:"), MSG(id)(class("NSCharacterSet"), sel("URLPathAllowedCharacterSet"))));
+  if (!url) { appSay(ident, "failed", "text", string("Its entry isn't a name a page can have."), 0, 0); return; }
+  MSG(id, id)(view, sel("loadRequest:"), MSG(id, id)(class("NSURLRequest"), sel("requestWithURL:"), url));
+  say(join(string("app started: "), ident));
+}
+static void appsAsked(id self, id ask) {
+  id op = said(ask, "op");
+  id ident = said(ask, "id");
+  id holder = holderOf();
+  if (is(op, "load")) return appLoad(self, ident, said(ask, "entry"), said(ask, "script"));
+  if (is(op, "show")) {
+    id view = appViewOf(ident);
+    id rect = MSG(id, id)(ask, sel("objectForKey:"), string("rect"));
+    if (!view || !holder || !rect || !MSG(bool, id)(rect, sel("isKindOfClass:"), class("NSDictionary"))) return;
+    Rect r = {numberAt(rect, "x", 0), numberAt(rect, "y", 0), numberAt(rect, "w", 0), numberAt(rect, "h", 0)};
+    if (r.width < 1 || r.height < 1) return;
+    id keys = MSG(id)(appViews_, sel("allKeys"));
+    unsigned long n = MSG(unsigned long)(keys, sel("count"));
+    for (unsigned long i = 0; i < n; i++) {
+      id other = appViewOf(MSG(id, unsigned long)(keys, sel("objectAtIndex:"), i));
+      if (other != view) MSG(void, id, id)(holder, sel("insertSubview:belowSubview:"), other, web_);
+    }
+    MSG(void, Rect)(view, sel("setFrame:"), r);
+    MSG(void, id)(holder, sel("bringSubviewToFront:"), view);
+    return;
+  }
+  if (is(op, "hide")) {
+    if (!appViews_ || !holder) return;
+    id keys = MSG(id)(appViews_, sel("allKeys"));
+    unsigned long n = MSG(unsigned long)(keys, sel("count"));
+    for (unsigned long i = 0; i < n; i++) MSG(void, id, id)(holder, sel("insertSubview:belowSubview:"), appViewOf(MSG(id, unsigned long)(keys, sel("objectAtIndex:"), i)), web_);
+    return;
+  }
+  if (is(op, "unload")) return appLetGo(ident);
+  if (is(op, "reload")) { id v = appViewOf(ident); if (v) MSG(id)(v, sel("reloadFromOrigin")); return; }
+  if (is(op, "eval")) {
+    id v = appViewOf(ident);
+    id js = said(ask, "js");
+    if (v && js) MSG(void, id, id)(v, sel("evaluateJavaScript:completionHandler:"), js, (id)0);
+    return;
+  }
+  if (is(op, "dialog")) {
+    long n = (long)numberAt(ask, "dialog", -1);
+    bool yesNow = false;
+    yesFor(ask, "yes", &yesNow);
+    for (int i = 0; i < 4; i++) if (dialogs_[i].done && dialogs_[i].n == n) finishDialog(&dialogs_[i], yesNow, said(ask, "text"));
+    return;
+  }
+  if (is(op, "reset")) {
+    if (!appViews_) return;
+    id keys = MSG(id)(MSG(id)(appViews_, sel("allKeys")), sel("copy"));
+    unsigned long n = MSG(unsigned long)(keys, sel("count"));
+    for (unsigned long i = 0; i < n; i++) appLetGo(MSG(id, unsigned long)(keys, sel("objectAtIndex:"), i));
+    release(keys);
+  }
+}
+
+/* What a file is, by its name's end, as a browser wants to be told. */
+static const char *fileKind(id ext) {
+  static const char *kinds[][2] = {
+    {"html", "text/html; charset=utf-8"}, {"htm", "text/html; charset=utf-8"}, {"js", "text/javascript; charset=utf-8"},
+    {"mjs", "text/javascript; charset=utf-8"}, {"css", "text/css; charset=utf-8"}, {"json", "application/json; charset=utf-8"},
+    {"txt", "text/plain; charset=utf-8"}, {"md", "text/plain; charset=utf-8"}, {"csv", "text/csv; charset=utf-8"},
+    {"xml", "application/xml"}, {"svg", "image/svg+xml"}, {"png", "image/png"}, {"jpg", "image/jpeg"}, {"jpeg", "image/jpeg"},
+    {"gif", "image/gif"}, {"webp", "image/webp"}, {"ico", "image/x-icon"}, {"wasm", "application/wasm"},
+    {"mp3", "audio/mpeg"}, {"m4a", "audio/mp4"}, {"wav", "audio/wav"}, {"ogg", "audio/ogg"}, {"mp4", "video/mp4"},
+    {"webm", "video/webm"}, {"woff", "font/woff"}, {"woff2", "font/woff2"}, {"ttf", "font/ttf"}, {"otf", "font/otf"},
+    {"glb", "model/gltf-binary"}, {"gltf", "model/gltf+json"}};
+  id e = ext ? MSG(id)(ext, sel("lowercaseString")) : 0;
+  for (unsigned long i = 0; e && i < sizeof(kinds) / sizeof(kinds[0]); i++) if (is(e, kinds[i][0])) return kinds[i][1];
+  return "application/octet-stream";
+}
+/* Where in a page its script goes: just inside its <head> (or <html>), else at its very start. */
+static unsigned long tagEnd(id text, const char *tag) {
+  unsigned long len = MSG(unsigned long)(text, sel("length")), from = 0;
+  for (int k = 0; k < 64 && from < len; k++) {
+    Range r = MSG(Range, id, unsigned long, Range)(text, sel("rangeOfString:options:range:"), string(tag), 1 /* NSCaseInsensitiveSearch */, (Range){from, len - from});
+    if (r.location == (unsigned long)0x7fffffffffffffffL || r.length == 0) return 0;
+    unsigned long after = r.location + r.length;
+    unsigned short next = after < len ? MSG(unsigned short, unsigned long)(text, sel("characterAtIndex:"), after) : 0;
+    if (next == '>' || next == ' ' || next == '\n' || next == '\r' || next == '\t') {
+      Range close = MSG(Range, id, unsigned long, Range)(text, sel("rangeOfString:options:range:"), string(">"), 0, (Range){after, len - after});
+      return close.location == (unsigned long)0x7fffffffffffffffL ? 0 : close.location + 1;
+    }
+    from = after;
+  }
+  return 0;
+}
+static id withScript(id data, id script) {
+  if (!script || !MSG(unsigned long)(script, sel("length"))) return data;
+  id text = MSG(id, id, unsigned long)(MSG(id)(class("NSString"), sel("alloc")), sel("initWithData:encoding:"), data, 4);
+  if (!text) return data;
+  unsigned long at = tagEnd(text, "<head");
+  if (!at) at = tagEnd(text, "<html");
+  id tag = join(join(string("<script>"), script), string("</script>"));
+  id whole = MSG(id, Range, id)(text, sel("stringByReplacingCharactersInRange:withString:"), (Range){at, 0}, tag);
+  release(text);
+  return MSG(id, unsigned long)(whole, sel("dataUsingEncoding:"), 4);
+}
+static void respond(id task, id url, long status, const char *kind, id data) {
+  id headers = dict();
+  put(headers, "Content-Type", string(kind));
+  put(headers, "Content-Length", numberText((double)MSG(unsigned long)(data, sel("length")), 0));
+  put(headers, "Cache-Control", string("no-store"));
+  id r = MSG(id, id, long, id, id)(MSG(id)(class("NSHTTPURLResponse"), sel("alloc")), sel("initWithURL:statusCode:HTTPVersion:headerFields:"), url, status, string("HTTP/1.1"), headers);
+  MSG(void, id)(task, sel("didReceiveResponse:"), r);
+  release(r);
+  MSG(void, id)(task, sel("didReceiveData:"), data);
+  MSG(void)(task, sel("didFinish"));
+}
+/* WKURLSchemeHandler webView:startURLSchemeTask: — a file of an app, from its own folder alone, for its own view. */
+static void appTask(id self, SEL cmd, id webView, id task) {
+  (void)self, (void)cmd;
+  id request = MSG(id)(task, sel("request"));
+  id url = MSG(id)(request, sel("URL"));
+  id ident = appIdOf(webView);
+  id host = MSG(id)(url, sel("host"));
+  id path = MSG(id)(url, sel("path"));
+  bool main = MSG(bool, id)(url, sel("isEqual:"), MSG(id)(request, sel("mainDocumentURL")));
+  id nothing = MSG(id, unsigned long)(string("Not in this app's folder."), sel("dataUsingEncoding:"), 4);
+  if (!ident || !host || !MSG(bool, id)(MSG(id)(host, sel("lowercaseString")), sel("isEqualToString:"), ident)) {
+    respond(task, url, 403, "text/plain; charset=utf-8", nothing);       /* (another app's files: never) */
+    return;
+  }
+  id parts = MSG(id)(class("NSMutableArray"), sel("array"));
+  id all = MSG(id, id)(path ? path : string("/"), sel("componentsSeparatedByString:"), string("/"));
+  unsigned long n = MSG(unsigned long)(all, sel("count"));
+  for (unsigned long i = 0; i < n; i++) {
+    id part = MSG(id, unsigned long)(all, sel("objectAtIndex:"), i);
+    if (MSG(unsigned long)(part, sel("length"))) MSG(void, id)(parts, sel("addObject:"), part);
+  }
+  if (!MSG(unsigned long)(parts, sel("count"))) MSG(void, id)(parts, sel("addObject:"), string("index.html"));
+  id root = MSG(id, id)(ownApps(), sel("URLByAppendingPathComponent:"), ident);
+  id file = root ? inside(root, parts, 0) : 0;
+  id data = file && there(file) && !isFolder(file) ? MSG(id, id, unsigned long, id *)(class("NSData"), sel("dataWithContentsOfURL:options:error:"), file, 1, (id *)0) : 0;
+  if (!data) {
+    respond(task, url, 404, "text/plain; charset=utf-8", nothing);
+    appSay(ident, "missing", "path", MSG(id, id)(parts, sel("componentsJoinedByString:"), string("/")), "main", yes(main));
+    return;
+  }
+  const char *kind = fileKind(MSG(id)(file, sel("pathExtension")));
+  if (kind[0] == 't' && kind[5] == 'h') data = withScript(data, appScripts_ ? MSG(id, id)(appScripts_, sel("objectForKey:"), ident) : 0);
+  respond(task, url, 200, kind, data);
+}
+static void appTaskStop(id self, SEL cmd, id webView, id task) { (void)self, (void)cmd, (void)webView, (void)task; }
+
+/* An app's view asks to go somewhere: its own pages, about:, blob: and data: stay in it, and frames inside it load what
+   they load; anything else its whole view would go to (a link out) opens in the app the phone has for it. */
+static bool appDecide(id webView, id action, struct block *decided) {
+  id ident = appIdOf(webView);
+  if (!ident) return false;
+  id url = MSG(id)(MSG(id)(action, sel("request")), sel("URL"));
+  id scheme = MSG(id)(url, sel("scheme")), host = MSG(id)(url, sel("host"));
+  id target = MSG(id)(action, sel("targetFrame"));
+  bool own = is(scheme, "pgapp") && host && MSG(bool, id)(MSG(id)(host, sel("lowercaseString")), sel("isEqualToString:"), ident);
+  bool here = own || is(scheme, "about") || is(scheme, "blob") || is(scheme, "data") || (target && !MSG(bool)(target, sel("isMainFrame")));
+  if (!here && url) MSG(void, id, id, id)(MSG(id)(class("UIApplication"), sel("sharedApplication")), sel("openURL:options:completionHandler:"), url, MSG(id)(class("NSDictionary"), sel("dictionary")), (id)0);
+  DECIDE(decided, here ? 1 : 0);
+  return true;
+}
+/* An app's page didn't open, or its web content process stopped (its view let go: opened again, it starts afresh). */
+static bool appEnded(id webView, id error, bool gone) {
+  id ident = appIdOf(webView);
+  if (!ident) return false;
+  if (gone) {
+    MSG(id)(ident, sel("retain"));
+    appLetGo(ident);
+    appSay(ident, "gone", 0, 0, 0, 0);
+    release(ident);
+  } else {
+    appSay(ident, "failed", "text", error ? MSG(id)(error, sel("localizedDescription")) : string("no reason given"), 0, 0);
+  }
+  return true;
+}
+
+/* applook {app, path}: a picture of a running app, as it shows (WKWebView's snapshot, behind the page or not), as a PNG
+   at path (in its folder); {path, width, height, size}. One at a time. */
+static id lookIdent_, lookUrl_, lookPath_;
+static void appLooked(struct block *b, id image, id error) {
+  (void)b, (void)error;
+  id ident = lookIdent_, url = lookUrl_, path = lookPath_;
+  lookIdent_ = lookUrl_ = lookPath_ = 0;
+  if (!ident) return;
+  id (*png)(id) = (id (*)(id))dlsym(RTLD_DEFAULT, "UIImagePNGRepresentation");
+  id data = image && png ? png(image) : 0;
+  if (!data || !MSG(bool, id, bool)(data, sel("writeToURL:atomically:"), url, true)) refuse(ident, "Its picture couldn't be taken.");
+  else {
+    Size s = MSG(Size)(image, sel("size"));
+    double scale = MSG(double)(image, sel("scale"));
+    id d = dict();
+    put(d, "ok", yes(true));
+    put(d, "path", path);
+    put(d, "width", count((long long)(s.width * scale)));
+    put(d, "height", count((long long)(s.height * scale)));
+    put(d, "size", count((long long)MSG(unsigned long)(data, sel("length"))));
+    answer(ident, d);
+  }
+  release(ident);
+  release(url);
+  release(path);
+}
+static struct global lookedBlock_ = GLOBAL_BLOCK(appLooked);
+static void appLook(id ident, id ask) {
+  id app = said(ask, "app");
+  id view = appViewOf(app);
+  if (!view) return refuse(ident, "It isn't running: open it first.");
+  if (lookIdent_) return refuse(ident, "Another picture is being taken: ask again in a moment.");
+  const char *why = 0;
+  id parts = 0;
+  bool writable = false;
+  id path = said(ask, "path");
+  id url = where(path, true, &parts, &writable, &why);
+  if (!url || !MSG(bool, id)(path, sel("hasPrefix:"), join(join(string("Apps/"), app), string("/")))) return refuse(ident, why ? why : "Its picture goes in its own folder.");
+  MSG(bool, id, bool, id, id *)(fileManager(), sel("createDirectoryAtURL:withIntermediateDirectories:attributes:error:"), MSG(id)(url, sel("URLByDeletingLastPathComponent")), true, (id)0, (id *)0);
+  lookIdent_ = retain(ident);
+  lookUrl_ = retain(url);
+  lookPath_ = retain(path);
+  MSG(void, id, void *)(view, sel("takeSnapshotWithConfiguration:completionHandler:"), (id)0, &lookedBlock_);
 }
 
 static void conform(Class cls, const char *name) {
@@ -2543,12 +2976,19 @@ int main(int argc, char *argv[]) {
   class_addMethod(scene, sel("URLSession:dataTask:didReceiveData:"), (IMP)fetchGot, "v@:@@@");
   class_addMethod(scene, sel("URLSession:task:didCompleteWithError:"), (IMP)fetchDone, "v@:@@@");
   class_addMethod(scene, sel("webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:"), (IMP)capture, "v@:@@@q@?");
+  /* (0.0.30) The apps PocketGod houses: their files, from their own folders; their alerts, in the page's sheet. */
+  class_addMethod(scene, sel("webView:startURLSchemeTask:"), (IMP)appTask, "v@:@@");
+  class_addMethod(scene, sel("webView:stopURLSchemeTask:"), (IMP)appTaskStop, "v@:@@");
+  class_addMethod(scene, sel("webView:runJavaScriptAlertPanelWithMessage:initiatedByFrame:completionHandler:"), (IMP)jsAlert, "v@:@@@@?");
+  class_addMethod(scene, sel("webView:runJavaScriptConfirmPanelWithMessage:initiatedByFrame:completionHandler:"), (IMP)jsConfirm, "v@:@@@@?");
+  class_addMethod(scene, sel("webView:runJavaScriptTextInputPanelWithPrompt:defaultText:initiatedByFrame:completionHandler:"), (IMP)jsPrompt, "v@:@@@@@?");
   conform(scene, "CLLocationManagerDelegate");
   conform(scene, "NSURLSessionDataDelegate");
   conform(scene, "UIWindowSceneDelegate");
   conform(scene, "WKNavigationDelegate");
   conform(scene, "WKScriptMessageHandler");
   conform(scene, "WKUIDelegate");
+  conform(scene, "WKURLSchemeHandler");
   objc_registerClassPair(scene);
 
   id name = MSG(id, const char *)(MSG(id)(class("NSString"), sel("alloc")), sel("initWithUTF8String:"), "PGAppDelegate");

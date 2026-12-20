@@ -2,6 +2,21 @@
 
 Each version: what changed for you. Installing and updating: the [README](README.md).
 
+## 0.0.30
+
+- **Apps inside PocketGod.** PocketGod houses web apps of its own, in its Apps folder on the phone: your agent writes
+  one there (or sends a folder from the computer with `phone_app_install`), and you open it from the Apps button beside
+  the gear, in a view of its own, and put it away when you like. Its page reloads or unloads it, shows its logs, picks
+  the model it asks, sets what it may use, and removes it (to the Trash). `docs/apps.md`.
+- **All PocketGod has, in each app.** Through `window.pocketgod`: every phone tool your agents have, the terminal, web
+  requests made by the phone, files wherever PocketGod keeps them, the other apps (list, open, look, use, call one's
+  actions), and your models on the computer (`pocketgod.ask`). Each app has its own May use list, Off, Ask or On, at
+  first as for your agents; Allow holds while the app runs.
+- **Your agents drive them.** `phone_apps`, `phone_app`, `phone_app_look` (its screen as numbered lines, or a picture),
+  `phone_app_do` (taps, typing, its actions, JavaScript) and `phone_app_logs`. An app's logs stay in its folder
+  (`logs/`): its console, its errors, a file it couldn't load. Sent again, an app's old files go to the Trash as one
+  folder; what it kept stays.
+
 ## 0.0.29
 
 - **Your agent's helpers, in the chat.** When your agent hands work to helpers (subagents), the chat shows a card

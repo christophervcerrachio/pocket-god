@@ -43,6 +43,9 @@
   <symbol id="i-nfc" viewBox="0 0 24 24"><path d="M8.2 8.2a5.4 5.4 0 0 1 0 7.6M11.2 5.6a9 9 0 0 1 0 12.8M14.4 3.4a12.2 12.2 0 0 1 0 17.2"/><circle cx="5.6" cy="12" r="1.1" class="solid"/></symbol>
   <symbol id="i-bug" viewBox="0 0 24 24"><path d="M8 9.5a4 4 0 0 1 8 0V15a4 4 0 0 1-8 0zM12 9v10M8 12H4.5M16 12h3.5M8 16.5l-3 2M16 16.5l3 2M8.6 7.6 6.5 5.5M15.4 7.6l2.1-2.1"/></symbol>
   <symbol id="i-retry" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.05-4.95"/><path d="M19.5 4.5v4h-4"/></symbol>
+  <symbol id="i-apps" viewBox="0 0 24 24"><rect x="4.5" y="4.5" width="6" height="6" rx="1.6"/><rect x="13.5" y="4.5" width="6" height="6" rx="1.6"/><rect x="4.5" y="13.5" width="6" height="6" rx="1.6"/><rect x="13.5" y="13.5" width="6" height="6" rx="1.6"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.2M12 7.9v.1"/></symbol>
+  <symbol id="i-chip" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.8"/><path d="M10 4v3M14 4v3M10 17v3M14 17v3M4 10h3M4 14h3M17 10h3M17 14h3"/></symbol>
 </svg>
 
 <canvas id="scene" aria-hidden="true"></canvas>
@@ -83,7 +86,7 @@
   <!-- Your chats -->
   <section id="chats" class="screen" aria-label="Chats">
     <header class="bar">
-      <button id="open-settings" class="icon" type="button" aria-label="Settings"><svg aria-hidden="true"><use href="#i-gear"/></svg></button>
+      <span class="bar-pair"><button id="open-settings" class="icon" type="button" aria-label="Settings"><svg aria-hidden="true"><use href="#i-gear"/></svg></button><button id="open-apps" class="icon" type="button" aria-label="Apps"><svg aria-hidden="true"><use href="#i-apps"/></svg></button></span>
       <h1 class="small-title">Chats</h1>
       <button id="new-chat" class="icon" type="button" aria-label="New chat"><svg aria-hidden="true"><use href="#i-compose"/></svg></button>
     </header>
@@ -252,6 +255,48 @@
 
   <!-- The terminal (0.0.25): the shell built into PocketGod (src/shell.js), on this phone's files: what agents ran in it,
        and a line to type your own -->
+  <!-- (0.0.30) Apps PocketGod houses: the list, one in its own view, its page -->
+  <section id="apps" class="screen grouped" hidden aria-label="Apps">
+    <header class="bar">
+      <button class="back" type="button" data-back><svg aria-hidden="true"><use href="#i-back"/></svg><span>Chats</span></button>
+      <h1 class="small-title">Apps</h1>
+      <span class="icon"></span>
+    </header>
+    <div class="scroll">
+      <h1 class="large">Apps</h1>
+      <div class="group" id="app-list" hidden></div>
+      <div id="apps-empty" class="empty apps-empty" hidden></div>
+      <p class="foot" id="apps-foot"></p>
+    </div>
+  </section>
+  <section id="appview" class="screen" hidden aria-label="App">
+    <header class="bar scrolled">
+      <button class="back" type="button" data-back><svg aria-hidden="true"><use href="#i-back"/></svg><span>Apps</span></button>
+      <h1 class="small-title" id="appview-title">App</h1>
+      <span class="bar-pair"><button id="app-reload" class="icon" type="button" aria-label="Open it again (reload)"><svg aria-hidden="true"><use href="#i-retry"/></svg></button><button id="app-more" class="icon" type="button" aria-label="About this app: what it may use, its logs"><svg aria-hidden="true"><use href="#i-more"/></svg></button></span>
+    </header>
+    <div id="app-slot" class="app-slot"><div id="app-slot-note" class="app-slot-note" hidden></div></div>
+  </section>
+  <section id="app-info" class="screen grouped" hidden aria-label="App">
+    <header class="bar">
+      <button class="back" type="button" data-back><svg aria-hidden="true"><use href="#i-back"/></svg><span>Back</span></button>
+      <h1 class="small-title" id="app-info-title">App</h1>
+      <span class="icon"></span>
+    </header>
+    <div class="scroll">
+      <h1 class="large" id="app-info-large">App</h1>
+      <div class="group" id="app-info-top"></div>
+      <div class="group" id="app-info-run"></div>
+      <h2 class="section" id="app-info-model-head">Thinks with</h2>
+      <div class="group" id="app-info-model" role="radiogroup" aria-label="The model it asks"></div>
+      <h2 class="section">May use</h2>
+      <div class="group" id="app-info-levels"></div>
+      <p class="foot">Ask: PocketGod asks you first. Allow lasts while it runs; Always allow makes it On. Its own folder is always its own, and it never sees PocketGod's key or your chats.</p>
+      <div class="group"><button id="app-remove" class="row danger" type="button">Remove app</button></div>
+      <p class="foot" id="app-info-note" role="status"></p>
+    </div>
+  </section>
+
   <section id="terminal" class="screen" hidden aria-label="Terminal">
     <header class="bar">
       <button class="back" type="button" data-back><svg aria-hidden="true"><use href="#i-back"/></svg><span>Settings</span></button>
@@ -392,10 +437,35 @@
   </div>
 </section>
 
+<!-- (0.0.30) An app's logs -->
+<section id="app-logs-sheet" class="sheet tall" hidden role="dialog" aria-modal="true" aria-labelledby="app-logs-title">
+  <div class="grabber"></div>
+  <header class="sheet-bar"><button id="app-logs-copy" class="text-button" type="button"><span class="label">Copy</span></button><h2 id="app-logs-title">Logs</h2><button id="app-logs-done" class="text-button" type="button">Done</button></header>
+  <div class="sheet-body">
+    <pre id="app-logs-text" class="app-logs"></pre>
+    <p class="foot" id="app-logs-where"></p>
+  </div>
+</section>
+<!-- (0.0.30) An app's alert, confirm or prompt -->
+<section id="app-dialog-sheet" class="sheet" hidden role="alertdialog" aria-modal="true" aria-labelledby="app-dialog-title" aria-describedby="app-dialog-text">
+  <div class="grabber"></div>
+  <div class="sheet-body ask-body">
+    <h2 id="app-dialog-title" class="ask-title"></h2>
+    <p id="app-dialog-text" class="app-dialog-text"></p>
+    <label class="field full" id="app-dialog-field" hidden><input id="app-dialog-input" type="text" autocapitalize="sentences" aria-label="Its answer"></label>
+  </div>
+  <div class="sheet-foot ask-foot">
+    <button id="app-dialog-yes" class="wide" type="button"><span class="label">OK</span></button>
+    <button id="app-dialog-no" class="wide quiet no" type="button">Cancel</button>
+  </div>
+</section>
+
 <div id="shade" hidden></div>
 <script src="swatches.js"></script>
 <script src="scene.js"></script>
 <script src="shell.js"></script>
 <script src="app.js"></script>
+<script type="text/x-pocketgod-app" id="app-bridge" src="app-bridge.js"></script>
+<script src="apps.js"></script>
 </body>
 </html>

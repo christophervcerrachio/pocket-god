@@ -29,10 +29,22 @@ install) that is your phone's only way in. It works with any model server that s
 servers do, and with any agent that keeps chats and runs. Nothing in it is tied to one model or one agent.
 
 > [!NOTE]
-> PocketGod is young (version 0.0.29): built first for one person's computer and phones, then shared. Expect rough
+> PocketGod is young (version 0.0.30): built first for one person's computer and phones, then shared. Expect rough
 > edges, and say what you find in an issue.
 
-### 🆕 New in 0.0.29
+### 🆕 New in 0.0.30
+
+- **Apps inside PocketGod**: your agent makes web apps right inside PocketGod (or sends a folder from your computer),
+  and you open them from the new Apps button, each in its own view, and put them away when you like.
+  [How](#-apps-inside-pocketgod)
+- **Everything PocketGod has, in each app**: the phone's tools, the terminal, web requests, files, the other apps, and
+  your own models on your computer, each as you allow it, app by app.
+- **Your agent drives them**: it reads what an app shows, taps, types and runs code in it, and reads its logs, which
+  stay with the app inside PocketGod: nothing to move by hand.
+
+New in 0.0.29: your agent's helpers in the chat, and writing while it answers.
+
+<details><summary>0.0.29 in full</summary>
 
 - **See your agent's helpers**: when your agent hands work to helpers (subagents), the chat shows a card with a row for
   each: its task, how long it has worked, then what it found. Helpers that work on in the background after the answer
@@ -40,6 +52,8 @@ servers do, and with any agent that keeps chats and runs. Nothing in it is tied 
 - **Write while it answers**: the box stays open. Empty, the button is Stop; once you type, it is Send, and a tap
   steers the answer with your words (your agent reads them at its next step, if it takes steering). Hold it for Queue (send when the answer
   is done) and Stop and send.
+
+</details>
 
 New in 0.0.28: crash reports for your agents, what's still working at a glance, battery-saving backgrounds.
 
@@ -128,8 +142,8 @@ for your phone's model and its iOS or Android version.
 
 | For | What you make | How |
 | --- | --- | --- |
-| iPhone, iOS 16 or newer | `dist/PocketGod-0.0.29.ipa`, for your iPhone and its iOS | [Name it in `devices.json`](#-built-for-your-phone), then `npm run build` and `npm run ipa` (LLVM 15 or newer; no Mac, no Xcode). Then [sideload it](#iphone) |
-| Android 10 or newer | `dist/PocketGod-0.0.29.apk`, for your phone and its Android | Name it in `devices.json`, then `npm run build` and `npm run apk` (the Android SDK's build tools and a JDK; no Android Studio). Then [install it](#android) |
+| iPhone, iOS 16 or newer | `dist/PocketGod-0.0.30.ipa`, for your iPhone and its iOS | [Name it in `devices.json`](#-built-for-your-phone), then `npm run build` and `npm run ipa` (LLVM 15 or newer; no Mac, no Xcode). Then [sideload it](#iphone) |
+| Android 10 or newer | `dist/PocketGod-0.0.30.apk`, for your phone and its Android | Name it in `devices.json`, then `npm run build` and `npm run apk` (the Android SDK's build tools and a JDK; no Android Studio). Then [install it](#android) |
 | Your computer: Windows, macOS or Linux | This repository ([zip](https://github.com/christophervcerrachio/pocket-god/archive/refs/heads/main.zip), or `git clone`) | Python 3.10 or newer; nothing to install |
 
 How, step by step: [Building from source](#-building-from-source) and [docs/building.md](docs/building.md).
@@ -211,7 +225,7 @@ give those entitlements, so PocketGod no longer serves one.
 
 ### Android
 
-1. Copy the `.apk` you built (`dist/PocketGod-0.0.29.apk`) to the phone (a cable, a cloud drive, or the phone's
+1. Copy the `.apk` you built (`dist/PocketGod-0.0.30.apk`) to the phone (a cable, a cloud drive, or the phone's
    browser).
 2. Open it. Android asks once to let that app (Files, or the browser) install apps: allow it.
 3. Install, and open **PocketGod**.
@@ -299,15 +313,17 @@ read, the window says so; typing `fence list` there lets it. Details: [docs/fenc
 
 In the app's **Settings**, under **This phone**:
 
-- **Downloads**, inside PocketGod's own folder: the one place your agents write.
+- **Downloads**, inside PocketGod's own folder: where your agents write files for you.
+- **Apps**, inside it too: the apps PocketGod houses, a folder each, which your agents write as well.
+  [More](#-apps-inside-pocketgod)
 - **PocketGod**, its own folder, which your agents read: On My iPhone › PocketGod in an iPhone's Files app; on
   Android, a place called PocketGod in its Files app and in any app's file picker. Put a file there to hand it to
   them.
-- **Terminal**: the shell built into PocketGod on those two folders. What your agents run in it shows here as it
+- **Terminal**: the shell built into PocketGod on those folders. What your agents run in it shows here as it
   runs, and you can type your own (`help` lists the commands). [More](docs/phone-shell.md)
 
 Nothing to set up, and nothing else on the phone is shared unless you let your agents use it. Your agents get tools to
-list, read and write (only in Downloads), send a file of any kind from the computer into Downloads (an app to install,
+list, read and write (in Downloads and Apps), send a file of any kind from the computer into Downloads (an app to install,
 a picture: up to 100 MB), and run commands in the terminal. They work while PocketGod is open on the phone.
 [More](docs/phone-files.md)
 
@@ -330,6 +346,7 @@ In **Settings › Agents › \<your agent> › On this phone**, each of these is
 | Notifications | A notification now, or later | On |
 | Opening links and files | A link opened, or a file in the share list (an app to install: pick TrollStore, or Android's installer) | Ask |
 | Crash reports | The phone's crash reports, read only (Android: after the step below) | Ask |
+| Apps | Making apps inside PocketGod and using them: opening one, reading its screen, tapping and typing in it, its logs | On |
 
 On **Ask**, the phone shows who asks and what, with **Allow**, **Always allow** and **Don't allow**. iOS and Android
 also ask once themselves, the first time the app uses the camera, the microphone, where the phone is, Bluetooth or
@@ -355,6 +372,26 @@ newest first, and reads one (`crashes` in the terminal does the same). Nothing t
      ```
      The phone asks once to allow the computer: allow it. Then open PocketGod again.
   3. USB debugging can go off again; the permission stays until PocketGod is uninstalled.
+
+## 🪄 Apps inside PocketGod
+
+PocketGod houses apps of its own: web apps (HTML, CSS, JavaScript) in its **Apps** folder, made by your agent or by
+you. Tap the grid button beside the gear to see them, and one to open it in its own view. Back keeps it running; its
+page (the "more" button) reloads it, unloads it, shows its logs, picks the model it asks, sets what it may use, and
+removes it (to PocketGod's Trash).
+
+- **Making one**: ask your agent for an app. It writes the files into `Apps/<name>/` on the phone, or sends a folder
+  from your computer (`phone_app_install`). An app is an `app.json` (its name, version, icon) and its pages.
+- **What an app can do**: everything PocketGod can, through `window.pocketgod`: the phone's tools, the terminal, web
+  requests made by the phone, files, the other apps, and your models on your computer (`pocketgod.ask`). Each app has
+  its own **May use** list, Off, Ask or On, set at first as for your agents; its own folder is always its own.
+- **Your agent uses them**: it lists them, opens one, reads its screen, taps and types in it, runs code in it, and reads
+  its logs (`phone_apps`, `phone_app`, `phone_app_look`, `phone_app_do`, `phone_app_logs`). An app's logs stay in its
+  folder (`logs/`): its console, its errors, anything that failed to load.
+- **Each in its own view**: an app runs at its own address, so it never sees PocketGod's page or key, and one that
+  crashes takes nothing else with it.
+
+[More](docs/apps.md)
 
 ## 🎨 Make it yours
 

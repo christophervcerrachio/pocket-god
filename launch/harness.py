@@ -70,11 +70,13 @@ TOOLS = {
                                   "PocketGod's own folder); then '<folder>/<sub>'.", {'path': 'string?'}),
     'phone_read_file': ('phone', "Read a file on the user's phone (text; other files: their kind and size). path as "
                                  'phone_list_files gives it.', {'path': 'string'}),
-    'phone_write_file': ('phone', "Write a text file on the user's phone, only in Downloads: path 'Downloads/<name>'.",
-                         {'path': 'string', 'content': 'string'}),
+    'phone_write_file': ('phone', "Write a text file on the user's phone, only in Downloads (path 'Downloads/<name>') "
+                                  "and, for an app PocketGod houses there, in Apps (path 'Apps/<id>/<name>': phone_apps "
+                                  'says what an app is made of).', {'path': 'string', 'content': 'string'}),
     'phone_send_file': ('phone', "Put a file from the computer on the user's phone, in its Downloads: any kind (an app's "
                                  ".ipa or .apk, a picture, a zip), up to 100 MB. from: the file (where you may read); "
-                                 "path: 'Downloads/<name>' (left out: its own name).", {'from': 'string', 'path': 'string?'}),
+                                 "path: 'Downloads/<name>' (left out: its own name), or 'Apps/<id>/<name>' for an "
+                                 "app's file.", {'from': 'string', 'path': 'string?'}),
     **{name: ('phone', text, params) for name, (text, params) in phonefiles.TOOL_INFO.items()},   # (0.0.25)
 }
 
@@ -675,12 +677,20 @@ class Harness:
                  'To show a picture you made, name it as MEDIA:<its full path>.']
         if 'phone' in c['tools']:
             lines.append("The user's phone: phone_list_files and phone_read_file see PocketGod's own folder there "
-                         '(PocketGod, and its Downloads); phone_write_file writes text only in Downloads, and '
-                         'phone_send_file puts a file of any kind there from the computer. phone_shell is a shell on '
-                         'the phone over those folders; phone_location, phone_sensors, phone_network, '
+                         '(PocketGod, its Downloads and its Apps); phone_write_file writes text only in Downloads and '
+                         'Apps, and phone_send_file puts a file of any kind there from the computer. phone_shell is a '
+                         'shell on the phone over those folders; phone_location, phone_sensors, phone_network, '
                          'phone_bluetooth, phone_nfc, phone_fetch (a web request from the phone), phone_photo, '
-                         'phone_record, phone_notify, phone_open and phone_crashes (its crash reports) use the phone itself, within what the user allows '
-                         'there (some ask them first). The phone answers while PocketGod is open on it.')
+                         'phone_record, phone_notify, phone_open and phone_crashes (its crash reports) use the phone '
+                         'itself, within what the user allows there (some ask them first). PocketGod also houses apps '
+                         'there (web apps, each a folder in Apps): phone_apps says what an app is made of and lists '
+                         'them; you make one by writing its files there, or from a folder here with phone_app_install; '
+                         'phone_app opens, reloads, unloads or removes one; phone_app_look reads its screen (and a '
+                         'picture of it), phone_app_do taps, types and runs JavaScript in it, phone_app_logs reads '
+                         'what it logged. An app has all PocketGod has (window.pocketgod: every phone tool, the '
+                         'shell, web requests, files, the other apps, and pocketgod.ask() for the user\'s own model). '
+                         'The phone answers '
+                         'while PocketGod is open on it.')
         if skills:
             lines.append("The user's skills (read one with read_skill before following it): "
                          + '; '.join(f"{s['name']}: {s['description']}" for s in skills[:80]))
@@ -922,6 +932,10 @@ class Harness:
             if name == 'phone_send_file':                    # (read here, by its read rules: 0.0.24)
                 src = filetools.readable(c['read'], c['write'], args.get('from'), limits.Limits(c.get('off_limits') or []))
                 return phonefiles.send(lambda t, a: self.phone(c, t, a, stop), src, args.get('path'), stop)
+            if name == 'phone_app_install':                  # (0.0.30: a folder here, read by its read rules)
+                lim = limits.Limits(c.get('off_limits') or [])
+                return phonefiles.install(lambda t, a: self.phone(c, t, a, stop), args.get('from'), args.get('id'),
+                                          lambda p: filetools.readable(c['read'], c['write'], p, lim), stop)
             if name.startswith('phone_'):
                 return self.phone(c, name, args, stop)
             if name == 'read_skill':

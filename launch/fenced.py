@@ -373,18 +373,21 @@ class Relay:
 
 PHONE_TOOLS = [
     {'name': 'phone_list_files', 'description': "List a folder on the user's phone: PocketGod's own folder there "
-     "(PocketGod) and its Downloads. path: '' for those two, then '<folder>/<sub>/...'.",
+     "(PocketGod), its Downloads and its Apps (the apps it houses). path: '' for those three, then "
+     "'<folder>/<sub>/...'.",
      'inputSchema': {'type': 'object', 'properties': {'path': {'type': 'string'}}}},
     {'name': 'phone_read_file', 'description': "Read a file on the user's phone (text; other files come as their "
      "size and kind). path as phone_list_files gives it.",
      'inputSchema': {'type': 'object', 'properties': {'path': {'type': 'string'}}, 'required': ['path']}},
     {'name': 'phone_write_file', 'description': "Write a text file on the user's phone: only inside Downloads "
-     "(path: 'Downloads/<name>'). Anywhere else is refused.",
+     "(path: 'Downloads/<name>'), or an app's file in Apps (path: 'Apps/<id>/<name>'; phone_apps says what an app is "
+     "made of). Anywhere else is refused.",
      'inputSchema': {'type': 'object', 'properties': {'path': {'type': 'string'}, 'content': {'type': 'string'}},
                      'required': ['path', 'content']}},
     {'name': 'phone_send_file', 'description': "Put a file from this computer on the user's phone, in PocketGod's "
      "Downloads there: any kind (an app's .ipa or .apk, a picture, a zip), up to 100 MB, sent in parts. from: the file "
-     "(a full path, or one in the work folder); path: 'Downloads/<name>' (left out: its own name).",
+     "(a full path, or one in the work folder); path: 'Downloads/<name>' (left out: its own name), or "
+     "'Apps/<id>/<name>' for an app's file.",
      'inputSchema': {'type': 'object', 'properties': {'from': {'type': 'string'}, 'path': {'type': 'string'}},
                      'required': ['from']}},
 ]
@@ -428,6 +431,10 @@ def mcp():
             p = msg.get('params') or {}
             if p.get('name') == 'phone_send_file':
                 ok, text = send_file(lambda t, a: ask_door(door, key, t, a), p.get('arguments') or {})
+            elif p.get('name') == 'phone_app_install':        # (0.0.30: the folder read here, in the fence)
+                import phone as phonefiles
+                a = p.get('arguments') or {}
+                ok, text = phonefiles.install(lambda t, x: ask_door(door, key, t, x), a.get('from'), a.get('id'))
             else:
                 ok, text = ask_door(door, key, p.get('name'), p.get('arguments') or {})
             result = {'content': [{'type': 'text', 'text': text}], 'isError': not ok}
@@ -456,10 +463,13 @@ def send_file(ask, args):
         path = 'Downloads/' + os.path.basename(src)
     elif given.split('/')[0] == 'Downloads':
         path = given
+    elif given.split('/')[0] == 'Apps' and len([x for x in given.split('/') if x]) >= 3:
+        path = given                                          # (0.0.30: an app's file)
     elif '/' not in given:
         path = 'Downloads/' + given
     else:
-        return False, 'Refused: agents may write only in Downloads on the phone (path: Downloads/<name>).'
+        return False, ('Refused: agents may write only in Downloads and Apps on the phone (path: Downloads/<name>, '
+                       "or Apps/<id>/<name> for an app's file).")
     parts = max(1, -(-size // SEND_PART))
     text = ''
     with open(src, 'rb') as f:

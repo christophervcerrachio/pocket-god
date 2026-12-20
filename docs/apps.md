@@ -1,0 +1,170 @@
+# Apps housed in PocketGod
+
+Since 0.0.30, PocketGod houses apps of its own: web apps (HTML, CSS, JavaScript) that live in PocketGod's files on the
+phone, run inside PocketGod in a view of their own, and are loaded and put away as you like. Your agents make them
+(they write the files, or send a folder from the computer), read their logs, and use them as you would: they read what
+an app shows and tap, type and run JavaScript in it. An app has all PocketGod has: every tool PocketGod gives agents on
+the phone, its shell, web requests made by the phone, the other apps, and your models on the computer, each as far as
+you let that app.
+
+```
+the phone: PocketGod's files                      PocketGod (the page, src\apps.js)
+  Apps\                                             Apps screen: the list; an app's own view; its page
+    tally\              <- one app (its id)         asks you first (the asking sheet), keeps its logs
+      app.json          name, version, icon...          |  {apps: {op...}}            ^ pgApp(id, said)
+      index.html        its entry page                  v                             | pgAppEvent({id, kind})
+      ...               the rest, any folders       PocketGod's app (ios\app.c, android\...\Apps.java)
+      data\             what it keeps (stays)         one web view per app, at its own address, serving
+        store.json      pocketgod.store               only its folder, with window.pocketgod put in first
+      logs\             what it said (stays)                |  postMessage                ^ __pg.answer(...)
+        2026-12-20.log                                      v                             |
+    .incoming\          (hidden) an app being sent  the app's page: window.pocketgod (src\app-bridge.js)
+```
+
+## The format
+
+An app is a folder in `Apps/` whose name is its id: a to z, 0 to 9 and `-`, 40 characters at most, starting with a
+letter or a digit. In it:
+
+| File | What it is |
+| --- | --- |
+| `app.json` | `{"name": "Tally", "version": "0.1.0", "icon": "T", "color": "#2d8cff", "entry": "index.html", "about": "Counts taps"}`. `icon`: an emoji or two letters; `color`: its tile's tint; `entry`: the page it opens on (default `index.html`); `about`: one line in the list. Without it the app still runs, named by its folder, with a note saying what is missing. |
+| `index.html` and the rest | Its pages, styles, scripts and pictures, in any folders, linked by relative paths. One page fitted to a phone's screen (`<meta name="viewport" content="width=device-width,initial-scale=1">`). |
+| `data/` | What it keeps: `store.json` (pocketgod.store) and any files it writes there, photos and recordings it takes. Kept when the app is sent again. |
+| `logs/` | What it said, a file a day (`logs/<yyyy-mm-dd>.log`). Kept when the app is sent again. |
+
+Folders whose names start with a dot are hidden from every listing (`Apps/.incoming/`, where an app being sent waits).
+
+A minimal app:
+
+```html
+<!doctype html>
+<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tally</title></head>
+<body><h1>Tally</h1><p id="n">0</p><button id="plus">Add one</button>
+<script>
+let n = 0;
+document.getElementById('plus').onclick = () => { n++; document.getElementById('n').textContent = n; };
+pocketgod.action('reset', 'Back to zero', () => { n = 0; document.getElementById('n').textContent = '0'; return 'zero'; });
+</script></body></html>
+```
+
+## How it runs
+
+Each app gets its own web view, at its own address: `pgapp://<id>/` on the iPhone (a URL scheme handler), and
+`https://<id>.app.pocketgod.invalid/` on Android (each request answered by the app). The view serves only that app's
+folder (a path outside it is refused), never caches, and puts PocketGod's part, `src/app-bridge.js`, at the top of each
+HTML page before the app's own scripts. Its address is its own, so its storage, cookies and scripts are its own; it
+never sees PocketGod's page or key. It reaches PocketGod, and through it everything else, only through
+`window.pocketgod`.
+
+- **Apps** (the grid button beside the gear on the chats screen) lists them: icon, name, version, and "Running" for
+  those loaded.
+- A tap opens one: its view is shown below PocketGod's bar, the bar holding back, its name, Reload and its page (the
+  "more" button). Back leaves it running out of sight; it stays loaded until unloaded.
+- **Its page**: what it is, its logs (and its last error), Open or Reload, Unload, the model it asks ("Thinks with"),
+  what it may use (below), and Remove (its whole folder, data and logs too, to PocketGod's Trash: nothing deleted).
+- Twelve apps may run at once; past that, one must be unloaded first.
+- When PocketGod's sheets or screens move, the app's view hides at once and comes back when they settle, so it never
+  covers a question being asked.
+- An app's `alert`, `confirm` and `prompt` show as PocketGod's own sheet, with the app's name; put away, it answers no.
+
+## What an app has: window.pocketgod
+
+Every call returns a promise; a refusal rejects it with an Error whose message says why (and `code`: `off`, `no`,
+`unanswered`, `refused`).
+
+| Call | What it does |
+| --- | --- |
+| `pocketgod.app` | `{id, name, version}` |
+| `pocketgod.phone(tool, args)` | Any phone tool agents have, by its name with or without `phone_`: `location`, `sensors`, `network`, `bluetooth` (`{seconds}`), `nfc` (`{why}`), `fetch`, `shell` (`{command}`), `photo` (`{why}`), `record` (`{seconds, why}`), `notify` (`{title, text, after}`), `open` (`{url}` or `{path}`), `crashes` (`{name, app}`), `haptic` (`{kind}`); the file and app tools too (`list_files`, `read_file`, `write_file`, `send_file`, `apps`, `app`, `app_look`, `app_do`, `app_logs`). The answer is data: the phone's own fields (location: `lat`, `lon`, `accuracy`, `altitude`, `speed`, `course`, `at`). |
+| `pocketgod.location()`, `.sensors()`, `.network()`, `.bluetooth(seconds)`, `.nfc(why)`, `.notify(title, text, after)`, `.open(url or {path})`, `.haptic(kind)`, `.crashes({name, app})` | The same, by name. `navigator.geolocation` is PocketGod's location too. |
+| `pocketgod.fetch(url, {method, headers, body, as, save})` | A web request made by the phone itself, with no browser's rules between (any address): `{status, statusText, url, headers, size, text}`; `as: 'base64'` gives `base64` in place of `text`; `save: path` keeps the whole in that file (`saved`: its path). 8 MB in full at most; more is kept in a file. |
+| `pocketgod.shell(command)` | PocketGod's shell (`phone-shell.md`), a session of its own that starts in its own folder (`/Apps/<id>`): `{out, err, code, cwd}`. What ran is in the Terminal's list under the app's name. |
+| `pocketgod.photo(why)`, `pocketgod.record(seconds, why)` | PocketGod's camera or recorder sheet; you take it. Kept in its folder: `{path: 'data/photo-<time>.jpg', size, type, width, height}` (a recording: `seconds`). It shows it as `<img src="data/...">`. |
+| `pocketgod.files.read(path, {as})`, `.write(path, data, {as})`, `.append(path, data, {as})`, `.list(path)`, `.stat(path)`, `.mkdir(path)`, `.move(from, to)`, `.copy(from, to)`, `.remove(path)` | A path is in its own folder, unless it starts with `/`: `/Downloads/...`, `/Apps/<id>/...` (another app), `/PocketGod/...` (read only); `..` goes up as in a shell. `as: 'base64'` for bytes. `remove` moves to PocketGod's Trash. A file is read whole up to 24 MB. |
+| `pocketgod.apps.list()`, `.open(id)`, `.look(id)`, `.do(id, actions)`, `.call(id, name, args)`, `.logs(id, lines)`, `.reload(id)`, `.unload(id)` | The other apps, as agents have them. `list`: `[{id, name, version, about, icon, color, running, open, actions, problem}]`; `open` shows it in place of itself; `look` and `do` as `phone_app_look` and `phone_app_do`; `call` runs one of its actions and gives back its answer as data. One that isn't running is started out of sight for `look`, `do` and `call`. |
+| `pocketgod.ask(prompt, {system, messages, model, onText, max_tokens, temperature})` | Your own model on the computer, through PocketGod's connection: the answer's text, its thinking left out. `onText(all so far)` as it comes. Leave `prompt` out and give `messages` (`[{role, content}]`) for a conversation. Its model: the one chosen on its page ("Thinks with"), else the first model PocketGod reaches. |
+| `pocketgod.models()` | The models it can ask: `[{id, name, chosen}]`. |
+| `pocketgod.store.get(key)`, `.set(key, value)`, `.remove(key)`, `.all()` | What it keeps, as JSON in `data/store.json` (1 MB at most; big things go in files). Agents read it there. |
+| `pocketgod.permissions()` | What it may use now: `{files: 'on', location: 'ask', ...}`. |
+| `pocketgod.action(name, about, fn)` | Something agents and other apps may do in it (`phone_app_do` `{call: name, args}`, `pocketgod.apps.call`); `fn(args)` may return a value or a promise of one. |
+| `pocketgod.on('show' or 'hide', fn)` | Its view shown or hidden as you go to and from it. |
+| `pocketgod.log(...)`, `pocketgod.close()` | A line in its logs; put itself away (back to the list). |
+
+## What it may use
+
+Its page lists the same things as each agent's page (Settings > Agents > \<agent> > On this phone), and "Your models",
+each Off, Ask or On for that app. At first each is as it is for agents:
+
+| On | Ask | Never On |
+| --- | --- | --- |
+| Files, Terminal, Sensors and battery, Notifications, Apps | Location, Network and Wi-Fi, Bluetooth, NFC tags, Web requests, Microphone, Opening links and files, Crash reports, Your models | Camera (Off or Ask: you take the photo) |
+
+- **Ask** shows the asking sheet ("Tally asks to know where this phone is"), the app's view hidden meanwhile. **Allow**
+  holds for that thing while the app runs (until it is unloaded); **Always allow Tally** makes it On; **Don't allow**,
+  or no answer within a minute, refuses.
+- **Off** refuses at once, saying where to change it (Apps > the app > May use).
+- Its own folder needs none of them: an app reads and writes `Apps/<id>/` as it likes. Another app's folder is under
+  Apps; Downloads and PocketGod's own folder are under Files.
+- Its shell runs under Terminal; inside it, each command that reaches the phone (curl, open...) is checked as it is for
+  agents.
+
+## Its logs
+
+What it says is kept: `console.log`, `info`, `warn`, `error` and `debug`, each error thrown and not caught, each
+promise refused and not caught, each file it couldn't load, and PocketGod's own lines (started, installed, unloaded).
+At most 200 lines a second. They go to `logs/<yyyy-mm-dd>.log` in its folder, a line each:
+`14:07:36.494 ERROR Couldn't load .../missing.png (<img>)`. Its page shows the last 400 (Logs, with Copy), agents read
+them with `phone_app_logs`, and other apps with `pocketgod.apps.logs`. Nothing about an app is kept anywhere else.
+
+## Agents and apps
+
+| Tool | What it does |
+| --- | --- |
+| `phone_apps` | Lists them (id, name, version, running or open, about, actions, last error), and says what an app is made of. |
+| `phone_app` | `{id, action}`: `open` (on the phone's screen), `reload` (from its files, after changing them), `unload`, `remove` (to the Trash). |
+| `phone_app_install` | Done by the computer (`launch/phone.py` `install`): sends a folder from the computer (`from`; `id`, else the folder's name) into `Apps/.incoming/<id>/`, then puts it in place. Not sent: names starting with a dot, `node_modules`, `__pycache__`, `data/` and `logs/`; 500 files and 50 MB at most. |
+| `phone_app_look` | `{id, picture}`: its title, size and scroll, then each thing on its screen as a line, those that can be tapped or typed in numbered (`[1] button "Add one"`), with their state; its actions. `picture: true` also sends a picture of it to the computer. |
+| `phone_app_do` | `{id, actions}`: up to 40 of `{tap: n}`, `{type: text, into: n}` (`add: true` adds), `{key: 'Enter'}`, `{choose: value, into: n}`, `{scroll: 'down'}` (`up`, `top`, `bottom`, `{x, y}`, or a number n to bring that thing into view), `{wait: ms}` (or a CSS selector, waited for up to 10 s), `{call: name, args}`, `{js: code}`; then what it shows now, and what it logged meanwhile. |
+| `phone_app_logs` | `{id, lines}`: its last lines (80; 400 at most). |
+
+They are under each agent's **Apps** item (Settings > Agents > \<agent> > On this phone), On at first; writing files in
+`Apps/` is under it too. With Ask, a yes holds for ten minutes for that agent and that app.
+
+## Putting an app in place
+
+`phone_app` `install` (what `phone_app_install` does after sending) moves `Apps/.incoming/<id>/` into place:
+
+1. The first time, the folder becomes `Apps/<id>/` as it is.
+2. Again: the app's old folder is put aside, the new one takes its place, its `data/` and `logs/` move into it, and the
+   old files go to PocketGod's Trash as one folder named for what they were: `Tally 0.1.0, before 0.2.0`.
+3. A running app starts again from its new files (on the screen if it was there).
+
+## Between the page and the phone's app
+
+The page (`src/apps.js`) sends `{apps: {op, ...}}`:
+
+| op | What the phone's app does |
+| --- | --- |
+| `load {id, entry, script}` | Makes its view (hidden), `script` (`window.__PG_APP` and the bridge) put in each HTML page, then opens `entry`. |
+| `show {id, rect}` | Shows that view at `rect` (CSS pixels), over the page; the others hidden. |
+| `hide` | Hides them all. |
+| `unload {id}`, `reload {id}` | Lets its view go; makes it again from its files. |
+| `eval {id, js}` | Runs JavaScript in it (answers: `__pg.answer`, `__pg.event`, `__pg.drive`). |
+| `dialog {dialog, yes, text}` | The answer to one of its alerts, confirms or prompts. |
+| `reset` | Lets every view go (the page started again). |
+
+The app's view sends `{req, op, args}` (its message handler `pgapp` on the iPhone, `PocketGodApp.post` on Android); the
+phone's app hands it to the page as `pgApp(id, json)`. What happens to a view comes as `pgAppEvent({id, kind})`:
+`missing {path, main}`, `failed {text}`, `gone` (its process ended), `dialog {dialog, type, text, value}`. A picture
+of an app: the files op `applook {app, path}` writes a PNG and answers `{path, width, height, size}`.
+
+## Where it is in the code
+
+| Part | Where |
+| --- | --- |
+| Its screens, its permissions, its logs, its requests, the agents' tools | `src/apps.js` |
+| `window.pocketgod`, what it says to its logs, look and do | `src/app-bridge.js` (built into the page as a script that isn't run there) |
+| The views on the iPhone | `ios/app.c` (the apps' part: `appLoad`, the `pgapp` scheme handler, the dialogs, `appLook`) |
+| The views on Android | `android/java/app/pocketgod/Apps.java` |
+| Sending a folder; what agents are told | `launch/phone.py` (`install`, `TOOL_INFO`), `harness.py`, `fenced.py` |

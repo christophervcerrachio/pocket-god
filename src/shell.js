@@ -2,8 +2,8 @@
  * PocketGod's shell (0.0.25): a terminal on the phone's own files, for agents (phone_shell) and for you (Settings >
  * This phone > Terminal), the same on the iPhone and on Android. It runs here, in the page: its commands are written in
  * JavaScript, as a-Shell's run inside its own app, so no program is ever started on the phone. It reaches the phone's
- * files through the app, as the file tools do (ios/app.c, Files.java): / holds Downloads, the one place it writes, and
- * PocketGod, PocketGod's own folder there, read only. rm moves things to PocketGod's Trash and never deletes them. curl
+ * files through the app, as the file tools do (ios/app.c, Files.java): / holds Downloads and (0.0.30) Apps, the apps
+ * PocketGod houses, the two places it writes, and PocketGod, PocketGod's own folder there, read only. rm moves things to PocketGod's Trash and never deletes them. curl
  * and open go through the app too, and ask as phone_fetch and phone_open do. docs/phone-shell.md says each command.
  *
  *   const sh = PGShell.session(io, {user, levels, ask, device, cwd});
@@ -1162,11 +1162,12 @@
     return `${MON[d.getMonth()]} ${String(d.getDate()).padStart(2)} ${recent ? strftime('%H:%M', d) : String(d.getFullYear()).padStart(5)}`;
   }
 
-  // ---- paths: / holds Downloads (written) and PocketGod (read); the app's own words for them have no first slash
+  // ---- paths: / holds Downloads and Apps (written) and PocketGod (read); the app's own words for them have no first slash
 
-  const inside = (a) => a === '/' || ['/Downloads', '/PocketGod'].some((r) => a === r || a.startsWith(r + '/'));
-  const writable = (a) => a === '/Downloads' || a.startsWith('/Downloads/');
-  const outside = (a) => (inside(a) ? '' : ' (this shell sees /Downloads and /PocketGod)');
+  const ROOTS = ['/Downloads', '/Apps', '/PocketGod'];
+  const inside = (a) => a === '/' || ROOTS.some((r) => a === r || a.startsWith(r + '/'));
+  const writable = (a) => ['/Downloads', '/Apps'].some((r) => a === r || a.startsWith(r + '/'));
+  const outside = (a) => (inside(a) ? '' : ' (this shell sees /Downloads, /Apps and /PocketGod)');
   const baseName = (a) => a.split('/').filter(Boolean).pop() || '/';
   const dirName = (a) => { const p = a.split('/').filter(Boolean); p.pop(); return '/' + p.join('/'); };
   const join = (d, n) => (d === '/' ? '/' + n : d + '/' + n);
@@ -2083,13 +2084,13 @@
         if (!seg || seg === '.') continue;
         if (seg === '..') parts.pop(); else parts.push(seg);
       }
-      if (parts[0] === 'PocketGod' && parts[1] === 'Downloads') parts.splice(0, 1);
+      if (parts[0] === 'PocketGod' && (parts[1] === 'Downloads' || parts[1] === 'Apps')) parts.splice(0, 1);
       return '/' + parts.join('/');
     }
     rel(a) { return a.slice(1); }
     writable(a) { return writable(a); }
     mayWrite(a) {
-      if (!writable(a)) throw new Fail(`${a}: read only (this shell writes only in /Downloads)`);
+      if (!writable(a)) throw new Fail(`${a}: read only (this shell writes only in /Downloads and /Apps)`);
     }
     async app(op, args, timeout) {
       const a = await this.io(op, args || {}, timeout || 30000);
@@ -2097,7 +2098,7 @@
       return a;
     }
     async stat(a) {
-      if (a === '/' || a === '/Downloads' || a === '/PocketGod') return { dir: true, size: 0, mtime: 0 };
+      if (a === '/' || ROOTS.includes(a)) return { dir: true, size: 0, mtime: 0 };
       if (!inside(a)) return null;
       const r = await this.io('stat', { path: this.rel(a) }, 20000);
       return r && r.ok ? { dir: !!r.dir, size: Number(r.size) || 0, mtime: Number(r.mtime) || 0 } : null;
@@ -2141,21 +2142,21 @@
       }
     }
     async mkdirs(a, made) {
-      if (a === '/Downloads' || (made && made.has(a))) return;
+      if (a === '/Downloads' || a === '/Apps' || (made && made.has(a))) return;
       this.mayWrite(a);
       await this.app('mkdir', { path: this.rel(a) });
       if (made) made.add(a);
     }
     async trash(a) {
       this.mayWrite(a);
-      if (a === '/Downloads') throw new Fail('/Downloads stays (it is one of this shell\'s own folders)');
+      if (a === '/Downloads' || a === '/Apps') throw new Fail(`${a} stays (it is one of this shell's own folders)`);
       return this.app('trash', { path: this.rel(a) }, 60000);
     }
     /* What the user lets this session do on the phone (its agent's levels: phone.py); Ask asks them there. */
     async permit(item, what) {
       const level = (this.o.levels || {})[item] || 'on';
       const who = this.o.user || 'this agent';
-      if (level === 'off') throw new Fail(`${PERMIT[item] || item}: off for ${who} on this phone (Settings > Agents > ${who} > On this phone)`);
+      if (level === 'off') throw new Fail(`${PERMIT[item] || item}: off for ${who} on this phone (${this.o.where || `Settings > Agents > ${who} > On this phone`})`);
       if (level === 'ask') {
         const t0 = Date.now();
         const ok = this.o.ask ? await this.o.ask(item, what) : false;
@@ -2233,8 +2234,8 @@
       c.say(u + '\n');
       return 0;
     }
-    c.say("PocketGod's shell, on this phone's files: / holds Downloads, the one place it writes, and PocketGod, PocketGod's "
-      + "own folder (read only). rm moves things to PocketGod's Trash, never deleting them. help <command> says how one "
+    c.say("PocketGod's shell, on this phone's files: / holds Downloads and Apps (the apps PocketGod houses), the two places "
+      + "it writes, and PocketGod, PocketGod's own folder (read only). rm moves things to PocketGod's Trash, never deleting them. help <command> says how one "
       + 'is used.\n\n');
     for (const [g, names] of GROUPS) c.say(`${g}: ${names}\n`);
     c.say('\nJoined with | > >> < << <<< 2> 2>&1 &> && || ; & and $VAR, ${VAR...}, $(...), $((...)), <(...), arrays '
@@ -2285,7 +2286,7 @@
     c.say(out);
   });
   cmd('pwd', 'pwd: the folder you are in', async (c) => { c.say(c.sh.cwd + '\n'); });
-  cmd('cd', 'cd [folder]: /, /Downloads (also ~), /PocketGod, or one in them; cd - goes back', async (c) => {
+  cmd('cd', 'cd [folder]: /, /Downloads (also ~), /Apps, /PocketGod, or one in them; cd - goes back', async (c) => {
     const to = c.args[0] === undefined ? HOME : c.args[0] === '-' ? c.sh.vars.OLDPWD || HOME : c.args[0];
     const a = c.sh.abs(to);
     const st = await c.sh.stat(a);
@@ -3687,7 +3688,7 @@
         if (!sst) { c.warn(`${s}: no such file or folder${outside(sa)}`); code = 1; continue; }
         if (sst.dir && !move && !(o.r || o.R || o.a)) { c.warn(`${s}: a folder (cp -r copies folders)`); code = 1; continue; }
         if (move) c.sh.mayWrite(sa);
-        if (sa === '/Downloads') throw new Fail(`${s}: /Downloads stays where it is`);
+        if (sa === '/Downloads' || sa === '/Apps') throw new Fail(`${s}: ${sa} stays where it is`);
         const to = tst && tst.dir ? join(ta, baseName(sa)) : ta;
         if (to === sa) continue;
         if (to.startsWith(sa + '/')) { c.warn(`${s}: can't go into itself`); code = 1; continue; }
@@ -3700,8 +3701,8 @@
     }
     return code;
   }
-  cmd('cp', 'cp [-r] [-n] [-v] sources... target (into /Downloads)', (c) => copyOrMove(c, false));
-  cmd('mv', 'mv [-n] [-v] sources... target (within /Downloads)', (c) => copyOrMove(c, true));
+  cmd('cp', 'cp [-r] [-n] [-v] sources... target (into /Downloads or /Apps)', (c) => copyOrMove(c, false));
+  cmd('mv', 'mv [-n] [-v] sources... target (within /Downloads and /Apps)', (c) => copyOrMove(c, true));
   cmd('rm', "rm [-r] [-f] paths...: moved to PocketGod's Trash (PocketGod > Trash, read only here), never deleted", async (c) => {
     const { o, rest } = opts(c.args, '');
     if (!rest.length) { if (o.f) return 0; throw new Fail('name what to move to the Trash'); }
@@ -3712,7 +3713,7 @@
         const st = await c.sh.stat(a);
         if (!st) { if (!o.f) { c.warn(`${p}: no such file or folder${outside(a)}`); code = 1; } continue; }
         if (st.dir && !(o.r || o.R)) { c.warn(`${p}: a folder (rm -r moves folders to the Trash)`); code = 1; continue; }
-        if (a === '/' || a === '/Downloads' || a === '/PocketGod') { c.warn(`${p}: stays (one of this shell's own folders)`); code = 1; continue; }
+        if (a === '/' || ROOTS.includes(a)) { c.warn(`${p}: stays (one of this shell's own folders)`); code = 1; continue; }
         await c.sh.trash(a);
         if (o.v) c.say(`moved to the Trash: ${p}\n`);
       } catch (e) { if (!(e instanceof Fail)) throw e; c.warn(e.message); code = 1; }
@@ -3721,7 +3722,7 @@
   });
   cmd('ln', 'ln: links aren\'t made on the phone here (cp copies)', async () => { throw new Fail("links aren't made here: cp copies"); });
   cmd('chmod chown chgrp', 'chmod: who may read and write the phone\'s files is the phone\'s own to say', async () => {
-    throw new Fail("the phone's files have no permissions to change here: /Downloads is written, /PocketGod read");
+    throw new Fail("the phone's files have no permissions to change here: /Downloads and /Apps are written, /PocketGod read");
   });
   cmd('basename', 'basename path [suffix]', async (c) => {
     if (!c.args.length) throw new Fail('name a path');

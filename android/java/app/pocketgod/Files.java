@@ -30,7 +30,7 @@ import java.util.concurrent.Executors;
  * This phone's files, for agents on the computer, as on an iPhone (ios/app.c, "The phone's files"), 0.0.20:
  * PocketGod's own folder alone, kept in the app's own storage (files/PocketGod) and shown to the user as a place called
  * PocketGod in Android's Files app and file picker (Folder.java). Agents read all of it and write only in its
- * Downloads. The page asks {files: {id, op, ...}}; the answer goes back to it as pgFiles(id, answer). Paths are
+ * Downloads and (0.0.30) its Apps, the apps PocketGod houses (Apps.java). The page asks {files: {id, op, ...}}; the answer goes back to it as pgFiles(id, answer). Paths are
  * "<folder>/<path in it>": "Downloads/..." or "PocketGod/..."; PocketGod's own listing leaves out its Downloads,
  * listed on its own.
  *
@@ -63,6 +63,7 @@ import java.util.concurrent.Executors;
  */
 final class Files {
   static final String DOWNLOADS = "Downloads";
+  static final String APPS = "Apps";                // (0.0.30: the apps PocketGod houses, Apps.java; written too)
   static final String FOLDER = "PocketGod";
   static final Charset UTF8 = Charset.forName("UTF-8");
 
@@ -82,6 +83,7 @@ final class Files {
   static File folder(Context c) {
     File top = new File(c.getFilesDir(), FOLDER);
     new File(top, DOWNLOADS).mkdirs();
+    new File(top, APPS).mkdirs();
     return top;
   }
 
@@ -153,6 +155,10 @@ final class Files {
       app.answer(id, o);
       return;
     }
+    if ("applook".equals(op)) {                            // (0.0.30: a picture of a running app, Apps.java)
+      if (app.apps != null) app.apps.look(id, a);
+      return;
+    }
     if (Phone.OPS.contains(op)) {                          // (0.0.25: the phone itself)
       app.phone.ask(id, op, a);
       return;
@@ -196,12 +202,13 @@ final class Files {
   /* (The same, in PocketGod's folder top: as the checks run it on a computer.) */
   static Place place(File top, String path, boolean write) throws IOException {
     List<String> parts = parts(path);
-    if (parts.isEmpty()) return new Place(null, parts, false, "Name a file in Downloads or PocketGod.");
+    if (parts.isEmpty()) return new Place(null, parts, false, "Name a file in Downloads, Apps or PocketGod.");
     String first = parts.get(0);
-    boolean writable = DOWNLOADS.equals(first);
-    if (!writable && !FOLDER.equals(first)) return new Place(null, parts, false, "No such folder here: agents see Downloads and PocketGod on this phone.");
-    if (write && !writable) return new Place(null, parts, false, "Refused: agents may write only in Downloads on this phone.");
-    File f = inside(writable ? new File(top, DOWNLOADS) : top, parts);
+    boolean apps = APPS.equals(first);
+    boolean writable = apps || DOWNLOADS.equals(first);
+    if (!writable && !FOLDER.equals(first)) return new Place(null, parts, false, "No such folder here: agents see Downloads, Apps and PocketGod on this phone.");
+    if (write && !writable) return new Place(null, parts, false, "Refused: agents may write only in Downloads and Apps on this phone.");
+    File f = inside(apps ? new File(top, APPS) : writable ? new File(top, DOWNLOADS) : top, parts);
     if (f == null) return new Place(null, parts, writable, "Refused: that path leads outside its folder.");
     return new Place(f, parts, writable, null);
   }
@@ -213,7 +220,7 @@ final class Files {
     if (a.file == null) return refused(a.why);
     if (b.file == null) return refused(b.why);
     if (a.parts.size() < 2) return refused("Name a file or a folder in it, not the folder itself.");
-    if (b.parts.size() < 2) return refused("Name where it goes, in Downloads.");
+    if (b.parts.size() < 2) return refused("Name where it goes, in Downloads or Apps.");
     if (!a.file.exists()) return refused("No such file or folder.");
     File parent = b.file.getParentFile();
     if (parent == null || !parent.isDirectory()) return refused("The folder it goes in isn't there.");
@@ -262,7 +269,7 @@ final class Files {
   JSONObject trash(String path) throws IOException {
     Place a = place(app, path, true);
     if (a.file == null) return refused(a.why);
-    if (a.parts.size() < 2) return refused("Downloads stays where it is.");
+    if (a.parts.size() < 2) return refused("That folder stays where it is.");
     if (!a.file.exists()) return refused("No such file or folder.");
     File bin = new File(folder(app), "Trash");
     if (!bin.isDirectory() && !bin.mkdirs()) return refused("It couldn't be moved to the Trash.");
@@ -315,20 +322,22 @@ final class Files {
       return o;
     }
     if (parts.isEmpty()) {
-      if (!"list".equals(op)) return refused("Name a file in Downloads or PocketGod.");
+      if (!"list".equals(op)) return refused("Name a file in Downloads, Apps or PocketGod.");
       JSONArray two = new JSONArray();
       two.put(entry(DOWNLOADS, true, 0));
+      two.put(entry(APPS, true, 0));
       two.put(entry(FOLDER, true, 0));
       JSONObject o = answer(true);
       put(o, "entries", two);
       return o;
     }
     String first = parts.get(0);
-    boolean writable = DOWNLOADS.equals(first);
-    if (!writable && !FOLDER.equals(first)) return refused("No such folder here: agents see Downloads and PocketGod on this phone.");
-    if (("write".equals(op) || "put".equals(op) || "mkdir".equals(op)) && !writable) return refused("Refused: agents may write only in Downloads on this phone.");
+    boolean apps = APPS.equals(first);
+    boolean writable = apps || DOWNLOADS.equals(first);
+    if (!writable && !FOLDER.equals(first)) return refused("No such folder here: agents see Downloads, Apps and PocketGod on this phone.");
+    if (("write".equals(op) || "put".equals(op) || "mkdir".equals(op)) && !writable) return refused("Refused: agents may write only in Downloads and Apps on this phone.");
     File top = folder(app);
-    File root = writable ? new File(top, DOWNLOADS) : top;
+    File root = apps ? new File(top, APPS) : writable ? new File(top, DOWNLOADS) : top;
     File f = inside(root, parts);
     if (f == null) return refused("Refused: that path leads outside its folder.");
     if ("list".equals(op)) {
@@ -340,7 +349,7 @@ final class Files {
       for (int i = 0; i < items.length && out.length() < 5000; i++) {
         File x = items[i];
         if (x.getName().startsWith(".")) continue;
-        if (!writable && atTop && DOWNLOADS.equals(x.getName())) continue;      // (listed on its own)
+        if (!writable && atTop && (DOWNLOADS.equals(x.getName()) || APPS.equals(x.getName()))) continue;      // (listed on their own)
         out.put(entry(x));
       }
       JSONObject o = answer(true);

@@ -884,6 +884,7 @@ function topScreen() { return screens[screens.length - 1]; }
 function push(id, still) {
   if (topScreen() === id) return;
   const from = $(topScreen());
+  if (from.id === 'appview' && typeof appEvent === 'function' && appsNow.shown) appEvent(appsNow.shown, 'hide');
   const to = $(id);
   to.hidden = false;
   to.classList.add('off', 'still');
@@ -894,9 +895,11 @@ function push(id, still) {
   from.classList.add('under');
   screens.push(id);
   const back = to.querySelector('[data-back] span');
-  if (back) back.textContent = { chats: 'Chats', chat: 'Chat', settings: 'Settings', endpoints: 'Endpoints' }[from.id] || 'Back';
+  if (back) back.textContent = { chats: 'Chats', chat: 'Chat', settings: 'Settings', endpoints: 'Endpoints', apps: 'Apps' }[from.id]
+    || (from.id === 'appview' ? $('appview-title').textContent : 'Back');
   if (still) requestAnimationFrame(() => { to.classList.remove('still'); from.classList.remove('still'); });
   barLook(to);
+  if (typeof appsMoved === 'function') appsMoved();
 }
 function pop() {
   if (screens.length < 2) return;
@@ -907,6 +910,10 @@ function pop() {
   to.classList.remove('under');
   setTimeout(() => { if (!screens.includes(id)) from.hidden = true; }, 420);
   if (id === 'chat') leaveChat();
+  if (id === 'appview' && typeof appEvent === 'function' && appsNow.shown) appEvent(appsNow.shown, 'hide');
+  if (typeof appsMoved === 'function') appsMoved();
+  if (topScreen() === 'appview' && typeof appEvent === 'function' && appsNow.shown) appEvent(appsNow.shown, 'show');
+  if (topScreen() === 'apps' && typeof drawApps === 'function') drawApps(false);
   if (topScreen() === 'chats') drawChats();
   if (topScreen() === 'settings') drawSettings();
   if (topScreen() === 'endpoints') drawEndpoints();
@@ -986,6 +993,7 @@ function openSheet(id) {
   s.classList.remove('away');
   $('shade').classList.add('on');
   [...s.querySelectorAll('.sheet-body > :not([hidden]), .sheet-foot')].forEach((k, i) => enter(k, i));
+  if (typeof appsMoved === 'function') appsMoved();
 }
 function closeSheet(now) {
   if (!sheet) return;
@@ -993,7 +1001,9 @@ function closeSheet(now) {
   if (sheet === 'model-sheet' && modelTimer) { clearInterval(modelTimer); modelTimer = null; }
   if (sheet === 'ask-sheet') askGone();                                  // (swiped away, or another over it: no)
   if (sheet === 'camera-sheet' || sheet === 'record-sheet') mediaGone();
+  if (sheet === 'app-dialog-sheet' && typeof dialogGone === 'function') { sheet = null; dialogGone(); sheet = 'app-dialog-sheet'; }  // (an app's alert put away: no)
   sheet = null;
+  if (typeof appsMoved === 'function') setTimeout(appsMoved, 0);
   $('shade').classList.remove('on');
   if (now) { s.hidden = true; $('shade').hidden = true; return; }
   s.classList.add('away');
@@ -4261,7 +4271,7 @@ function drawFence(opening) {
   }
 }
 
-// ---- this phone's files: PocketGod's own folder, which agents read, and its Downloads, the one place they may write
+// ---- this phone's files: PocketGod's own folder, which agents read, and its Downloads and Apps (0.0.30), where they write
 // here. The app does the reading and writing; while it is open it answers the agents' requests from the computer.
 
 const filesWaiting = new Map();
@@ -4290,7 +4300,7 @@ function folderRow(name, where, value) {
   return row;
 }
 /* This phone (0.0.20's files; 0.0.25's Terminal): on every phone, PocketGod's own folder, which agents read in full,
-   and its Downloads, the one place they write; nothing else is shared. On an iPhone (installed by TrollStore or signed
+   and its Downloads and (0.0.30) its Apps, where they write; nothing else is shared. On an iPhone (installed by TrollStore or signed
    with an Apple ID alike) it is On My iPhone › PocketGod in the Files app; on Android, the place called PocketGod in
    Android's Files app and file picker. Then the Terminal: the shell built into PocketGod, on those two. */
 function drawPhoneFiles() {
@@ -4304,6 +4314,7 @@ function drawPhoneFiles() {
   }
   const g = grants || {};
   box.append(folderRow('Downloads', (g.downloads && g.downloads.where) || (IOS ? 'On My iPhone › PocketGod › Downloads' : 'PocketGod › Downloads'), 'Write'));
+  box.append(folderRow('Apps', IOS ? 'On My iPhone › PocketGod › Apps' : 'PocketGod › Apps', 'Write'));          // (0.0.30: the apps it houses)
   box.append(folderRow('PocketGod', (g.folder && g.folder.where) || (IOS ? 'On My iPhone › PocketGod' : 'Its own place in Android\'s Files app'), 'Read'));
   const last = termLog[termLog.length - 1];
   const t = el('button', 'row folder-row', `${icon('terminal')}<span class="st-text"><span class="nm">Terminal</span><span class="where">${esc(last
@@ -4314,7 +4325,7 @@ function drawPhoneFiles() {
   box.append(t);
   if (!foot.dataset.hold) {                          // (what the app just said stays its 5 s: noteSettings)
     foot.className = 'foot';
-    foot.textContent = 'Agents on the computer read PocketGod\'s folder and write only in its Downloads, while PocketGod is open on this phone. '
+    foot.textContent = 'Agents on the computer read PocketGod\'s folder and write in its Downloads and Apps, while PocketGod is open on this phone. '
       + 'What else each may use here is in its settings, under Agents. '
       + (IOS ? 'To give them a file, put it in PocketGod\'s folder in the Files app.'
         : 'To give them a file, save or copy it to PocketGod in Android\'s Files app or in any app\'s file picker.');
@@ -4335,7 +4346,20 @@ function noteSettings(text) {
    the computer, which refuses Off itself): (ok, text) as that agent reads it. Ask asks here first (askUser). */
 const TOOL_ITEM = { phone_list_files: 'files', phone_read_file: 'files', phone_write_file: 'files', phone_send_file: 'files',
   phone_shell: 'terminal', phone_location: 'location', phone_sensors: 'sensors', phone_network: 'network', phone_bluetooth: 'bluetooth',
-  phone_nfc: 'nfc', phone_fetch: 'web', phone_photo: 'camera', phone_record: 'microphone', phone_notify: 'notifications', phone_open: 'open', phone_crashes: 'crashes' };
+  phone_nfc: 'nfc', phone_fetch: 'web', phone_photo: 'camera', phone_record: 'microphone', phone_notify: 'notifications', phone_open: 'open', phone_crashes: 'crashes',
+  phone_apps: 'apps', phone_app: 'apps', phone_app_look: 'apps', phone_app_do: 'apps', phone_app_logs: 'apps' };
+/* (0.0.30) What a request uses: its tool's item, but Apps for one that writes in Apps/ (an app's files). */
+function itemFor(tool, args) {
+  const p = String((args && args.path) || '').replace(/^\/+/, '');
+  if ((tool === 'phone_write_file' || tool === 'phone_send_file') && /^Apps(\/|$)/.test(p)) return 'apps';
+  return TOOL_ITEM[tool];
+}
+/* (0.0.30) The app a request is about: its id (an app tool's, or the folder in Apps/ it writes in), or ''. */
+function appOf(tool, args) {
+  if (/^phone_app/.test(tool)) return String((args && args.id) || '').toLowerCase();
+  const m = /^Apps\/(?:\.incoming\/)?([a-z0-9][a-z0-9-]{0,39})(\/|$)/.exec(String((args && args.path) || '').replace(/^\/+/, ''));
+  return m ? m[1] : '';
+}
 const OUT_MOST = 100000;                           // (the most text agents get back from one request)
 function cut(text, most = OUT_MOST) {
   if (text.length <= most) return text;
@@ -4354,15 +4378,16 @@ async function phoneTool(tool, args, meta) {
   if (!native) return { ok: false, text: 'PocketGod is open in a browser on the phone, which can\'t reach its files.' };
   args = args || {};
   meta = meta || {};
-  const item = TOOL_ITEM[tool];
+  const item = itemFor(tool, args);
   if (!item) return { ok: false, text: `No phone tool ${tool}.` };
-  const level = meta.level || (meta.levels || {})[item] || 'on';        // (an older computer says nothing: as before)
+  const level = (item === TOOL_ITEM[tool] && meta.level) || (meta.levels || {})[item] || (item === 'apps' ? 'on' : meta.level) || 'on';  // (an older computer says nothing: as before)
   const who = meta.agent || 'Your agent';
   if (level === 'off') return { ok: false, text: `${who} may not use this phone's ${ITEMS[item].name.toLowerCase()}: it is off for it (Settings > Agents > On this phone).` };
   const path = String(args.path || '').replace(/^\/+/, '');
   if (level === 'ask' && tool !== 'phone_photo' && tool !== 'phone_record') {
-    const key = tool === 'phone_send_file' ? `${meta.agent_id}|${path}` : '';
-    if (!(key && Number(args.part) > 0 && sendsAllowed.get(key) > Date.now())) {
+    const app = item === 'apps' ? appOf(tool, args) : '';
+    const key = app ? `${meta.agent_id}|app:${app}` : tool === 'phone_send_file' ? `${meta.agent_id}|${path}` : '';
+    if (!(key && (app || Number(args.part) > 0) && sendsAllowed.get(key) > Date.now())) {
       const yes = await askUser(meta, item, askWhat(tool, args));
       if (!yes) return { ok: false, text: yes === null ? 'No answer on the phone within a minute: it wasn\'t done.' : 'Not allowed on the phone: it wasn\'t done.' };
       if (key) sendsAllowed.set(key, Date.now() + 10 * 60000);
@@ -4437,6 +4462,7 @@ async function phoneTool(tool, args, meta) {
     const rows = (a.entries || []).map((e) => `${e.name}  ${e.at ? new Date(e.at).toLocaleString() : ''}  (${e.size} bytes)`);
     return { ok: true, text: rows.join('\n') || 'No crash reports on the phone.' };
   }
+  if (item === 'apps' && /^phone_app/.test(tool)) return appTool(tool, args, meta);     // (0.0.30: src/apps.js)
   if (tool === 'phone_photo') return takePhoto(meta, plain(args.why, 160));
   if (tool === 'phone_record') return recordSound(meta, Math.max(1, Math.min(120, Math.round(Number(args.seconds) || 10))), plain(args.why, 160), level);
   return { ok: false, text: `No phone tool ${tool}.` };
@@ -4459,6 +4485,11 @@ function askWhat(tool, args) {
     case 'phone_notify': return `\u201c${plain(args.title, 80)}\u201d ${plain(args.text, 120)}${Number(args.after) > 0 ? `, in ${waitWords(Math.round(Number(args.after)))}` : ''}`;
     case 'phone_open': return args.url ? String(args.url) : `${p}: your share list opens`;
     case 'phone_crashes': return args.name ? `The report ${plain(args.name, 120)}` : args.app ? `Those of ${plain(args.app, 60)}` : 'The list of them';
+    case 'phone_apps': return 'The list of them';
+    case 'phone_app': return `${{ open: 'Open', reload: 'Open again', unload: 'Unload', install: 'Put in place', remove: 'Move to the Trash' }[String(args.action || 'open')] || String(args.action)} ${args.id || ''} (for the next 10 minutes, all it does with this app)`;
+    case 'phone_app_look': return `See what ${args.id || 'an app'} shows (for the next 10 minutes, all it does with this app)`;
+    case 'phone_app_do': return `Use ${args.id || 'an app'}: ${plain((Array.isArray(args.actions) ? args.actions : []).map((a) => Object.keys(a || {})[0]).join(', '), 80)} (for the next 10 minutes, all it does with this app)`;
+    case 'phone_app_logs': return `Read ${args.id || 'an app'}'s logs`;
   }
   return tool;
 }
@@ -4476,6 +4507,8 @@ const ITEMS = {
   notifications: { name: 'Notifications', asks: 'show you a notification', icon: 'bell' },
   open: { name: 'Opening links and files', asks: 'open something on this phone', icon: 'share' },
   crashes: { name: 'Crash reports', asks: 'read this phone\'s crash reports', icon: 'bug' },
+  apps: { name: 'Apps', asks: 'make and use apps in PocketGod', icon: 'apps' },             // (0.0.30: agents, with apps)
+  models: { name: 'Your models', asks: 'ask your models', icon: 'chip' },                  // (0.0.30: an app, with your models)
 };
 
 // ---- asking you, here: one request at a time, a minute to answer; Always makes it On for that agent
@@ -4492,12 +4525,14 @@ function askUser(meta, item, what) {
     $('ask-title').textContent = `${who} asks to ${ITEMS[item].asks}`;
     $('ask-what').textContent = what;
     $('ask-what').hidden = !what;
-    $('ask-note').textContent = `Settings \u203a Agents \u203a ${who} \u203a On this phone says what it may do here without asking.`;
+    $('ask-note').textContent = meta.note || `Settings \u203a Agents \u203a ${who} \u203a On this phone says what it may do here without asking.`;
+    label($('ask-yes'), 'Allow');
+    label($('ask-no'), 'Don\u2019t allow');
     label($('ask-always'), `Always allow ${who}`);
-    $('ask-always').hidden = !meta.agent_id;
+    $('ask-always').hidden = !meta.agent_id && !meta.always;
     $('ask-yes').onclick = () => { buzz('success'); done(true); };
     $('ask-no').onclick = () => { buzz('select'); done(false); };
-    $('ask-always').onclick = () => { buzz('success'); alwaysAllow(meta, item); done(true); };
+    $('ask-always').onclick = () => { buzz('success'); if (meta.always) meta.always(item); else alwaysAllow(meta, item); done(true); };
     openSheet('ask-sheet');
     buzz('warning');
   });
@@ -4523,10 +4558,11 @@ function shellFor(meta) {
   let sh = shells[id];
   if (!sh) {
     sh = shells[id] = PGShell.session((op, a, t) => phoneFiles(op, a, t), { user: meta.agent || 'agent', device: DEVICE ? { model: DEVICE.model, system: DEVICE.system } : null,
-      cwd: store.get('shell.cwd.' + id, '/Downloads') });
+      cwd: store.get('shell.cwd.' + id, meta.cwd || '/Downloads') });
   }
   sh.o.levels = meta.levels || {};
-  sh.o.ask = (item, what) => askUser(meta, item, what);
+  sh.o.ask = meta.ask || ((item, what) => askUser(meta, item, what));
+  sh.o.where = meta.where || '';                   // (0.0.30: an app's shell says where its levels are)
   return sh;
 }
 async function runShell(meta, command) {
@@ -4755,11 +4791,12 @@ function takePhoto(meta, why) {
       stream = null;
       busy(take, true);
       again.hidden = true;
-      const r = await toComputer(shot.blob, `photo-${stamp()}.jpg`);
+      const name = `photo-${stamp()}.jpg`;         // (to the computer for agents; for an app, kept in its folder: meta.deliver)
+      const r = meta.deliver ? await meta.deliver(shot.blob, name, { width: shot.w, height: shot.h }) : await toComputer(shot.blob, name);
       busy(take, false);
       if (!r.ok) { note.textContent = r.text; note.className = 'foot bad'; buzz('error'); finish(r); return; }
       buzz('success');
-      finish({ ok: true, text: `The photo is on the computer: ${r.path} (JPEG, ${shot.w} x ${shot.h}, ${sizeText(shot.blob.size)}).` });
+      finish(meta.deliver ? r : { ok: true, text: `The photo is on the computer: ${r.path} (JPEG, ${shot.w} x ${shot.h}, ${sizeText(shot.blob.size)}).` });
     };
     take.onclick = open;
     openSheet('camera-sheet');
@@ -4837,10 +4874,12 @@ function recordSound(meta, seconds, why, level) {
       const type = (rec && rec.mimeType) || recordKind() || 'audio/mp4';
       const blob = new Blob(chunks, { type });
       busy(go, true);
-      const r = await toComputer(blob, `recording-${stamp()}.${/webm/.test(type) ? 'webm' : /ogg/.test(type) ? 'ogg' : 'm4a'}`);
+      const name = `recording-${stamp()}.${/webm/.test(type) ? 'webm' : /ogg/.test(type) ? 'ogg' : 'm4a'}`;
+      const r = meta.deliver ? await meta.deliver(blob, name, { seconds: took }) : await toComputer(blob, name);
       busy(go, false);
       if (!r.ok) { buzz('error'); finish(r); return; }
       buzz('success');
+      if (meta.deliver) { finish(r); return; }
       finish({ ok: true, text: `The recording is on the computer: ${r.path} (${type.split(';')[0]}, ${took} s, ${sizeText(blob.size)}).` });
     };
     go.onclick = start;
@@ -5081,7 +5120,8 @@ async function lookHelpers() {
 const PHONE_DOING = { phone_shell: 'runs a command here', phone_location: 'finds where this phone is', phone_sensors: 'reads the sensors',
   phone_network: 'reads the network', phone_bluetooth: 'looks for Bluetooth devices', phone_nfc: 'waits for an NFC tag',
   phone_fetch: 'makes a web request from here', phone_send_file: 'puts a file here', phone_crashes: 'reads the crash reports',
-  phone_record: 'records sound', phone_photo: 'waits for a photo' };
+  phone_record: 'records sound', phone_photo: 'waits for a photo', phone_app_do: 'uses an app', phone_app_look: 'looks at an app',
+  phone_app: 'opens or changes an app' };
 function workingNow() {
   const list = [];
   if (live) {

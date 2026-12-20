@@ -9,17 +9,22 @@ open, asks the door for the next one (/phone/next, waiting up to 25 s), does it 
 first when it is Ask) and answers (/phone/answer). The phone itself keeps the rules: it reads only PocketGod's own
 folder there, writes only in Downloads, and its shell (phone_shell) works on those alone. A file of any kind
 (phone_send_file, 0.0.24: an app's .ipa, a picture) goes in parts, each its bytes in base64, put together on the
-phone. Standard library only.
+phone. Since 0.0.30 agents also write in the phone's Apps (the apps PocketGod houses, docs/apps.md: Apps/<id>/, one
+folder an app), under the Apps item, and work with those apps (phone_apps, phone_app, phone_app_look, phone_app_do,
+phone_app_logs); phone_app_install, done here, sends a folder on the computer to the phone as one app. Standard library
+only.
 """
 
 import base64
 import os
+import re
 import threading
 import time
 
 TOOLS = ('phone_list_files', 'phone_read_file', 'phone_write_file', 'phone_send_file', 'phone_shell', 'phone_location',
          'phone_sensors', 'phone_network', 'phone_bluetooth', 'phone_nfc', 'phone_fetch', 'phone_photo', 'phone_record',
-         'phone_notify', 'phone_open', 'phone_crashes')
+         'phone_notify', 'phone_open', 'phone_crashes', 'phone_apps', 'phone_app', 'phone_app_look', 'phone_app_do',
+         'phone_app_logs')
 LEVELS = ('off', 'ask', 'on')
 # What agents may use on the phone (0.0.25), each Off, Ask (the phone asks the user each time) or On, for each agent:
 # its name on the phone, its default, and the levels it can be (a photo is always taken by the user: Off or Ask).
@@ -37,17 +42,20 @@ ITEMS = {
     'notifications': ('Notifications', 'on', LEVELS),
     'open': ('Opening links and files', 'ask', LEVELS),
     'crashes': ('Crash reports', 'ask', LEVELS),
+    'apps': ('Apps', 'on', LEVELS),                  # (0.0.30: the apps PocketGod houses, made and used by agents)
 }
 TOOL_ITEM = {'phone_list_files': 'files', 'phone_read_file': 'files', 'phone_write_file': 'files',
              'phone_send_file': 'files', 'phone_shell': 'terminal', 'phone_location': 'location',
              'phone_sensors': 'sensors', 'phone_network': 'network', 'phone_bluetooth': 'bluetooth', 'phone_nfc': 'nfc',
              'phone_fetch': 'web', 'phone_photo': 'camera', 'phone_record': 'microphone',
-             'phone_notify': 'notifications', 'phone_open': 'open', 'phone_crashes': 'crashes'}
+             'phone_notify': 'notifications', 'phone_open': 'open', 'phone_crashes': 'crashes', 'phone_apps': 'apps',
+             'phone_app': 'apps', 'phone_app_look': 'apps', 'phone_app_do': 'apps', 'phone_app_logs': 'apps'}
 # How long a request may wait for the phone's answer (seconds); one the phone asks the user about first, ASK_WAIT more
 # (the phone waits 60 s for an answer there).
 WAITS = {'phone_shell': 150, 'phone_location': 60, 'phone_sensors': 30, 'phone_network': 40, 'phone_bluetooth': 70,
          'phone_nfc': 100, 'phone_fetch': 150, 'phone_photo': 300,
-         'phone_record': 300, 'phone_notify': 30, 'phone_open': 60, 'phone_crashes': 40}
+         'phone_record': 300, 'phone_notify': 30, 'phone_open': 60, 'phone_crashes': 40, 'phone_apps': 60,
+         'phone_app': 120, 'phone_app_look': 120, 'phone_app_do': 120, 'phone_app_logs': 40}
 ASK_WAIT = 90
 # The tools 0.0.25 and 0.0.26 add, as agents are told of them (harness.py and fenced.py list them so): what each does,
 # and its arguments ('?': may be left out).
@@ -58,8 +66,8 @@ TOOL_INFO = {
         '$((...)), here-strings, <(...), jobs (&, wait), traps, set -euo pipefail. 153 commands (help lists them): '
         'ls, cd, cat, grep, sed, awk, find, sort, cut, tr, jq, bc, unzip, tar, sha256sum, base64, curl, dig and the '
         "rest, and the phone's own: location, sensors, battery, network, ifconfig, wifi, bluetooth, nfc, crashes, notify "
-        "(each asks as its tool does). Its folders: /Downloads, the one place it writes, and /PocketGod, "
-        "PocketGod's own folder there (read only). It starts in /Downloads and keeps its folder from one call to the "
+        "(each asks as its tool does). Its folders: /Downloads and /Apps (the apps PocketGod houses), the two places it "
+        "writes, and /PocketGod, PocketGod's own folder there (read only). It starts in /Downloads and keeps its folder from one call to the "
         'next (its variables and functions too, while PocketGod stays open). rm moves things to PocketGod\'s Trash '
         'there; curl and dig ask as phone_fetch does, open as phone_open does.', {'command': 'string'}),
     'phone_location': (
@@ -115,6 +123,53 @@ TOOL_INFO = {
         'Android once a computer has granted PocketGod READ_LOGS over USB (the answer says how when it is missing). '
         'The phone may ask the user first.',
         {'name': 'string?', 'app': 'string?'}),
+    'phone_apps': (
+        "The apps PocketGod houses on the user's phone (0.0.30): web apps, each a folder Apps/<id>/ there, run by "
+        'PocketGod in a view of its own. Each one: its id, name, version, whether it is running or open on the screen, '
+        "what it is, its actions, its last error. To make one, write its files into Apps/<id>/ (phone_write_file, "
+        'phone_shell) or send a folder from the computer (phone_app_install): app.json ({"name", "version", "icon": an '
+        'emoji or two letters, "color", "entry": "index.html", "about"}), index.html and the rest (HTML, CSS, '
+        'JavaScript, pictures), all paths relative. In its pages window.pocketgod is there before its own scripts, with '
+        'all PocketGod has (each use asked first unless the user lets that app): pocketgod.phone(tool, args) takes '
+        'every phone tool you have, by its name (location, sensors, network, bluetooth, nfc, fetch, shell, photo, '
+        'record, notify, open, crashes), its answer as data; pocketgod.fetch(url, {method, headers, body}) is a web '
+        'request made by the phone; pocketgod.shell(command) runs PocketGod\'s shell; pocketgod.files.read / write / '
+        'append / list / stat / mkdir / move / copy / remove (a path in its own folder, or /Downloads, /Apps/<id>/..., '
+        '/PocketGod); pocketgod.apps.list / open / look / do / call(id, action, args) / logs, the other apps; '
+        "pocketgod.ask(prompt, {system, messages, onText}) asks the user's model on the computer and gives back its "
+        "answer's text; pocketgod.store.get(key) / set(key, value) keeps things (data/store.json); "
+        'pocketgod.action(name, about, fn) lets agents and other apps do something in it (phone_app_do {call}); '
+        'pocketgod.on("show" | "hide", fn); console lines and errors go to its logs (logs/). One page, fitted to a '
+        "phone's screen (a viewport meta tag).", {}),
+    'phone_app': (
+        "Do something with one of the apps PocketGod houses on the user's phone: id (its folder's name in Apps); "
+        "action: open (shown on the phone's screen, in its own view), reload (started again from its files, after you "
+        'change them), unload (stopped; its files, data and logs kept), remove (its folder to PocketGod\'s Trash, never '
+        'deleted).', {'id': 'string', 'action': 'string'}),
+    'phone_app_install': (
+        "Put an app on the user's phone, in PocketGod, from a folder on this computer: from, the folder (it holds "
+        'app.json, index.html and the rest); id, its name in Apps (a-z, 0-9 and -; left out: the folder\'s own name). '
+        "Every file in it is sent (not those whose names start with a dot, nor node_modules; 500 files and 50 MB at "
+        "most); what the app was made of before goes to PocketGod's Trash on the phone, what it kept (data/) and its "
+        'logs (logs/) stay. A running app starts again from its new files.', {'from': 'string', 'id': 'string?'}),
+    'phone_app_look': (
+        "What one of the apps PocketGod houses shows now (it is started, out of sight, when it isn't running): its "
+        'title and size, then each thing on its screen as a line (headings, text, pictures), the ones that can be '
+        'tapped or typed in numbered [1], [2]... for phone_app_do, with their state (a value typed, on or off); its '
+        'actions. picture: true also sends a picture of it, as the phone shows it, to this computer (the answer '
+        'says where), to look at.', {'id': 'string', 'picture': 'boolean?'}),
+    'phone_app_do': (
+        "Use one of the apps PocketGod houses, as a person would: actions, done in order (40 at most), each one of "
+        '{"tap": 3} (a number from phone_app_look, or a CSS selector, or {"x", "y"}), {"type": "words", "into": 4} '
+        '(replaces what is there; "add": true adds to it), {"key": "Enter"} (or Escape, Tab, ArrowDown...), '
+        '{"choose": "Large", "into": 5} (a list), {"scroll": "down" | "up" | "top" | "bottom" | 7}, '
+        '{"wait": 500} (ms, or a CSS selector to wait for), {"call": "name", "args": {...}} (one of its actions), '
+        '{"js": "document.title"} (JavaScript run in it; its value comes back). What each did, what its screen shows '
+        'after them (as phone_app_look), and what it logged meanwhile come back.', {'id': 'string', 'actions': 'array'}),
+    'phone_app_logs': (
+        "The end of what one of the apps PocketGod houses has said today: its console lines, its errors (each with "
+        'where), what it couldn\'t load, when it started and stopped. lines: how many (80 when left out, 400 at most). '
+        'The whole of each day is in Apps/<id>/logs/<yyyy-mm-dd>.log on the phone.', {'id': 'string', 'lines': 'integer?'}),
 }
 SEEN_FOR = 45                     # seconds after the app last asked for work that it counts as open
 SEND_MOST = 100 * 1024 * 1024     # the biggest file sent to the phone (bytes)
@@ -122,14 +177,91 @@ SEND_PART = 2 * 1024 * 1024       # the bytes of one part (about 2.7 MB as base6
 
 
 def phone_path(given, src):
-    """Where on the phone a file sent from src goes: 'Downloads/<name>', its own name when none is given; or None when
-    it names another place (the phone writes only in Downloads)."""
+    """Where on the phone a file sent from src goes: 'Downloads/<name>', its own name when none is given, or a path in
+    Apps (0.0.30: an app's file); or None when it names another place (the phone writes only in Downloads and Apps)."""
     p = str(given or '').strip().replace('\\', '/').lstrip('/')
     if not p:
         return 'Downloads/' + os.path.basename(src)
     if p.split('/')[0] == 'Downloads':
         return p if p != 'Downloads' else 'Downloads/' + os.path.basename(src)
+    if p.split('/')[0] == 'Apps' and len([x for x in p.split('/') if x]) >= 3:
+        return p
     return None if '/' in p else 'Downloads/' + p
+
+
+def item_for(tool, args):
+    """(0.0.30) What a request uses on the phone: its tool's item, but Apps for one that writes in Apps/."""
+    path = str((args or {}).get('path') or '').replace('\\', '/').lstrip('/')
+    if tool in ('phone_write_file', 'phone_send_file') and (path == 'Apps' or path.startswith('Apps/')):
+        return 'apps'
+    return TOOL_ITEM.get(tool)
+
+
+APP_ID = re.compile(r'^[a-z0-9][a-z0-9-]{0,39}$')
+INSTALL_MOST = 500                    # files in one app sent from the computer
+INSTALL_BYTES = 50 * 1024 * 1024      # and their bytes, all told
+INSTALL_SKIP = {'node_modules', '__pycache__'}
+
+
+def app_id_of(given, folder):
+    """An app's id: the one given, or its folder's name made into one (a-z, 0-9 and -); or None."""
+    raw = str(given or '').strip() or os.path.basename(os.path.normpath(folder))
+    ident = re.sub(r'[^a-z0-9-]+', '-', raw.lower()).strip('-')[:40].strip('-')
+    return ident if APP_ID.match(ident or '') else None
+
+
+def install(call, folder, given_id=None, readable=None, stop=None):
+    """(ok, text): phone_app_install. The app in folder (on this computer) sent to the phone as Apps/<id>/, through
+    call(tool, args) (Phone.call, or the door): what was waiting from an earlier try let go, each file sent to
+    Apps/.incoming/<id>/ (as phone_send_file sends one), then put in place there by the phone (phone_app install).
+    readable(path): the path as the caller may read it, or PermissionError (PocketGod's own agent's read rules; agents
+    in the fence read as the fence lets them)."""
+    folder = os.path.abspath(os.path.expanduser(str(folder or '').strip().strip('"')))
+    if readable:
+        try:
+            folder = readable(folder)
+        except PermissionError as e:
+            return False, f'Refused: {e}'
+    if not os.path.isdir(folder):
+        return False, f'No such folder: {folder} (from: the app\'s folder on this computer).'
+    ident = app_id_of(given_id, folder)
+    if not ident:
+        return False, 'Give it an id: a-z, 0-9 and -, 40 at most (its folder\'s name in Apps on the phone).'
+    files, total = [], 0
+    for root, dirs, names in os.walk(folder):
+        dirs[:] = sorted(d for d in dirs if not d.startswith('.') and d not in INSTALL_SKIP)
+        for n in sorted(names):
+            if n.startswith('.'):
+                continue
+            full = os.path.join(root, n)
+            rel = os.path.relpath(full, folder).replace(os.sep, '/')
+            if rel.split('/')[0] in ('data', 'logs'):
+                continue                              # (what the app keeps and says is the phone's own)
+            files.append((full, rel))
+            total += os.path.getsize(full)
+            if len(files) > INSTALL_MOST or total > INSTALL_BYTES:
+                return False, (f'Too much to send as one app: {INSTALL_MOST} files and '
+                               f'{INSTALL_BYTES // (1024 * 1024)} MB at most (leave out what it doesn\'t need).')
+    if not files:
+        return False, f'Nothing to send: {folder} is empty.'
+    note = '' if any(rel == 'app.json' for _, rel in files) else ('\n(It has no app.json: its name on the phone is '
+                                                                    'its id until it has one.)')
+    ok, text = call('phone_app', {'id': ident, 'action': 'begin'})
+    if not ok:
+        return False, text
+    for full, rel in files:
+        if stop is not None and stop.is_set():
+            return False, 'Stopped.'
+        if readable:
+            try:
+                full = readable(full)
+            except PermissionError as e:
+                return False, f'Refused: {rel}: {e}'
+        ok, text = send(call, full, f'Apps/.incoming/{ident}/{rel}', stop)
+        if not ok:
+            return False, f'{rel}: {text}'
+    ok, text = call('phone_app', {'id': ident, 'action': 'install'})
+    return ok, (text + note) if ok else text
 
 
 def send(call, src, given, stop=None):
@@ -142,7 +274,8 @@ def send(call, src, given, stop=None):
         return False, f'Too big to send to the phone: {size} bytes ({SEND_MOST // (1024 * 1024)} MB at most).'
     path = phone_path(given, src)
     if not path:
-        return False, 'Refused: agents may write only in Downloads on the phone (path: Downloads/<name>).'
+        return False, ('Refused: agents may write only in Downloads and Apps on the phone (path: Downloads/<name>, '
+                       'or Apps/<id>/<name> for an app\'s file).')
     parts = max(1, -(-size // SEND_PART))
     text = ''
     with open(src, 'rb') as f:
@@ -191,9 +324,10 @@ class Phone:
             return False, f'There is no phone tool {tool}.'
         who = who if isinstance(who, dict) else {}
         levels = levels_of(levels)
-        level = levels[TOOL_ITEM[tool]]
+        item = item_for(tool, args)
+        level = levels[item]
         if level == 'off':
-            return False, off_text(who.get('name'), TOOL_ITEM[tool])
+            return False, off_text(who.get('name'), item)
         if not self.open_now():
             return False, ("PocketGod isn't open on the user's phone right now, so the phone can't be reached. Say so, "
                            'and go on without it.')

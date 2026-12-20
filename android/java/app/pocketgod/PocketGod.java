@@ -70,6 +70,8 @@ public class PocketGod extends Activity {
   static final int ASK_MEDIA = 33;                  // (Android's question for the camera or the microphone: 0.0.25)
 
   WebView web;
+  FrameLayout root;                                 // (the page's frame: the apps' views sit in it too, 0.0.30)
+  Apps apps;
   SharedPreferences settings;
   Files files;
   Phone phone;
@@ -118,8 +120,10 @@ public class PocketGod extends Activity {
     web.setWebViewClient(new Client());
     web.setWebChromeClient(new Chrome());
 
-    FrameLayout root = new FrameLayout(this);
+    root = new FrameLayout(this);
     root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    web.setZ(1f);                                   // (0.0.30: an app's view behind it, Z 0, or shown over it, Z 2)
+    apps = new Apps(this, root);
     root.setOnApplyWindowInsetsListener(new Insets());
     setContentView(root);
 
@@ -512,6 +516,8 @@ public class PocketGod extends Activity {
               if (o.optBoolean("net")) PocketGod.this.run("window.pgNet&&pgNet({tailscale:" + tailscaleOn() + "})");
               JSONObject f = o.optJSONObject("files");
               if (f != null) files.ask(f);
+              JSONObject ap = o.optJSONObject("apps");
+              if (ap != null && apps != null) apps.ask(ap);
             } catch (Exception e) {
               /* (not something the app does) */
             }

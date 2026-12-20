@@ -198,6 +198,22 @@ own notice, and with no crash or memory report on the phone. Nothing the page us
   file went in the message as `[File: <name>]` and its text in a fenced block. 0.0.17: any kind, size and number
   (below, "What goes with a message").
 
+## In 0.0.30
+
+One change: apps housed in PocketGod (`apps.md`, `src/apps.js`, `src/app-bridge.js`).
+- **Apps** (the grid button beside the gear on the chats screen): the apps in PocketGod's `Apps` folder, each a web app
+  in a folder of its own (`app.json`, its pages, `data/`, `logs/`). A tap opens one in its own view (`#appview`): the
+  phone's app makes a web view for it at its own address and shows it in `#app-slot`, below the bar; back leaves it
+  running, its page (`#app-info`) unloads it, reloads it, picks the model it asks, sets what it may use, and removes it
+  (to the Trash). Its logs (`#app-logs-sheet`) and its alerts, confirms and prompts (`#app-dialog-sheet`) are sheets of
+  PocketGod's own.
+- **All PocketGod has, for each app** (`window.pocketgod`): every phone tool agents have (`appPhone`), PocketGod's
+  shell (`appShell`), web requests made by the phone (`appFetch`), files anywhere PocketGod has them (`appFiles`,
+  `appPath`), the other apps (`appApps`), and your models (`appAskModel`). What it may use is set per app, as for
+  agents (`APP_ITEMS`, `APP_FIRST`, `appMay`): Ask asks here, Allow holding while it runs.
+- **For agents**: `phone_apps`, `phone_app`, `phone_app_install`, `phone_app_look`, `phone_app_do`, `phone_app_logs`
+  (`appTool`), under each agent's Apps item; they also write apps' files in `Apps/`.
+
 ## In 0.0.29
 
 Two changes from testing 0.0.28 on a phone, built as one version.

@@ -21,6 +21,9 @@ over your private [Tailscale](https://tailscale.com) network. No cloud, no accou
 - **Your phone, for your agents, as far as you let them**: a terminal built into the app on its own folder, where the
   phone is, its sensors, its network, the Bluetooth devices and NFC tags around it, a web request, a photo you take, a
   recording, a notification: Off, Ask or On for each agent.
+- **Apps inside PocketGod**: web apps your agents make on the fly, each run in its own view inside the app, with all
+  PocketGod has (the phone's tools, the terminal, web requests, files, the other apps, your own models), as far as
+  you let each one; your agents read them, use them and read their logs.
 - **Seventeen worlds**: each palette is a 3D scene of its own behind the app (its sky, floor, ring and particles),
   ray-traced live on the phone.
 - **MIT licensed.**
@@ -38,7 +41,7 @@ over your private [Tailscale](https://tailscale.com) network. No cloud, no accou
   "description": "A phone app for the local LLMs and AI agents on your own computer, private over Tailscale.",
   "applicationCategory": "UtilitiesApplication",
   "operatingSystem": "iOS 16, Android 10",
-  "softwareVersion": "0.0.29",
+  "softwareVersion": "0.0.30",
   "license": "https://opensource.org/licenses/MIT",
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
   "codeRepository": "https://github.com/christophervcerrachio/pocket-god",

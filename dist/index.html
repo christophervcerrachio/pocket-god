@@ -447,6 +447,36 @@ svg .solid { fill: currentColor; stroke: none; }
 .helpers-note { padding: 2px 4px 4px; color: var(--label2); font-size: .8rem; }
 body.working-on #chat .scroll { padding-top: 48px; }
 .helpers-foot:empty { display: none; }
+/* (0.0.30) Apps PocketGod houses: the list, one in its own view (the phone's app puts its view over #app-slot), its page */
+.bar-pair { display: inline-flex; }
+.bar > .bar-pair:first-child { justify-self: start; }
+.app-row { justify-content: flex-start; }
+.app-row .st-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.app-row .st-line { font-family: inherit; font-size: .8rem; line-height: 1.3; color: var(--label2); display: block; overflow-wrap: anywhere; }
+#app-list .app-row .st-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.app-logs-row .st-line { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.app-icon { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px;
+            background: linear-gradient(160deg, var(--tint), color-mix(in srgb, var(--tint) 55%, #000));
+            color: #fff; font-size: 1.25rem; font-weight: 700; line-height: 1; box-shadow: inset 0 0 0 .5px rgb(255 255 255 / .18); }
+.app-on { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 25%, transparent); }
+.app-head { min-height: 64px; }
+.app-head .st-name { font-weight: 600; }
+.apps-empty { padding-top: 8vh; }
+.apps-empty p { margin: 0 0 8px; }
+.apps-empty strong { color: var(--label); font-size: 1.2rem; }
+.app-slot { flex: 1; min-height: 0; position: relative; margin-bottom: var(--safe-b); background: var(--bg); }
+.app-slot-note { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+                 gap: 14px; padding: 24px 32px; text-align: center; color: var(--label2); }
+.app-slot-note[hidden] { display: none; }
+.app-slot-note .bad { color: var(--red); overflow-wrap: anywhere; }
+.app-slot-note p { margin: 0; }
+.app-logs { margin: 0 16px; padding: 12px; border-radius: var(--r-m); background: var(--cell); font: .72rem/1.45 var(--mono);
+            color: var(--label); white-space: pre-wrap; overflow-wrap: anywhere; }
+.app-logs.none { font-family: inherit; font-size: .882rem; color: var(--label2); }
+.app-dialog-text { margin: 2px 16px 0; color: var(--label); text-align: center; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.4; }
+#app-dialog-field { margin: 12px 0 0; padding: 0; border-radius: var(--r-m); background: var(--cell); }
+#app-dialog-field input { padding: 12px 14px; text-align: left; }
+#app-dialog-field[hidden] { display: none; }
 .work-row { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 10px; padding: 10px 16px; }
 .work-row + .work-row { border-top: .5px solid var(--sep, rgb(128 128 128 / .3)); }
 .work-row .work-what { font-weight: 600; overflow-wrap: anywhere; }
@@ -1623,6 +1653,9 @@ button.row:active, .model:active { background: var(--fill2); }
   <symbol id="i-nfc" viewBox="0 0 24 24"><path d="M8.2 8.2a5.4 5.4 0 0 1 0 7.6M11.2 5.6a9 9 0 0 1 0 12.8M14.4 3.4a12.2 12.2 0 0 1 0 17.2"/><circle cx="5.6" cy="12" r="1.1" class="solid"/></symbol>
   <symbol id="i-bug" viewBox="0 0 24 24"><path d="M8 9.5a4 4 0 0 1 8 0V15a4 4 0 0 1-8 0zM12 9v10M8 12H4.5M16 12h3.5M8 16.5l-3 2M16 16.5l3 2M8.6 7.6 6.5 5.5M15.4 7.6l2.1-2.1"/></symbol>
   <symbol id="i-retry" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.05-4.95"/><path d="M19.5 4.5v4h-4"/></symbol>
+  <symbol id="i-apps" viewBox="0 0 24 24"><rect x="4.5" y="4.5" width="6" height="6" rx="1.6"/><rect x="13.5" y="4.5" width="6" height="6" rx="1.6"/><rect x="4.5" y="13.5" width="6" height="6" rx="1.6"/><rect x="13.5" y="13.5" width="6" height="6" rx="1.6"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.2M12 7.9v.1"/></symbol>
+  <symbol id="i-chip" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.8"/><path d="M10 4v3M14 4v3M10 17v3M14 17v3M4 10h3M4 14h3M17 10h3M17 14h3"/></symbol>
 </svg>
 
 <canvas id="scene" aria-hidden="true"></canvas>
@@ -1663,7 +1696,7 @@ button.row:active, .model:active { background: var(--fill2); }
   <!-- Your chats -->
   <section id="chats" class="screen" aria-label="Chats">
     <header class="bar">
-      <button id="open-settings" class="icon" type="button" aria-label="Settings"><svg aria-hidden="true"><use href="#i-gear"/></svg></button>
+      <span class="bar-pair"><button id="open-settings" class="icon" type="button" aria-label="Settings"><svg aria-hidden="true"><use href="#i-gear"/></svg></button><button id="open-apps" class="icon" type="button" aria-label="Apps"><svg aria-hidden="true"><use href="#i-apps"/></svg></button></span>
       <h1 class="small-title">Chats</h1>
       <button id="new-chat" class="icon" type="button" aria-label="New chat"><svg aria-hidden="true"><use href="#i-compose"/></svg></button>
     </header>
@@ -1769,7 +1802,7 @@ button.row:active, .model:active { background: var(--fill2); }
       </div>
       <h2 class="section">About</h2>
       <div class="group">
-        <div class="row"><span>PocketGod</span><span id="version" class="value">0.0.29</span></div>
+        <div class="row"><span>PocketGod</span><span id="version" class="value">0.0.30</span></div>
         <div class="row"><span>On the computer</span><span id="desk-version" class="value">-</span></div>
         <div class="row" id="built-row" hidden><span>Built for</span><span id="built-for" class="value"></span></div>
       </div>
@@ -1832,6 +1865,48 @@ button.row:active, .model:active { background: var(--fill2); }
 
   <!-- The terminal (0.0.25): the shell built into PocketGod (src/shell.js), on this phone's files: what agents ran in it,
        and a line to type your own -->
+  <!-- (0.0.30) Apps PocketGod houses: the list, one in its own view, its page -->
+  <section id="apps" class="screen grouped" hidden aria-label="Apps">
+    <header class="bar">
+      <button class="back" type="button" data-back><svg aria-hidden="true"><use href="#i-back"/></svg><span>Chats</span></button>
+      <h1 class="small-title">Apps</h1>
+      <span class="icon"></span>
+    </header>
+    <div class="scroll">
+      <h1 class="large">Apps</h1>
+      <div class="group" id="app-list" hidden></div>
+      <div id="apps-empty" class="empty apps-empty" hidden></div>
+      <p class="foot" id="apps-foot"></p>
+    </div>
+  </section>
+  <section id="appview" class="screen" hidden aria-label="App">
+    <header class="bar scrolled">
+      <button class="back" type="button" data-back><svg aria-hidden="true"><use href="#i-back"/></svg><span>Apps</span></button>
+      <h1 class="small-title" id="appview-title">App</h1>
+      <span class="bar-pair"><button id="app-reload" class="icon" type="button" aria-label="Open it again (reload)"><svg aria-hidden="true"><use href="#i-retry"/></svg></button><button id="app-more" class="icon" type="button" aria-label="About this app: what it may use, its logs"><svg aria-hidden="true"><use href="#i-more"/></svg></button></span>
+    </header>
+    <div id="app-slot" class="app-slot"><div id="app-slot-note" class="app-slot-note" hidden></div></div>
+  </section>
+  <section id="app-info" class="screen grouped" hidden aria-label="App">
+    <header class="bar">
+      <button class="back" type="button" data-back><svg aria-hidden="true"><use href="#i-back"/></svg><span>Back</span></button>
+      <h1 class="small-title" id="app-info-title">App</h1>
+      <span class="icon"></span>
+    </header>
+    <div class="scroll">
+      <h1 class="large" id="app-info-large">App</h1>
+      <div class="group" id="app-info-top"></div>
+      <div class="group" id="app-info-run"></div>
+      <h2 class="section" id="app-info-model-head">Thinks with</h2>
+      <div class="group" id="app-info-model" role="radiogroup" aria-label="The model it asks"></div>
+      <h2 class="section">May use</h2>
+      <div class="group" id="app-info-levels"></div>
+      <p class="foot">Ask: PocketGod asks you first. Allow lasts while it runs; Always allow makes it On. Its own folder is always its own, and it never sees PocketGod's key or your chats.</p>
+      <div class="group"><button id="app-remove" class="row danger" type="button">Remove app</button></div>
+      <p class="foot" id="app-info-note" role="status"></p>
+    </div>
+  </section>
+
   <section id="terminal" class="screen" hidden aria-label="Terminal">
     <header class="bar">
       <button class="back" type="button" data-back><svg aria-hidden="true"><use href="#i-back"/></svg><span>Settings</span></button>
@@ -1969,6 +2044,29 @@ button.row:active, .model:active { background: var(--fill2); }
   <div class="sheet-body">
     <div class="group" id="working-list"></div>
     <p class="foot" id="working-foot"></p>
+  </div>
+</section>
+
+<!-- (0.0.30) An app's logs -->
+<section id="app-logs-sheet" class="sheet tall" hidden role="dialog" aria-modal="true" aria-labelledby="app-logs-title">
+  <div class="grabber"></div>
+  <header class="sheet-bar"><button id="app-logs-copy" class="text-button" type="button"><span class="label">Copy</span></button><h2 id="app-logs-title">Logs</h2><button id="app-logs-done" class="text-button" type="button">Done</button></header>
+  <div class="sheet-body">
+    <pre id="app-logs-text" class="app-logs"></pre>
+    <p class="foot" id="app-logs-where"></p>
+  </div>
+</section>
+<!-- (0.0.30) An app's alert, confirm or prompt -->
+<section id="app-dialog-sheet" class="sheet" hidden role="alertdialog" aria-modal="true" aria-labelledby="app-dialog-title" aria-describedby="app-dialog-text">
+  <div class="grabber"></div>
+  <div class="sheet-body ask-body">
+    <h2 id="app-dialog-title" class="ask-title"></h2>
+    <p id="app-dialog-text" class="app-dialog-text"></p>
+    <label class="field full" id="app-dialog-field" hidden><input id="app-dialog-input" type="text" autocapitalize="sentences" aria-label="Its answer"></label>
+  </div>
+  <div class="sheet-foot ask-foot">
+    <button id="app-dialog-yes" class="wide" type="button"><span class="label">OK</span></button>
+    <button id="app-dialog-no" class="wide quiet no" type="button">Cancel</button>
   </div>
 </section>
 
@@ -3509,8 +3607,8 @@ void main() {
  * PocketGod's shell (0.0.25): a terminal on the phone's own files, for agents (phone_shell) and for you (Settings >
  * This phone > Terminal), the same on the iPhone and on Android. It runs here, in the page: its commands are written in
  * JavaScript, as a-Shell's run inside its own app, so no program is ever started on the phone. It reaches the phone's
- * files through the app, as the file tools do (ios/app.c, Files.java): / holds Downloads, the one place it writes, and
- * PocketGod, PocketGod's own folder there, read only. rm moves things to PocketGod's Trash and never deletes them. curl
+ * files through the app, as the file tools do (ios/app.c, Files.java): / holds Downloads and (0.0.30) Apps, the apps
+ * PocketGod houses, the two places it writes, and PocketGod, PocketGod's own folder there, read only. rm moves things to PocketGod's Trash and never deletes them. curl
  * and open go through the app too, and ask as phone_fetch and phone_open do. docs/phone-shell.md says each command.
  *
  *   const sh = PGShell.session(io, {user, levels, ask, device, cwd});
@@ -4669,11 +4767,12 @@ void main() {
     return `${MON[d.getMonth()]} ${String(d.getDate()).padStart(2)} ${recent ? strftime('%H:%M', d) : String(d.getFullYear()).padStart(5)}`;
   }
 
-  // ---- paths: / holds Downloads (written) and PocketGod (read); the app's own words for them have no first slash
+  // ---- paths: / holds Downloads and Apps (written) and PocketGod (read); the app's own words for them have no first slash
 
-  const inside = (a) => a === '/' || ['/Downloads', '/PocketGod'].some((r) => a === r || a.startsWith(r + '/'));
-  const writable = (a) => a === '/Downloads' || a.startsWith('/Downloads/');
-  const outside = (a) => (inside(a) ? '' : ' (this shell sees /Downloads and /PocketGod)');
+  const ROOTS = ['/Downloads', '/Apps', '/PocketGod'];
+  const inside = (a) => a === '/' || ROOTS.some((r) => a === r || a.startsWith(r + '/'));
+  const writable = (a) => ['/Downloads', '/Apps'].some((r) => a === r || a.startsWith(r + '/'));
+  const outside = (a) => (inside(a) ? '' : ' (this shell sees /Downloads, /Apps and /PocketGod)');
   const baseName = (a) => a.split('/').filter(Boolean).pop() || '/';
   const dirName = (a) => { const p = a.split('/').filter(Boolean); p.pop(); return '/' + p.join('/'); };
   const join = (d, n) => (d === '/' ? '/' + n : d + '/' + n);
@@ -5590,13 +5689,13 @@ void main() {
         if (!seg || seg === '.') continue;
         if (seg === '..') parts.pop(); else parts.push(seg);
       }
-      if (parts[0] === 'PocketGod' && parts[1] === 'Downloads') parts.splice(0, 1);
+      if (parts[0] === 'PocketGod' && (parts[1] === 'Downloads' || parts[1] === 'Apps')) parts.splice(0, 1);
       return '/' + parts.join('/');
     }
     rel(a) { return a.slice(1); }
     writable(a) { return writable(a); }
     mayWrite(a) {
-      if (!writable(a)) throw new Fail(`${a}: read only (this shell writes only in /Downloads)`);
+      if (!writable(a)) throw new Fail(`${a}: read only (this shell writes only in /Downloads and /Apps)`);
     }
     async app(op, args, timeout) {
       const a = await this.io(op, args || {}, timeout || 30000);
@@ -5604,7 +5703,7 @@ void main() {
       return a;
     }
     async stat(a) {
-      if (a === '/' || a === '/Downloads' || a === '/PocketGod') return { dir: true, size: 0, mtime: 0 };
+      if (a === '/' || ROOTS.includes(a)) return { dir: true, size: 0, mtime: 0 };
       if (!inside(a)) return null;
       const r = await this.io('stat', { path: this.rel(a) }, 20000);
       return r && r.ok ? { dir: !!r.dir, size: Number(r.size) || 0, mtime: Number(r.mtime) || 0 } : null;
@@ -5648,21 +5747,21 @@ void main() {
       }
     }
     async mkdirs(a, made) {
-      if (a === '/Downloads' || (made && made.has(a))) return;
+      if (a === '/Downloads' || a === '/Apps' || (made && made.has(a))) return;
       this.mayWrite(a);
       await this.app('mkdir', { path: this.rel(a) });
       if (made) made.add(a);
     }
     async trash(a) {
       this.mayWrite(a);
-      if (a === '/Downloads') throw new Fail('/Downloads stays (it is one of this shell\'s own folders)');
+      if (a === '/Downloads' || a === '/Apps') throw new Fail(`${a} stays (it is one of this shell's own folders)`);
       return this.app('trash', { path: this.rel(a) }, 60000);
     }
     /* What the user lets this session do on the phone (its agent's levels: phone.py); Ask asks them there. */
     async permit(item, what) {
       const level = (this.o.levels || {})[item] || 'on';
       const who = this.o.user || 'this agent';
-      if (level === 'off') throw new Fail(`${PERMIT[item] || item}: off for ${who} on this phone (Settings > Agents > ${who} > On this phone)`);
+      if (level === 'off') throw new Fail(`${PERMIT[item] || item}: off for ${who} on this phone (${this.o.where || `Settings > Agents > ${who} > On this phone`})`);
       if (level === 'ask') {
         const t0 = Date.now();
         const ok = this.o.ask ? await this.o.ask(item, what) : false;
@@ -5740,8 +5839,8 @@ void main() {
       c.say(u + '\n');
       return 0;
     }
-    c.say("PocketGod's shell, on this phone's files: / holds Downloads, the one place it writes, and PocketGod, PocketGod's "
-      + "own folder (read only). rm moves things to PocketGod's Trash, never deleting them. help <command> says how one "
+    c.say("PocketGod's shell, on this phone's files: / holds Downloads and Apps (the apps PocketGod houses), the two places "
+      + "it writes, and PocketGod, PocketGod's own folder (read only). rm moves things to PocketGod's Trash, never deleting them. help <command> says how one "
       + 'is used.\n\n');
     for (const [g, names] of GROUPS) c.say(`${g}: ${names}\n`);
     c.say('\nJoined with | > >> < << <<< 2> 2>&1 &> && || ; & and $VAR, ${VAR...}, $(...), $((...)), <(...), arrays '
@@ -5792,7 +5891,7 @@ void main() {
     c.say(out);
   });
   cmd('pwd', 'pwd: the folder you are in', async (c) => { c.say(c.sh.cwd + '\n'); });
-  cmd('cd', 'cd [folder]: /, /Downloads (also ~), /PocketGod, or one in them; cd - goes back', async (c) => {
+  cmd('cd', 'cd [folder]: /, /Downloads (also ~), /Apps, /PocketGod, or one in them; cd - goes back', async (c) => {
     const to = c.args[0] === undefined ? HOME : c.args[0] === '-' ? c.sh.vars.OLDPWD || HOME : c.args[0];
     const a = c.sh.abs(to);
     const st = await c.sh.stat(a);
@@ -7194,7 +7293,7 @@ void main() {
         if (!sst) { c.warn(`${s}: no such file or folder${outside(sa)}`); code = 1; continue; }
         if (sst.dir && !move && !(o.r || o.R || o.a)) { c.warn(`${s}: a folder (cp -r copies folders)`); code = 1; continue; }
         if (move) c.sh.mayWrite(sa);
-        if (sa === '/Downloads') throw new Fail(`${s}: /Downloads stays where it is`);
+        if (sa === '/Downloads' || sa === '/Apps') throw new Fail(`${s}: ${sa} stays where it is`);
         const to = tst && tst.dir ? join(ta, baseName(sa)) : ta;
         if (to === sa) continue;
         if (to.startsWith(sa + '/')) { c.warn(`${s}: can't go into itself`); code = 1; continue; }
@@ -7207,8 +7306,8 @@ void main() {
     }
     return code;
   }
-  cmd('cp', 'cp [-r] [-n] [-v] sources... target (into /Downloads)', (c) => copyOrMove(c, false));
-  cmd('mv', 'mv [-n] [-v] sources... target (within /Downloads)', (c) => copyOrMove(c, true));
+  cmd('cp', 'cp [-r] [-n] [-v] sources... target (into /Downloads or /Apps)', (c) => copyOrMove(c, false));
+  cmd('mv', 'mv [-n] [-v] sources... target (within /Downloads and /Apps)', (c) => copyOrMove(c, true));
   cmd('rm', "rm [-r] [-f] paths...: moved to PocketGod's Trash (PocketGod > Trash, read only here), never deleted", async (c) => {
     const { o, rest } = opts(c.args, '');
     if (!rest.length) { if (o.f) return 0; throw new Fail('name what to move to the Trash'); }
@@ -7219,7 +7318,7 @@ void main() {
         const st = await c.sh.stat(a);
         if (!st) { if (!o.f) { c.warn(`${p}: no such file or folder${outside(a)}`); code = 1; } continue; }
         if (st.dir && !(o.r || o.R)) { c.warn(`${p}: a folder (rm -r moves folders to the Trash)`); code = 1; continue; }
-        if (a === '/' || a === '/Downloads' || a === '/PocketGod') { c.warn(`${p}: stays (one of this shell's own folders)`); code = 1; continue; }
+        if (a === '/' || ROOTS.includes(a)) { c.warn(`${p}: stays (one of this shell's own folders)`); code = 1; continue; }
         await c.sh.trash(a);
         if (o.v) c.say(`moved to the Trash: ${p}\n`);
       } catch (e) { if (!(e instanceof Fail)) throw e; c.warn(e.message); code = 1; }
@@ -7228,7 +7327,7 @@ void main() {
   });
   cmd('ln', 'ln: links aren\'t made on the phone here (cp copies)', async () => { throw new Fail("links aren't made here: cp copies"); });
   cmd('chmod chown chgrp', 'chmod: who may read and write the phone\'s files is the phone\'s own to say', async () => {
-    throw new Fail("the phone's files have no permissions to change here: /Downloads is written, /PocketGod read");
+    throw new Fail("the phone's files have no permissions to change here: /Downloads and /Apps are written, /PocketGod read");
   });
   cmd('basename', 'basename path [suffix]', async (c) => {
     if (!c.args.length) throw new Fail('name a path');
@@ -9887,6 +9986,7 @@ function topScreen() { return screens[screens.length - 1]; }
 function push(id, still) {
   if (topScreen() === id) return;
   const from = $(topScreen());
+  if (from.id === 'appview' && typeof appEvent === 'function' && appsNow.shown) appEvent(appsNow.shown, 'hide');
   const to = $(id);
   to.hidden = false;
   to.classList.add('off', 'still');
@@ -9897,9 +9997,11 @@ function push(id, still) {
   from.classList.add('under');
   screens.push(id);
   const back = to.querySelector('[data-back] span');
-  if (back) back.textContent = { chats: 'Chats', chat: 'Chat', settings: 'Settings', endpoints: 'Endpoints' }[from.id] || 'Back';
+  if (back) back.textContent = { chats: 'Chats', chat: 'Chat', settings: 'Settings', endpoints: 'Endpoints', apps: 'Apps' }[from.id]
+    || (from.id === 'appview' ? $('appview-title').textContent : 'Back');
   if (still) requestAnimationFrame(() => { to.classList.remove('still'); from.classList.remove('still'); });
   barLook(to);
+  if (typeof appsMoved === 'function') appsMoved();
 }
 function pop() {
   if (screens.length < 2) return;
@@ -9910,6 +10012,10 @@ function pop() {
   to.classList.remove('under');
   setTimeout(() => { if (!screens.includes(id)) from.hidden = true; }, 420);
   if (id === 'chat') leaveChat();
+  if (id === 'appview' && typeof appEvent === 'function' && appsNow.shown) appEvent(appsNow.shown, 'hide');
+  if (typeof appsMoved === 'function') appsMoved();
+  if (topScreen() === 'appview' && typeof appEvent === 'function' && appsNow.shown) appEvent(appsNow.shown, 'show');
+  if (topScreen() === 'apps' && typeof drawApps === 'function') drawApps(false);
   if (topScreen() === 'chats') drawChats();
   if (topScreen() === 'settings') drawSettings();
   if (topScreen() === 'endpoints') drawEndpoints();
@@ -9989,6 +10095,7 @@ function openSheet(id) {
   s.classList.remove('away');
   $('shade').classList.add('on');
   [...s.querySelectorAll('.sheet-body > :not([hidden]), .sheet-foot')].forEach((k, i) => enter(k, i));
+  if (typeof appsMoved === 'function') appsMoved();
 }
 function closeSheet(now) {
   if (!sheet) return;
@@ -9996,7 +10103,9 @@ function closeSheet(now) {
   if (sheet === 'model-sheet' && modelTimer) { clearInterval(modelTimer); modelTimer = null; }
   if (sheet === 'ask-sheet') askGone();                                  // (swiped away, or another over it: no)
   if (sheet === 'camera-sheet' || sheet === 'record-sheet') mediaGone();
+  if (sheet === 'app-dialog-sheet' && typeof dialogGone === 'function') { sheet = null; dialogGone(); sheet = 'app-dialog-sheet'; }  // (an app's alert put away: no)
   sheet = null;
+  if (typeof appsMoved === 'function') setTimeout(appsMoved, 0);
   $('shade').classList.remove('on');
   if (now) { s.hidden = true; $('shade').hidden = true; return; }
   s.classList.add('away');
@@ -13264,7 +13373,7 @@ function drawFence(opening) {
   }
 }
 
-// ---- this phone's files: PocketGod's own folder, which agents read, and its Downloads, the one place they may write
+// ---- this phone's files: PocketGod's own folder, which agents read, and its Downloads and Apps (0.0.30), where they write
 // here. The app does the reading and writing; while it is open it answers the agents' requests from the computer.
 
 const filesWaiting = new Map();
@@ -13293,7 +13402,7 @@ function folderRow(name, where, value) {
   return row;
 }
 /* This phone (0.0.20's files; 0.0.25's Terminal): on every phone, PocketGod's own folder, which agents read in full,
-   and its Downloads, the one place they write; nothing else is shared. On an iPhone (installed by TrollStore or signed
+   and its Downloads and (0.0.30) its Apps, where they write; nothing else is shared. On an iPhone (installed by TrollStore or signed
    with an Apple ID alike) it is On My iPhone › PocketGod in the Files app; on Android, the place called PocketGod in
    Android's Files app and file picker. Then the Terminal: the shell built into PocketGod, on those two. */
 function drawPhoneFiles() {
@@ -13307,6 +13416,7 @@ function drawPhoneFiles() {
   }
   const g = grants || {};
   box.append(folderRow('Downloads', (g.downloads && g.downloads.where) || (IOS ? 'On My iPhone › PocketGod › Downloads' : 'PocketGod › Downloads'), 'Write'));
+  box.append(folderRow('Apps', IOS ? 'On My iPhone › PocketGod › Apps' : 'PocketGod › Apps', 'Write'));          // (0.0.30: the apps it houses)
   box.append(folderRow('PocketGod', (g.folder && g.folder.where) || (IOS ? 'On My iPhone › PocketGod' : 'Its own place in Android\'s Files app'), 'Read'));
   const last = termLog[termLog.length - 1];
   const t = el('button', 'row folder-row', `${icon('terminal')}<span class="st-text"><span class="nm">Terminal</span><span class="where">${esc(last
@@ -13317,7 +13427,7 @@ function drawPhoneFiles() {
   box.append(t);
   if (!foot.dataset.hold) {                          // (what the app just said stays its 5 s: noteSettings)
     foot.className = 'foot';
-    foot.textContent = 'Agents on the computer read PocketGod\'s folder and write only in its Downloads, while PocketGod is open on this phone. '
+    foot.textContent = 'Agents on the computer read PocketGod\'s folder and write in its Downloads and Apps, while PocketGod is open on this phone. '
       + 'What else each may use here is in its settings, under Agents. '
       + (IOS ? 'To give them a file, put it in PocketGod\'s folder in the Files app.'
         : 'To give them a file, save or copy it to PocketGod in Android\'s Files app or in any app\'s file picker.');
@@ -13338,7 +13448,20 @@ function noteSettings(text) {
    the computer, which refuses Off itself): (ok, text) as that agent reads it. Ask asks here first (askUser). */
 const TOOL_ITEM = { phone_list_files: 'files', phone_read_file: 'files', phone_write_file: 'files', phone_send_file: 'files',
   phone_shell: 'terminal', phone_location: 'location', phone_sensors: 'sensors', phone_network: 'network', phone_bluetooth: 'bluetooth',
-  phone_nfc: 'nfc', phone_fetch: 'web', phone_photo: 'camera', phone_record: 'microphone', phone_notify: 'notifications', phone_open: 'open', phone_crashes: 'crashes' };
+  phone_nfc: 'nfc', phone_fetch: 'web', phone_photo: 'camera', phone_record: 'microphone', phone_notify: 'notifications', phone_open: 'open', phone_crashes: 'crashes',
+  phone_apps: 'apps', phone_app: 'apps', phone_app_look: 'apps', phone_app_do: 'apps', phone_app_logs: 'apps' };
+/* (0.0.30) What a request uses: its tool's item, but Apps for one that writes in Apps/ (an app's files). */
+function itemFor(tool, args) {
+  const p = String((args && args.path) || '').replace(/^\/+/, '');
+  if ((tool === 'phone_write_file' || tool === 'phone_send_file') && /^Apps(\/|$)/.test(p)) return 'apps';
+  return TOOL_ITEM[tool];
+}
+/* (0.0.30) The app a request is about: its id (an app tool's, or the folder in Apps/ it writes in), or ''. */
+function appOf(tool, args) {
+  if (/^phone_app/.test(tool)) return String((args && args.id) || '').toLowerCase();
+  const m = /^Apps\/(?:\.incoming\/)?([a-z0-9][a-z0-9-]{0,39})(\/|$)/.exec(String((args && args.path) || '').replace(/^\/+/, ''));
+  return m ? m[1] : '';
+}
 const OUT_MOST = 100000;                           // (the most text agents get back from one request)
 function cut(text, most = OUT_MOST) {
   if (text.length <= most) return text;
@@ -13357,15 +13480,16 @@ async function phoneTool(tool, args, meta) {
   if (!native) return { ok: false, text: 'PocketGod is open in a browser on the phone, which can\'t reach its files.' };
   args = args || {};
   meta = meta || {};
-  const item = TOOL_ITEM[tool];
+  const item = itemFor(tool, args);
   if (!item) return { ok: false, text: `No phone tool ${tool}.` };
-  const level = meta.level || (meta.levels || {})[item] || 'on';        // (an older computer says nothing: as before)
+  const level = (item === TOOL_ITEM[tool] && meta.level) || (meta.levels || {})[item] || (item === 'apps' ? 'on' : meta.level) || 'on';  // (an older computer says nothing: as before)
   const who = meta.agent || 'Your agent';
   if (level === 'off') return { ok: false, text: `${who} may not use this phone's ${ITEMS[item].name.toLowerCase()}: it is off for it (Settings > Agents > On this phone).` };
   const path = String(args.path || '').replace(/^\/+/, '');
   if (level === 'ask' && tool !== 'phone_photo' && tool !== 'phone_record') {
-    const key = tool === 'phone_send_file' ? `${meta.agent_id}|${path}` : '';
-    if (!(key && Number(args.part) > 0 && sendsAllowed.get(key) > Date.now())) {
+    const app = item === 'apps' ? appOf(tool, args) : '';
+    const key = app ? `${meta.agent_id}|app:${app}` : tool === 'phone_send_file' ? `${meta.agent_id}|${path}` : '';
+    if (!(key && (app || Number(args.part) > 0) && sendsAllowed.get(key) > Date.now())) {
       const yes = await askUser(meta, item, askWhat(tool, args));
       if (!yes) return { ok: false, text: yes === null ? 'No answer on the phone within a minute: it wasn\'t done.' : 'Not allowed on the phone: it wasn\'t done.' };
       if (key) sendsAllowed.set(key, Date.now() + 10 * 60000);
@@ -13440,6 +13564,7 @@ async function phoneTool(tool, args, meta) {
     const rows = (a.entries || []).map((e) => `${e.name}  ${e.at ? new Date(e.at).toLocaleString() : ''}  (${e.size} bytes)`);
     return { ok: true, text: rows.join('\n') || 'No crash reports on the phone.' };
   }
+  if (item === 'apps' && /^phone_app/.test(tool)) return appTool(tool, args, meta);     // (0.0.30: src/apps.js)
   if (tool === 'phone_photo') return takePhoto(meta, plain(args.why, 160));
   if (tool === 'phone_record') return recordSound(meta, Math.max(1, Math.min(120, Math.round(Number(args.seconds) || 10))), plain(args.why, 160), level);
   return { ok: false, text: `No phone tool ${tool}.` };
@@ -13462,6 +13587,11 @@ function askWhat(tool, args) {
     case 'phone_notify': return `\u201c${plain(args.title, 80)}\u201d ${plain(args.text, 120)}${Number(args.after) > 0 ? `, in ${waitWords(Math.round(Number(args.after)))}` : ''}`;
     case 'phone_open': return args.url ? String(args.url) : `${p}: your share list opens`;
     case 'phone_crashes': return args.name ? `The report ${plain(args.name, 120)}` : args.app ? `Those of ${plain(args.app, 60)}` : 'The list of them';
+    case 'phone_apps': return 'The list of them';
+    case 'phone_app': return `${{ open: 'Open', reload: 'Open again', unload: 'Unload', install: 'Put in place', remove: 'Move to the Trash' }[String(args.action || 'open')] || String(args.action)} ${args.id || ''} (for the next 10 minutes, all it does with this app)`;
+    case 'phone_app_look': return `See what ${args.id || 'an app'} shows (for the next 10 minutes, all it does with this app)`;
+    case 'phone_app_do': return `Use ${args.id || 'an app'}: ${plain((Array.isArray(args.actions) ? args.actions : []).map((a) => Object.keys(a || {})[0]).join(', '), 80)} (for the next 10 minutes, all it does with this app)`;
+    case 'phone_app_logs': return `Read ${args.id || 'an app'}'s logs`;
   }
   return tool;
 }
@@ -13479,6 +13609,8 @@ const ITEMS = {
   notifications: { name: 'Notifications', asks: 'show you a notification', icon: 'bell' },
   open: { name: 'Opening links and files', asks: 'open something on this phone', icon: 'share' },
   crashes: { name: 'Crash reports', asks: 'read this phone\'s crash reports', icon: 'bug' },
+  apps: { name: 'Apps', asks: 'make and use apps in PocketGod', icon: 'apps' },             // (0.0.30: agents, with apps)
+  models: { name: 'Your models', asks: 'ask your models', icon: 'chip' },                  // (0.0.30: an app, with your models)
 };
 
 // ---- asking you, here: one request at a time, a minute to answer; Always makes it On for that agent
@@ -13495,12 +13627,14 @@ function askUser(meta, item, what) {
     $('ask-title').textContent = `${who} asks to ${ITEMS[item].asks}`;
     $('ask-what').textContent = what;
     $('ask-what').hidden = !what;
-    $('ask-note').textContent = `Settings \u203a Agents \u203a ${who} \u203a On this phone says what it may do here without asking.`;
+    $('ask-note').textContent = meta.note || `Settings \u203a Agents \u203a ${who} \u203a On this phone says what it may do here without asking.`;
+    label($('ask-yes'), 'Allow');
+    label($('ask-no'), 'Don\u2019t allow');
     label($('ask-always'), `Always allow ${who}`);
-    $('ask-always').hidden = !meta.agent_id;
+    $('ask-always').hidden = !meta.agent_id && !meta.always;
     $('ask-yes').onclick = () => { buzz('success'); done(true); };
     $('ask-no').onclick = () => { buzz('select'); done(false); };
-    $('ask-always').onclick = () => { buzz('success'); alwaysAllow(meta, item); done(true); };
+    $('ask-always').onclick = () => { buzz('success'); if (meta.always) meta.always(item); else alwaysAllow(meta, item); done(true); };
     openSheet('ask-sheet');
     buzz('warning');
   });
@@ -13526,10 +13660,11 @@ function shellFor(meta) {
   let sh = shells[id];
   if (!sh) {
     sh = shells[id] = PGShell.session((op, a, t) => phoneFiles(op, a, t), { user: meta.agent || 'agent', device: DEVICE ? { model: DEVICE.model, system: DEVICE.system } : null,
-      cwd: store.get('shell.cwd.' + id, '/Downloads') });
+      cwd: store.get('shell.cwd.' + id, meta.cwd || '/Downloads') });
   }
   sh.o.levels = meta.levels || {};
-  sh.o.ask = (item, what) => askUser(meta, item, what);
+  sh.o.ask = meta.ask || ((item, what) => askUser(meta, item, what));
+  sh.o.where = meta.where || '';                   // (0.0.30: an app's shell says where its levels are)
   return sh;
 }
 async function runShell(meta, command) {
@@ -13758,11 +13893,12 @@ function takePhoto(meta, why) {
       stream = null;
       busy(take, true);
       again.hidden = true;
-      const r = await toComputer(shot.blob, `photo-${stamp()}.jpg`);
+      const name = `photo-${stamp()}.jpg`;         // (to the computer for agents; for an app, kept in its folder: meta.deliver)
+      const r = meta.deliver ? await meta.deliver(shot.blob, name, { width: shot.w, height: shot.h }) : await toComputer(shot.blob, name);
       busy(take, false);
       if (!r.ok) { note.textContent = r.text; note.className = 'foot bad'; buzz('error'); finish(r); return; }
       buzz('success');
-      finish({ ok: true, text: `The photo is on the computer: ${r.path} (JPEG, ${shot.w} x ${shot.h}, ${sizeText(shot.blob.size)}).` });
+      finish(meta.deliver ? r : { ok: true, text: `The photo is on the computer: ${r.path} (JPEG, ${shot.w} x ${shot.h}, ${sizeText(shot.blob.size)}).` });
     };
     take.onclick = open;
     openSheet('camera-sheet');
@@ -13840,10 +13976,12 @@ function recordSound(meta, seconds, why, level) {
       const type = (rec && rec.mimeType) || recordKind() || 'audio/mp4';
       const blob = new Blob(chunks, { type });
       busy(go, true);
-      const r = await toComputer(blob, `recording-${stamp()}.${/webm/.test(type) ? 'webm' : /ogg/.test(type) ? 'ogg' : 'm4a'}`);
+      const name = `recording-${stamp()}.${/webm/.test(type) ? 'webm' : /ogg/.test(type) ? 'ogg' : 'm4a'}`;
+      const r = meta.deliver ? await meta.deliver(blob, name, { seconds: took }) : await toComputer(blob, name);
       busy(go, false);
       if (!r.ok) { buzz('error'); finish(r); return; }
       buzz('success');
+      if (meta.deliver) { finish(r); return; }
       finish({ ok: true, text: `The recording is on the computer: ${r.path} (${type.split(';')[0]}, ${took} s, ${sizeText(blob.size)}).` });
     };
     go.onclick = start;
@@ -14084,7 +14222,8 @@ async function lookHelpers() {
 const PHONE_DOING = { phone_shell: 'runs a command here', phone_location: 'finds where this phone is', phone_sensors: 'reads the sensors',
   phone_network: 'reads the network', phone_bluetooth: 'looks for Bluetooth devices', phone_nfc: 'waits for an NFC tag',
   phone_fetch: 'makes a web request from here', phone_send_file: 'puts a file here', phone_crashes: 'reads the crash reports',
-  phone_record: 'records sound', phone_photo: 'waits for a photo' };
+  phone_record: 'records sound', phone_photo: 'waits for a photo', phone_app_do: 'uses an app', phone_app_look: 'looks at an app',
+  phone_app: 'opens or changes an app' };
 function workingNow() {
   const list = [];
   if (live) {
@@ -14300,6 +14439,1515 @@ else if (onboarding) onboard();
 else { $('setup').hidden = true; begin(); }
 if (window.PG_PAIR) pgPair(window.PG_PAIR);     // (the Android app gives it as the page opens; the iPhone app, after)
 BOOT.done();                                    // (started: guard.js tells the app, two frames on)
+</script>
+<script type="text/x-pocketgod-app" id="app-bridge">
+/*
+ * PocketGod's side in an app it houses (0.0.30, docs/apps.md): window.pocketgod, put in by PocketGod's app on the phone
+ * before the app's own scripts run (at the top of the page it serves from the app's folder, Apps/<id>/), with
+ * window.__PG_APP = {id, name, version} just before it. An app reaches PocketGod only through this, and PocketGod
+ * reaches the app only through this: the app's own web view, at its own address, never sees PocketGod's page, its key
+ * or another app.
+ *
+ * An app has all PocketGod has: every tool PocketGod gives agents on the phone, its shell, its web requests, and the
+ * other apps. Each asks the user first unless that app
+ * is let use it (its page in PocketGod: Apps > the app > May use; at first as for agents). Its own folder is its own.
+ *
+ *   pocketgod.app                      {id, name, version}
+ *   pocketgod.phone(what, args)        a phone tool, by the agents' name with or without phone_: 'location',
+ *                                      'sensors', 'network', 'bluetooth' ({seconds}), 'nfc' ({why}), 'fetch',
+ *                                      'shell' ({command}), 'photo' ({why}), 'record' ({seconds, why}), 'notify'
+ *                                      ({title, text, after}), 'open' ({url} or {path}), 'crashes' ({name, app}),
+ *                                      'haptic' ({kind}); its answer as data (the phone's own fields)
+ *   pocketgod.location() .sensors() .network() .bluetooth(seconds) .nfc(why) .notify(title, text, after)
+ *            .open(url or {path}) .haptic(kind) .crashes({name, app})
+ *                                      the same, by name
+ *   pocketgod.fetch(url, {method, headers, body, as, save})
+ *                                      a web request made by the phone itself (no browser's rules between):
+ *                                      {status, statusText, url, headers, size, text} (base64 for as: 'base64';
+ *                                      save: a path, the whole kept there, saved: its path)
+ *   pocketgod.shell(command)           PocketGod's shell, a session of its own, first in its own folder:
+ *                                      {out, err, code, cwd}
+ *   pocketgod.photo(why) .record(seconds, why)
+ *                                      PocketGod's camera or recorder sheet, the user taking it; kept in its folder:
+ *                                      {path: 'data/photo-....jpg', size, type, width, height}
+ *   pocketgod.files.read(path, {as}) .write(path, data, {as}) .append(path, data, {as}) .list(path) .stat(path)
+ *            .mkdir(path) .move(from, to) .copy(from, to) .remove(path)
+ *                                      a path is in its own folder, or starts with / (/Downloads, /Apps/<id>/...,
+ *                                      /PocketGod); as: 'base64' for bytes; remove: to PocketGod's Trash
+ *   pocketgod.apps.list() .open(id) .look(id) .do(id, actions) .call(id, name, args) .logs(id, lines) .reload(id)
+ *            .unload(id)               the other apps, as agents have them; call: one of its actions, its answer
+ *   pocketgod.ask(prompt, {system, messages, model, onText, max_tokens, temperature})
+ *                                      the user's own model, on the computer, through PocketGod's connection: its
+ *                                      answer's text (onText gets it as it comes). prompt: words, or leave it out and
+ *                                      give messages ([{role, content}]).
+ *   pocketgod.models()                 the models it can ask: [{id, name, chosen}]
+ *   pocketgod.store.get(key) .set(key, value) .remove(key) .all()
+ *                                      what it keeps: data/store.json in its folder (agents read it there)
+ *   pocketgod.permissions()            what it may use: {files: 'on', location: 'ask', ...}
+ *   pocketgod.action(name, about, fn)  something agents and other apps may do in it (phone_app_do {call: name, args};
+ *                                      pocketgod.apps.call); fn(args) may return a value (or a promise of one)
+ *   pocketgod.on(event, fn)            'show' and 'hide' (its view, as you go to and from it)
+ *   pocketgod.log(...)  pocketgod.close()
+ *
+ * What it says goes to its logs (logs/<yyyy-mm-dd>.log in its folder): console.log, info, warn, error and debug, each
+ * error thrown and not caught, each promise refused and not caught, each file it couldn't load. navigator.geolocation
+ * is PocketGod's location (asked the same way). alert, confirm and prompt show as PocketGod's own sheets (its app on
+ * the phone hands them to PocketGod's page, which shows them over the app and gives back the answer).
+ *
+ * For agents on the computer (phone_app_look, phone_app_do), PocketGod asks it through __pg.drive: what is on its
+ * screen now, as numbered lines (look); taps, typing, keys, scrolling, waiting, an action, JavaScript (do).
+ */
+(function () {
+  'use strict';
+  if (window.pocketgod) return;
+  const APP = Object.freeze(Object.assign({ id: '', name: '', version: '' }, window.__PG_APP || {}));
+
+  /* To PocketGod: its app's message handler (an iPhone), its interface (Android); a page holding the app in a frame
+     (the checks' stand-in) hears it as a message. */
+  function send(m) {
+    let s;
+    try { s = JSON.stringify(m); } catch (e) { s = JSON.stringify({ op: 'log', args: { level: 'error', text: 'PocketGod: a message that is not JSON' } }); }
+    try {
+      if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.pgapp) window.webkit.messageHandlers.pgapp.postMessage(s);
+      else if (window.PocketGodApp && window.PocketGodApp.post) window.PocketGodApp.post(s);
+      else if (window.parent && window.parent !== window) window.parent.postMessage({ pgapp: s }, '*');
+    } catch (e) { /* PocketGod is gone */ }
+  }
+
+  let count = 0;
+  const waiting = new Map();
+  function ask(op, args, onPart) {
+    return new Promise((resolve, reject) => {
+      const req = 'q' + (++count);
+      waiting.set(req, { resolve, reject, onPart });
+      send({ req, op, args: args || {} });
+    });
+  }
+
+  /* ---- what it says, to its logs: a line at a time, 200 a second at most */
+  const shown = (v) => {
+    if (typeof v === 'string') return v;
+    if (v instanceof Error) return v.stack && v.stack.indexOf(v.message) >= 0 ? v.stack : `${v.name}: ${v.message}${v.stack ? '\n' + v.stack : ''}`;
+    if (v === undefined) return 'undefined';
+    if (typeof v === 'function') return `function ${v.name || ''}`;
+    try {
+      const seen = new WeakSet();
+      return JSON.stringify(v, (k, x) => {
+        if (x && typeof x === 'object') { if (seen.has(x)) return '(seen)'; seen.add(x); }
+        if (x instanceof Element) return `<${x.tagName.toLowerCase()}${x.id ? '#' + x.id : ''}>`;
+        return x;
+      });
+    } catch (e) { return String(v); }
+  };
+  let second = 0, said = 0, left = 0;
+  function line(level, text) {
+    const now = Math.floor(Date.now() / 1000);
+    if (now !== second) {
+      if (left) send({ op: 'log', args: { level: 'warn', text: `(${left} lines left out: more than 200 a second)` } });
+      second = now; said = 0; left = 0;
+    }
+    if (++said > 200) { left++; return; }
+    send({ op: 'log', args: { level, text: String(text).slice(0, 8000) } });
+  }
+  for (const level of ['log', 'info', 'warn', 'error', 'debug']) {
+    const was = console[level];
+    console[level] = function () {
+      try { line(level, Array.prototype.map.call(arguments, shown).join(' ')); } catch (e) { /* never in its way */ }
+      return was ? was.apply(console, arguments) : undefined;
+    };
+  }
+  window.addEventListener('error', (e) => {
+    const t = e.target;
+    if (t && t !== window && (t.src || t.href)) { line('error', `Couldn't load ${t.src || t.href} (<${String(t.tagName || '').toLowerCase()}>)`); return; }
+    const where = e.filename ? ` (${String(e.filename).replace(/^[a-z]+:\/\/[^/]+\//, '')}:${e.lineno}:${e.colno})` : '';
+    line('error', `${e.message || 'An error'}${where}${e.error && e.error.stack ? '\n' + e.error.stack : ''}`);
+  }, true);
+  window.addEventListener('unhandledrejection', (e) => line('error', 'A promise refused, not caught: ' + shown(e.reason)));
+
+  /* ---- what PocketGod sends it */
+  const handlers = {};
+  const actions = new Map();
+  const asData = (v) => { try { return v === undefined ? null : JSON.parse(JSON.stringify(v)); } catch (e) { return shown(v); } };
+  let refs = [];
+  window.__pg = Object.freeze({
+    /* The answer to one of its requests: {ok, value} or {ok: false, text}; {part} on the way (ask's words). */
+    answer(req, a) {
+      const w = waiting.get(req);
+      if (!w) return;
+      a = a || {};
+      if (a.part !== undefined) { if (w.onPart) { try { w.onPart(String(a.part)); } catch (e) { line('error', shown(e)); } } return; }
+      waiting.delete(req);
+      if (a.ok === false) { const e = new Error(a.text || 'PocketGod said no.'); e.code = a.code || 'refused'; w.reject(e); } else w.resolve(a.value);
+    },
+    event(name, data) { for (const f of handlers[name] || []) { try { f(data); } catch (e) { line('error', shown(e)); } } },
+    drive(req, d) {
+      d = d || {};
+      if (d.call !== undefined) {                    // (an action, its answer as data: pocketgod.apps.call)
+        Promise.resolve().then(() => {
+          const x = actions.get(String(d.call));
+          if (!x) throw new Error(`It has no action ${d.call}${actions.size ? ': ' + Array.from(actions.keys()).join(', ') : ' (none)'}.`);
+          return x.fn(d.args);
+        }).then((v) => send({ op: 'driven', args: { req, ok: true, value: asData(v) } }),
+          (e) => send({ op: 'driven', args: { req, ok: false, text: e && e.message ? e.message : String(e) } }));
+        return;
+      }
+      drive(d).then((text) => send({ op: 'driven', args: { req, ok: true, text } }),
+        (e) => send({ op: 'driven', args: { req, ok: false, text: e && e.message ? e.message : String(e) } }));
+    },
+  });
+
+  /* ---- for agents: what is on its screen now, as lines they read (look), and what they do in it (do) */
+  const TAPPED = 'a[href], button, input, select, textarea, summary, label[for], [role=button], [role=link], [role=checkbox], [role=radio], [role=switch], [role=tab], [role=menuitem], [role=option], [role=slider], [contenteditable=""], [contenteditable=true], [onclick], [tabindex]:not([tabindex="-1"])';
+  const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'HEAD', 'META', 'LINK', 'TITLE', 'BR', 'WBR']);
+  const clean = (s, n) => { const t = String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
+  function seen(e) {
+    const r = e.getBoundingClientRect();
+    if (r.width < 1 && r.height < 1) return null;
+    const s = getComputedStyle(e);
+    if (s.visibility === 'hidden' || s.display === 'none' || Number(s.opacity) < 0.02) return null;
+    return r;
+  }
+  function named(e) {
+    const t = e.tagName;
+    const label = e.getAttribute('aria-label') || (e.labels && e.labels[0] && e.labels[0].innerText) || '';
+    if (t === 'INPUT' || t === 'TEXTAREA') return clean(label || e.placeholder || e.name || e.title || '', 80);
+    if (t === 'SELECT') return clean(label || e.name || '', 80);
+    if (t === 'IMG') return clean(e.alt || e.title || '', 80);
+    return clean(label || e.innerText || e.textContent || e.title || e.value || (e.querySelector('img') && e.querySelector('img').alt) || '', 100);
+  }
+  function kind(e) {
+    const role = e.getAttribute('role');
+    if (role) return role;
+    const t = e.tagName;
+    if (t === 'A') return 'link';
+    if (t === 'INPUT') { const ty = (e.type || 'text').toLowerCase(); return ty === 'checkbox' || ty === 'radio' || ty === 'range' || ty === 'button' || ty === 'submit' || ty === 'reset' ? ty : `input (${ty})`; }
+    if (t === 'TEXTAREA') return 'text box';
+    if (t === 'SELECT') return 'list';
+    if (t === 'SUMMARY') return 'fold';
+    if (t === 'LABEL') return 'label';
+    if (e.isContentEditable) return 'text box';
+    return t === 'BUTTON' ? 'button' : 'tappable ' + t.toLowerCase();
+  }
+  function state(e) {
+    const out = [];
+    const t = e.tagName;
+    if (t === 'INPUT' && (e.type === 'checkbox' || e.type === 'radio')) out.push(e.checked ? 'on' : 'off');
+    else if (t === 'INPUT' || t === 'TEXTAREA') out.push(`value "${clean(e.value, 120)}"`);
+    else if (t === 'SELECT') out.push(`chosen "${clean(e.options[e.selectedIndex] ? e.options[e.selectedIndex].text : '', 60)}" of ${e.options.length}`);
+    if (e.disabled) out.push('off (disabled)');
+    if (e.getAttribute('aria-checked')) out.push(e.getAttribute('aria-checked') === 'true' ? 'on' : 'off');
+    if (e.getAttribute('aria-selected') === 'true') out.push('chosen');
+    if (e.getAttribute('aria-expanded')) out.push(e.getAttribute('aria-expanded') === 'true' ? 'open' : 'closed');
+    if (document.activeElement === e) out.push('focused');
+    return out.join(', ');
+  }
+  function ownText(e) {
+    let t = '';
+    for (const n of e.childNodes) if (n.nodeType === 3) t += n.nodeValue;
+    return clean(t, 160);
+  }
+  function look() {
+    refs = [];
+    const lines = [];
+    const vh = window.innerHeight, vw = window.innerWidth;
+    const where = (r) => (r.bottom < 0 ? ' (above: scroll up)' : r.top > vh ? ' (below: scroll down)' : '');
+    let most = 260, more = 0;
+    const add = (s) => { if (lines.length < most) lines.push(s); else more++; };
+    const walk = (e, depth) => {
+      if (SKIP.has(e.tagName)) return;
+      if (e.tagName === 'svg' && !e.getAttribute('aria-label')) return;
+      const r = seen(e);
+      if (!r) { if (getComputedStyle(e).display === 'none') return; }
+      if (r && e.matches(TAPPED) && !(e.tagName === 'INPUT' && e.type === 'hidden')) {
+        refs.push(e);
+        const s = state(e);
+        add(`[${refs.length}] ${kind(e)} "${named(e)}"${s ? ' ' + s : ''}${where(r)}`);
+        if (e.tagName !== 'LABEL' && e.tagName !== 'SUMMARY') return;     // (what is inside it is its name)
+      } else if (r) {
+        const t = e.tagName;
+        if (/^H[1-6]$/.test(t)) { add(`${'#'.repeat(Number(t[1]))} ${clean(e.innerText, 160)}${where(r)}`); return; }
+        if (t === 'IMG') { add(`picture "${named(e)}" ${Math.round(r.width)}x${Math.round(r.height)}${where(r)}`); return; }
+        if (t === 'CANVAS') { add(`canvas ${Math.round(r.width)}x${Math.round(r.height)} (drawn: phone_app_look's picture shows it)${where(r)}`); return; }
+        if (t === 'VIDEO' || t === 'AUDIO') { add(`${t.toLowerCase()} ${e.paused ? 'paused' : 'playing'} at ${Math.round(e.currentTime || 0)} s of ${Math.round(e.duration || 0)} s${where(r)}`); return; }
+        const own = ownText(e);
+        if (own) add(`${own}${where(r)}`);
+      }
+      for (const k of e.children) walk(k, depth + 1);
+      if (e.shadowRoot) for (const k of e.shadowRoot.children) walk(k, depth + 1);
+    };
+    if (document.body) walk(document.body, 0);
+    const head = [`${document.title || APP.name || 'This app'} (${location.pathname.replace(/^\//, '') || 'index.html'}): ${vw}x${vh}, `
+      + `scrolled ${Math.round(window.scrollY)} of ${Math.max(0, Math.round(document.documentElement.scrollHeight - vh))}`];
+    const focused = document.activeElement && document.activeElement !== document.body ? refs.indexOf(document.activeElement) : -1;
+    if (focused >= 0) head.push(`focused: [${focused + 1}]`);
+    if (actions.size) head.push('its actions (phone_app_do {call}): ' + Array.from(actions, ([n, a]) => (a.about ? `${n} (${a.about})` : n)).join('; '));
+    if (more) lines.push(`(${more} more lines left out)`);
+    return head.join('\n') + '\n\n' + (lines.join('\n') || '(nothing on its screen)');
+  }
+  function target(x) {
+    if (typeof x === 'number' || /^\d+$/.test(String(x))) {
+      const e = refs[Number(x) - 1];
+      if (!e) throw new Error(`There is no [${x}]: look first (phone_app_look), the numbers are those of the last look.`);
+      if (!e.isConnected) throw new Error(`[${x}] is no longer on its screen: look again.`);
+      return e;
+    }
+    if (x && typeof x === 'object' && Number.isFinite(Number(x.x)) && Number.isFinite(Number(x.y))) {
+      const e = document.elementFromPoint(Number(x.x), Number(x.y));
+      if (!e) throw new Error(`Nothing at ${x.x}, ${x.y}.`);
+      return e;
+    }
+    const e = document.querySelector(String(x));
+    if (!e) throw new Error(`Nothing matches ${x}.`);
+    return e;
+  }
+  const frame = () => new Promise((go) => requestAnimationFrame(() => setTimeout(go, 30)));
+  const wait = (ms) => new Promise((go) => setTimeout(go, ms));
+  function tap(e) {
+    const r0 = e.getBoundingClientRect();
+    if (r0.bottom < 0 || r0.top > window.innerHeight) e.scrollIntoView({ block: 'center' });
+    const r = e.getBoundingClientRect();
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const o = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, view: window, button: 0 };
+    const P = window.PointerEvent || MouseEvent;
+    e.dispatchEvent(new P('pointerdown', Object.assign({ pointerId: 1, isPrimary: true, pointerType: 'touch' }, o)));
+    e.dispatchEvent(new MouseEvent('mousedown', o));
+    if (typeof e.focus === 'function' && (e.matches('input, select, textarea, button, a, [tabindex], [contenteditable]'))) e.focus();
+    e.dispatchEvent(new P('pointerup', Object.assign({ pointerId: 1, isPrimary: true, pointerType: 'touch' }, o)));
+    e.dispatchEvent(new MouseEvent('mouseup', o));
+    e.click();
+  }
+  function setValue(e, v) {
+    const proto = e.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : e.tagName === 'SELECT' ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+    const d = Object.getOwnPropertyDescriptor(proto, 'value');
+    if (d && d.set) d.set.call(e, v); else e.value = v;
+    e.dispatchEvent(new Event('input', { bubbles: true }));
+    e.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  function key(name) {
+    const e = document.activeElement || document.body;
+    const o = { key: name, code: name.length === 1 ? 'Key' + name.toUpperCase() : name, bubbles: true, cancelable: true, composed: true };
+    const go = e.dispatchEvent(new KeyboardEvent('keydown', o));
+    e.dispatchEvent(new KeyboardEvent('keyup', o));
+    if (!go) return;
+    if (name === 'Enter' && e.form && e.tagName === 'INPUT') {
+      if (e.form.requestSubmit) e.form.requestSubmit(); else e.form.submit();
+    } else if (name === 'Tab') {
+      const all = Array.from(document.querySelectorAll('a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])')).filter((x) => !x.disabled && seen(x));
+      const k = all.indexOf(e);
+      if (all.length) all[(k + 1) % all.length].focus();
+    }
+  }
+  async function js(code) {
+    let f;
+    try { f = new Function(`return (async () => (${code}\n))()`); } catch (e) { f = new Function(`return (async () => {${code}\n})()`); }
+    const v = await f.call(window);
+    if (v === undefined) return '(nothing came back)';
+    const t = shown(v);
+    return t.length > 20000 ? t.slice(0, 20000) + `\n(... cut at 20000 of ${t.length} characters)` : t;
+  }
+  async function act(a) {
+    if (a.tap !== undefined) { const e = target(a.tap); tap(e); return `tapped ${kind(e)} "${named(e)}"`; }
+    if (a.type !== undefined) {
+      const e = a.into !== undefined ? target(a.into) : document.activeElement;
+      if (!e || e === document.body) throw new Error('Nothing to type into: give "into", or tap a field first.');
+      if (typeof e.focus === 'function') e.focus();
+      if (e.isContentEditable) {
+        if (!a.add) e.textContent = '';
+        document.execCommand('insertText', false, String(a.type));
+      } else setValue(e, (a.add ? e.value : '') + String(a.type));
+      return `typed into ${kind(e)} "${named(e)}"`;
+    }
+    if (a.key !== undefined) { key(String(a.key)); return `pressed ${a.key}`; }
+    if (a.choose !== undefined) {
+      const e = target(a.into !== undefined ? a.into : a.choose);
+      if (e.tagName !== 'SELECT') throw new Error('Only a list (select) is chosen in: tap the others.');
+      const want = String(a.value !== undefined ? a.value : a.choose);
+      const o = Array.from(e.options).find((x) => x.value === want || x.text.trim() === want);
+      if (!o) throw new Error(`It has no "${want}": ${Array.from(e.options).map((x) => x.text.trim()).join(', ')}`);
+      setValue(e, o.value);
+      return `chose "${o.text.trim()}"`;
+    }
+    if (a.scroll !== undefined) {
+      const s = a.scroll;
+      if (s === 'down' || s === 'up') window.scrollBy(0, (s === 'down' ? 1 : -1) * Math.round(window.innerHeight * 0.8));
+      else if (s === 'top' || s === 'bottom') window.scrollTo(0, s === 'top' ? 0 : document.documentElement.scrollHeight);
+      else if (typeof s === 'object' && s && Number.isFinite(Number(s.y))) window.scrollTo(Number(s.x) || 0, Number(s.y));
+      else target(s).scrollIntoView({ block: 'center' });
+      return `scrolled to ${Math.round(window.scrollY)}`;
+    }
+    if (a.wait !== undefined) {
+      if (Number.isFinite(Number(a.wait))) { await wait(Math.max(0, Math.min(10000, Number(a.wait)))); return `waited ${a.wait} ms`; }
+      const end = Date.now() + 10000;
+      while (!document.querySelector(String(a.wait))) { if (Date.now() > end) throw new Error(`${a.wait} didn't come within 10 s.`); await wait(100); }
+      return `${a.wait} is there`;
+    }
+    if (a.call !== undefined) {
+      const x = actions.get(String(a.call));
+      if (!x) throw new Error(`It has no action ${a.call}${actions.size ? ': ' + Array.from(actions.keys()).join(', ') : ' (none)'}.`);
+      const v = await x.fn(a.args === undefined ? {} : a.args);
+      return `${a.call}: ${v === undefined ? 'done' : shown(v)}`;
+    }
+    if (a.js !== undefined) return `js: ${await js(String(a.js))}`;
+    throw new Error(`Not an action: ${shown(a)} (tap, type, key, choose, scroll, wait, call, js).`);
+  }
+  async function drive(d) {
+    if (d.look) return look();
+    const did = [];
+    const list = Array.isArray(d.do) ? d.do : [];
+    for (let i = 0; i < list.length && i < 40; i++) {
+      try {
+        did.push(`${i + 1}. ${await act(list[i] || {})}`);
+      } catch (e) {
+        did.push(`${i + 1}. failed: ${e && e.message ? e.message : e}`);
+        did.push(`(the rest not done)`);
+        break;
+      }
+      await frame();
+    }
+    await frame();
+    return `${did.join('\n') || '(nothing to do)'}\n\nNow:\n${look()}`;
+  }
+
+  /* ---- navigator.geolocation: PocketGod's own location, asked as the rest is */
+  const num = (v) => (v == null || !Number.isFinite(Number(v)) || Number(v) < 0 ? null : Number(v));
+  const where = (a) => ({ coords: { latitude: Number(a.lat != null ? a.lat : a.latitude), longitude: Number(a.lon != null ? a.lon : a.longitude),
+    accuracy: num(a.accuracy), altitude: a.altitude == null ? null : Number(a.altitude), altitudeAccuracy: num(a.altitudeAccuracy),
+    heading: num(a.course != null ? a.course : a.heading), speed: num(a.speed) }, timestamp: Number(a.at) || Date.now() });
+  const geo = {
+    getCurrentPosition(ok, no) {
+      ask('phone', { what: 'location' }).then((a) => ok && ok(where(a || {})), (e) => no && no({ code: 1, message: e.message, PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 }));
+    },
+    watchPosition(ok, no) {
+      const id = setInterval(() => geo.getCurrentPosition(ok, no), 15000);
+      geo.getCurrentPosition(ok, no);
+      return id;
+    },
+    clearWatch(id) { clearInterval(id); },
+  };
+  try { Object.defineProperty(navigator, 'geolocation', { value: geo, configurable: true }); } catch (e) { /* kept as it was */ }
+
+  /* ---- the app's own */
+  const phone = (what, args) => ask('phone', { what, args: args || {} });
+  const str = (v) => String(v == null ? '' : v);
+  const put = (op, p, data, o) => (o && o.as === 'base64' ? { op, path: str(p), as: 'base64', data: str(data) } : { op, path: str(p), text: str(data) });
+  window.pocketgod = Object.freeze({
+    app: APP,
+    phone,
+    location: () => phone('location'),
+    sensors: () => phone('sensors'),
+    network: () => phone('network'),
+    bluetooth: (seconds) => phone('bluetooth', { seconds }),
+    nfc: (why) => phone('nfc', { why }),
+    notify: (title, text, after) => phone('notify', typeof title === 'object' && title ? title : { title, text, after }),
+    open: (what) => phone('open', what && typeof what === 'object' ? what : { url: String(what || '') }),
+    haptic: (k) => phone('haptic', { kind: k || 'light' }),
+    crashes: (o) => phone('crashes', o || {}),
+    fetch: (url, o) => phone('fetch', Object.assign({}, o || {}, { url: String(url || '') })),
+    shell: (command) => phone('shell', { command: String(command == null ? '' : command) }),
+    photo: (why) => phone('photo', { why: why || '' }),
+    record: (seconds, why) => phone('record', { seconds, why: why || '' }),
+    ask(prompt, o) {
+      o = o || {};
+      const args = { prompt: typeof prompt === 'string' ? prompt : '', system: o.system, messages: Array.isArray(prompt) ? prompt : o.messages,
+        model: o.model, max_tokens: o.max_tokens, temperature: o.temperature };
+      return ask('ask', args, o.onText);
+    },
+    models: () => ask('models'),
+    store: Object.freeze({
+      get: (k) => ask('store', { get: String(k) }),
+      set: (k, v) => ask('store', { set: String(k), value: v === undefined ? null : v }),
+      remove: (k) => ask('store', { remove: String(k) }),
+      all: () => ask('store', {}),
+    }),
+    files: Object.freeze({
+      read: (p, o) => ask('files', { op: 'read', path: str(p), as: o && o.as === 'base64' ? 'base64' : 'text' }),
+      write: (p, data, o) => ask('files', put('write', p, data, o)),
+      append: (p, data, o) => ask('files', put('append', p, data, o)),
+      list: (p) => ask('files', { op: 'list', path: str(p) }),
+      stat: (p) => ask('files', { op: 'stat', path: str(p) }),
+      mkdir: (p) => ask('files', { op: 'mkdir', path: str(p) }),
+      move: (from, to) => ask('files', { op: 'move', path: str(from), to: str(to) }),
+      copy: (from, to) => ask('files', { op: 'copy', path: str(from), to: str(to) }),
+      remove: (p) => ask('files', { op: 'remove', path: str(p) }),
+    }),
+    apps: Object.freeze({
+      list: () => ask('apps', { op: 'list' }),
+      open: (id) => ask('apps', { op: 'open', id: str(id) }),
+      look: (id) => ask('apps', { op: 'look', id: str(id) }),
+      do: (id, actions) => ask('apps', { op: 'do', id: str(id), actions: Array.isArray(actions) ? actions : [actions] }),
+      call: (id, name, args) => ask('apps', { op: 'call', id: str(id), name: str(name), args: args === undefined ? null : args }),
+      logs: (id, lines) => ask('apps', { op: 'logs', id: str(id), lines }),
+      reload: (id) => ask('apps', { op: 'reload', id: str(id) }),
+      unload: (id) => ask('apps', { op: 'unload', id: str(id) }),
+    }),
+    permissions: () => ask('permissions'),
+    action(name, about, fn) {
+      if (typeof about === 'function') { fn = about; about = ''; }
+      if (typeof fn !== 'function') throw new Error('pocketgod.action(name, about, fn): fn does it.');
+      actions.set(String(name), { about: clean(about, 160), fn });
+      send({ op: 'actions', args: { list: Array.from(actions, ([n, a]) => ({ name: n, about: a.about })) } });
+    },
+    on(name, fn) { (handlers[name] = handlers[name] || []).push(fn); },
+    log: function () { console.log.apply(console, arguments); },
+    close: () => ask('close'),
+  });
+  /* Framed by a page (the checks' stand-in for the phone's app, which hands it eval as a message): its words, run. Never
+     when it is a view of its own, as on the phone. */
+  if (window.parent && window.parent !== window) {
+    window.addEventListener('message', (e) => {
+      if (e.source !== window.parent || !e.data || typeof e.data.pgeval !== 'string') return;
+      try { (0, eval)(e.data.pgeval); } catch (x) { line('error', shown(x)); }
+    });
+  }
+  send({ op: 'ready', args: { at: location.pathname } });
+  window.addEventListener('load', () => send({ op: 'loaded', args: { title: document.title } }));
+})();
+</script>
+<script>
+/*
+ * (0.0.30) Apps PocketGod houses (docs/apps.md): web apps, each a folder in PocketGod's Apps on the phone (On My
+ * iPhone > PocketGod > Apps; Android's PocketGod > Apps), each run by PocketGod's app in a web view of its own, at its
+ * own address, so it never sees PocketGod's page, its key, its chats or another app. This page draws them (Apps, an
+ * app's own view under PocketGod's bar, its page: what it may use and which model it thinks with, its logs), tells the
+ * phone's app where to put an app's view (show, hide), carries what an app asks of PocketGod (pgApp: the phone, your
+ * models, what it keeps, its files, its logs) and what agents on the computer do with apps (phone_apps, phone_app,
+ * phone_app_look, phone_app_do, phone_app_logs).
+ *
+ *   Apps/<id>/            its folder: id, a-z, 0-9 and -, 40 at most
+ *     app.json            {name, version, icon (an emoji or two letters), color, entry ("index.html"), about}
+ *     index.html ...      what it is made of: HTML, CSS, JavaScript, pictures, sounds...
+ *     data/               what it keeps: store.json (pocketgod.store), files it writes (pocketgod.files)
+ *     logs/<day>.log      what it said: its console, its errors, what it couldn't load (yyyy-mm-dd, by the phone's day)
+ *
+ * The phone's app (ios/app.c, PocketGod.java), as {apps: {op, ...}}: load {id, entry, script} (its view made, its
+ * folder served at pgapp://<id>/ on an iPhone and https://<id>.app.pocketgod.invalid/ on Android, script put at the
+ * top of each page of it), show {id, rect} (over the page, in rect, CSS pixels), hide, unload {id}, reload {id},
+ * eval {id, js}, dialog {dialog, yes, text} (the answer to its alert, confirm or prompt), reset (none loaded). It
+ * gives back pgApp(id, message) (what the app said, a JSON string) and pgAppEvent({id, kind, ...}): missing {path,
+ * main} (asked for a file its folder doesn't have), failed {text}, gone (its web view stopped), dialog {dialog, type,
+ * text, value}. A picture of it is a files op: applook {app, path}.
+ */
+
+const APP_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
+const APP_BRIDGE = ($('app-bridge') && $('app-bridge').textContent) || '';
+/* What an app may use: all PocketGod lets agents use here (an app carries PocketGod's full capabilities), and your
+   models. Each Off, Ask or On for it, at first as for
+   agents (Settings › Agents › On this phone; launch/phone.py ITEMS); the camera never On (you take the photo).
+   Its own folder needs none of them: an app reads and writes its own Apps/<id>/ as it likes. */
+const APP_ITEMS = ['files', 'terminal', 'location', 'sensors', 'network', 'bluetooth', 'nfc', 'web', 'camera', 'microphone',
+  'notifications', 'open', 'crashes', 'apps', 'models'];
+const APP_FIRST = { files: 'on', terminal: 'on', location: 'ask', sensors: 'on', network: 'ask', bluetooth: 'ask', nfc: 'ask',
+  web: 'ask', camera: 'ask', microphone: 'ask', notifications: 'on', open: 'ask', crashes: 'ask', apps: 'on', models: 'ask' };
+/* pocketgod.phone(what): what each of the phone's tools uses (agents' TOOL_ITEM, by the tool's name without phone_). */
+const APP_TOOL = { location: 'location', sensors: 'sensors', network: 'network', bluetooth: 'bluetooth', nfc: 'nfc', fetch: 'web',
+  shell: 'terminal', photo: 'camera', record: 'microphone', notify: 'notifications', open: 'open', crashes: 'crashes' };
+const appsNow = {
+  list: null,                 // [{id, name, version, icon, color, entry, about, problem}] as last read
+  loaded: new Map(),          // id -> {app, ready, failed, waiters}: those with a view on the phone
+  shown: null,                // the one in its view, or null
+  actions: {},                // id -> [{name, about}]: what agents may do in it (pocketgod.action)
+  logs: {},                   // id -> its last lines (400)
+  last: {},                   // id -> {at, text}: its last error
+  asking: {},                 // id -> AbortController: its questions to a model under way
+  held: {},                   // id -> Set of items: allowed once (Allow) while it runs
+};
+
+function appSet(id) { return store.get('app.' + id, null) || {}; }
+function appSave(id, s) { store.set('app.' + id, s); }
+function appLevel(id, item) {
+  const v = (appSet(id).levels || {})[item];
+  if (item === 'camera' && v === 'on') return 'ask';
+  return v === 'off' || v === 'ask' || v === 'on' ? v : APP_FIRST[item] || 'ask';
+}
+function setAppLevel(id, item, v) {
+  if (item === 'camera' && v === 'on') v = 'ask';
+  const s = appSet(id);
+  s.levels = Object.assign({}, s.levels, { [item]: v });
+  appSave(id, s);
+}
+function appLevels(id) { const o = {}; for (const k of APP_ITEMS) o[k] = appLevel(id, k); return o; }
+function appName(id) { const w = appsNow.loaded.get(id); return (w && w.app.name) || ((appsNow.list || []).find((a) => a.id === id) || {}).name || id; }
+
+/* To the phone's app: {apps: {op, ...}}. */
+function toApps(op, args) {
+  if (!native) return false;
+  try { native.postMessage({ apps: Object.assign({ op }, args || {}) }); return true; } catch { return false; }
+}
+function inApp(id, js) { return toApps('eval', { id, js }); }
+function appAnswer(id, req, a) { inApp(id, `window.__pg&&__pg.answer(${JSON.stringify(req)},${JSON.stringify(a)})`); }
+function appEvent(id, name) { inApp(id, `window.__pg&&__pg.event(${JSON.stringify(name)})`); }
+
+// ---- the apps there, as their folders and app.json say
+
+function entryOf(e) {
+  const p = String(e || 'index.html').replace(/\\/g, '/').replace(/^\/+/, '');
+  return /^[\w.\-/ ]+$/.test(p) && !p.split('/').some((x) => x === '..' || x === '.') ? p : 'index.html';
+}
+async function appRead(id, folder) {
+  const r = await phoneFiles('read', { path: `${folder || `Apps/${id}`}/app.json`, max: 64000 });
+  let j = {}, problem = '';
+  if (!r.ok) problem = 'It has no app.json (name, version, icon, entry): its folder\'s name stands for it.';
+  else if (r.kind && r.kind !== 'text') problem = 'Its app.json isn\'t text.';
+  else { try { j = JSON.parse(r.text || '{}') || {}; } catch (e) { problem = `Its app.json isn't JSON: ${e.message}`; } }
+  if (typeof j !== 'object' || Array.isArray(j)) j = {};
+  return { id, name: plain(j.name || id, 40), version: plain(j.version || '', 20), icon: plain(j.icon || '', 4),
+    color: /^#[0-9a-f]{3,8}$/i.test(String(j.color || '')) ? j.color : '', entry: entryOf(j.entry), about: plain(j.about || j.description || '', 200), problem };
+}
+async function appsRead() {
+  const a = await phoneFiles('list', { path: 'Apps' });
+  if (!a.ok) return { ok: false, text: a.text || 'PocketGod\'s Apps couldn\'t be listed.' };
+  const out = [];
+  for (const e of (a.entries || []).slice(0, 200)) if (e.dir && APP_ID.test(e.name)) out.push(await appRead(e.name));
+  out.sort((x, y) => x.name.localeCompare(y.name));
+  appsNow.list = out;
+  return { ok: true, apps: out };
+}
+function appStateWord(id) { return appsNow.shown === id && topScreen() === 'appview' ? 'Open' : appsNow.loaded.has(id) ? 'Running' : ''; }
+
+// ---- its view: made (load), shown over the page in its place, hidden, made again, let go
+
+async function appLoad(id) {
+  const had = appsNow.loaded.get(id);
+  if (had) {
+    if (had.ready) return { ok: true, app: had.app };
+    return new Promise((resolve) => had.waiters.push((ok) => resolve(ok ? { ok: true, app: had.app } : { ok: false, text: had.failed || `${had.app.name} didn't start.` })));
+  }
+  const app = await appRead(id);
+  const there = await phoneFiles('stat', { path: `Apps/${id}/${app.entry}` });
+  if (!there.ok) return { ok: false, text: `${app.name} has no ${app.entry} in its folder (Apps/${id}/): there is nothing to open.` };
+  const w = { app, ready: false, failed: '', waiters: [] };
+  appsNow.loaded.set(id, w);
+  appsNow.actions[id] = [];
+  const script = `window.__PG_APP=${JSON.stringify({ id, name: app.name, version: app.version }).replace(/</g, '\\u003c')};\n${APP_BRIDGE}`;
+  if (!toApps('load', { id, entry: app.entry, script })) {
+    appsNow.loaded.delete(id);
+    return { ok: false, text: 'Apps run in PocketGod\'s app on the phone, not in a browser.' };
+  }
+  appLog(id, 'info', `(PocketGod) started: ${app.name} ${app.version}`.trim());
+  const ok = await new Promise((resolve) => { w.waiters.push(resolve); setTimeout(() => resolve(false), 15000); });
+  if (!ok) {
+    const text = w.failed || `${app.name} didn't start within 15 s (its page never ran PocketGod's part: its logs may say why).`;
+    appUnload(id, true);
+    return { ok: false, text };
+  }
+  drawAppsIfShown();
+  return { ok: true, app };
+}
+function appReady(id, ok, why) {
+  const w = appsNow.loaded.get(id);
+  if (!w) return;
+  if (ok) w.ready = true; else if (why) w.failed = why;
+  for (const f of w.waiters.splice(0)) f(ok);
+}
+function appUnload(id, quiet) {
+  const w = appsNow.loaded.get(id);
+  appsNow.loaded.delete(id);
+  if (appsNow.asking[id]) { appsNow.asking[id].abort(); delete appsNow.asking[id]; }
+  delete appsNow.held[id];
+  toApps('unload', { id });
+  if (w) for (const f of w.waiters.splice(0)) f(false);
+  if (!quiet && w) appLog(id, 'info', '(PocketGod) unloaded');
+  if (appsNow.shown === id && topScreen() === 'appview') pop();
+  if (appsNow.shown === id) appsNow.shown = null;
+  drawAppsIfShown();
+}
+async function appReload(id) {
+  const w = appsNow.loaded.get(id);
+  if (!w) return appLoad(id);
+  appUnload(id, true);
+  return appLoad(id);
+}
+
+/* Its view, where the page shows it: under the bar of its screen, while that screen is on top and no sheet is up. */
+let placing = null;
+function placeApp() {
+  const id = appsNow.shown;
+  const w = id && appsNow.loaded.get(id);
+  if (!w || !w.ready || topScreen() !== 'appview' || sheetOpen() || document.visibilityState !== 'visible') { toApps('hide'); return; }
+  const r = $('app-slot').getBoundingClientRect();
+  toApps('show', { id, rect: { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) } });
+}
+/* The screens or the sheets moved (push, pop, openSheet, closeSheet): its view hides at once, and comes back where it
+   belongs once they have settled. */
+function appsMoved() {
+  if (!appsNow.shown) return;
+  clearTimeout(placing);
+  if (topScreen() !== 'appview' || sheetOpen()) toApps('hide');
+  placing = setTimeout(placeApp, 430);
+}
+window.addEventListener('resize', () => { if (appsNow.shown) { clearTimeout(placing); placing = setTimeout(placeApp, 150); } });
+document.addEventListener('visibilitychange', () => { if (appsNow.shown) placeApp(); });
+
+async function openApp(id) {
+  const known = (appsNow.list || []).find((a) => a.id === id);
+  appsNow.shown = id;
+  $('appview-title').textContent = known ? known.name : id;
+  slotNote('Opening\u2026', false);
+  if (topScreen() !== 'appview') push('appview');
+  const r = await appLoad(id);
+  if (appsNow.shown !== id) return r;
+  if (!r.ok) { slotNote(r.text, true); return r; }
+  $('appview-title').textContent = r.app.name;
+  slotNote('', false);
+  appEvent(id, 'show');
+  appsMoved();
+  return r;
+}
+function slotNote(text, bad) {
+  const n = $('app-slot-note');
+  n.innerHTML = '';
+  n.hidden = !text;
+  if (!text) return;
+  n.append(el('p', bad ? 'bad' : '', esc(text)));
+  if (bad && appsNow.shown) {
+    const b = el('button', 'pill quiet', 'Its logs');
+    b.type = 'button';
+    b.onclick = () => openAppLogs(appsNow.shown);
+    n.append(b);
+  }
+}
+
+// ---- Apps: the list
+
+$('open-apps').onclick = () => { push('apps'); drawApps(true); };
+function drawAppsIfShown() {
+  if (topScreen() === 'apps') drawApps(false);
+  if (topScreen() === 'app-info' && appInfoOf) drawAppInfo(appInfoOf);
+}
+async function drawApps(read) {
+  const box = $('app-list');
+  const empty = $('apps-empty');
+  const foot = $('apps-foot');
+  if (!native) {
+    box.hidden = true;
+    empty.hidden = false;
+    empty.innerHTML = '<p>Apps run in PocketGod\u2019s app on the phone, not in a browser.</p>';
+    foot.textContent = '';
+    return;
+  }
+  if (read || !appsNow.list) {
+    const r = await appsRead();
+    if (!r.ok) { box.hidden = true; empty.hidden = false; empty.innerHTML = `<p>${esc(r.text)}</p>`; return; }
+  }
+  const list = appsNow.list || [];
+  box.innerHTML = '';
+  box.hidden = !list.length;
+  empty.hidden = !!list.length;
+  if (!list.length) {                             // (as the chats' own empty card)
+    empty.innerHTML = '';
+    const say = el('div', 'say');
+    say.append(el('p', 'big', 'No apps yet'), el('p', '', 'Ask your agent to make one. It shows here, ready to open.'));
+    empty.append(say);
+  }
+  list.forEach((a, i) => {
+    const state = appStateWord(a.id);
+    const line = [state, a.problem ? 'Something is wrong with it' : a.about || a.version].filter(Boolean).join(' \u00b7 ');
+    const b = el('button', 'row app-row', `${appIcon(a)}<span class="st-text"><span class="st-name">${esc(a.name)}</span><span class="st-line">${esc(line)}</span></span>`
+      + (state ? '<span class="app-on" aria-hidden="true"></span>' : '') + '<svg aria-hidden="true" class="chev"><use href="#i-next"/></svg>');
+    b.type = 'button';
+    b.setAttribute('aria-label', `${a.name}${a.version ? ', ' + a.version : ''}${state ? ', ' + state.toLowerCase() : ''}`);
+    b.onclick = () => { buzz('light'); openApp(a.id); };
+    box.append(b);
+    enter(b, i);
+  });
+  const where = IOS ? 'On My iPhone \u203a PocketGod \u203a Apps' : 'PocketGod \u203a Apps, in the Files app';
+  foot.textContent = `Each runs in a view of its own. Going back leaves it running until you unload it. They are folders in ${where}.`;
+}
+function appIcon(a) {
+  const glyph = a.icon || (a.name || a.id).slice(0, 1).toUpperCase();
+  return `<span class="app-icon"${a.color ? ` style="background:${esc(a.color)}"` : ''} aria-hidden="true">${esc(glyph)}</span>`;
+}
+
+// ---- an app's own page: what it is, what it may use, the model it thinks with, its logs; unload, reload, remove
+
+let appInfoOf = null;
+$('app-more').onclick = () => { if (appsNow.shown) { appInfoOf = appsNow.shown; push('app-info'); drawAppInfo(appInfoOf); } };
+/* Open again from its files, in its view if that is where it is. */
+async function reloadApp(id) {
+  const there = appsNow.shown === id && topScreen() === 'appview';
+  if (there) { toApps('hide'); slotNote('Opening again\u2026', false); }
+  const r = await appReload(id);
+  if (appsNow.shown !== id || topScreen() !== 'appview') return r;
+  if (!r.ok) { slotNote(r.text, true); return r; }
+  slotNote('', false);
+  appEvent(id, 'show');
+  appsMoved();
+  return r;
+}
+$('app-reload').onclick = () => { if (appsNow.shown) { buzz('light'); reloadApp(appsNow.shown); } };
+async function drawAppInfo(id) {
+  const a = (appsNow.loaded.get(id) || {}).app || (appsNow.list || []).find((x) => x.id === id) || await appRead(id);
+  $('app-info-title').textContent = a.name;
+  $('app-info-large').textContent = a.name;
+  const top = $('app-info-top');
+  top.innerHTML = '';
+  const head = el('div', 'row app-row app-head', `${appIcon(a)}<span class="st-text"><span class="st-name">${esc([a.version, appStateWord(id) || 'Not running'].filter(Boolean).join(' \u00b7 '))}</span><span class="st-line">${esc(a.about || `Apps/${id}/`)}</span></span>`);
+  top.append(head);
+  if (a.problem) top.append(el('div', 'row', `<span class="bad">${esc(a.problem)}</span>`));
+  const err = appsNow.last[id];
+  const logs = el('button', 'row app-row app-logs-row', `${icon('file')}<span class="st-text"><span class="st-name">Logs</span><span class="st-line">${esc(err ? `Last error, ${new Date(err.at).toLocaleTimeString()}: ${err.text}` : 'What it said: its console, its errors')}</span></span><svg aria-hidden="true" class="chev"><use href="#i-next"/></svg>`);
+  logs.type = 'button';
+  logs.onclick = () => openAppLogs(id);
+  top.append(logs);
+  const run = $('app-info-run');
+  run.innerHTML = '';
+  const loaded = appsNow.loaded.has(id);
+  const again = el('button', 'row link', loaded ? 'Reload' : 'Open');
+  again.type = 'button';
+  again.onclick = () => { pop(); if (loaded) reloadApp(id); };
+  run.append(again);
+  if (loaded) {
+    const un = el('button', 'row link', 'Unload');
+    un.type = 'button';
+    un.onclick = () => { buzz('light'); appUnload(id); while (screens.length > 1 && topScreen() !== 'apps') pop(); drawAppsIfShown(); };
+    run.append(un);
+  }
+  // the model it thinks with (pocketgod.ask)
+  const models = endpoints().filter((e) => e.kind === 'chat');
+  const mbox = $('app-info-model');
+  const chosen = appSet(id).model || '';
+  $('app-info-model-head').hidden = mbox.hidden = !models.length;
+  if (models.length) {
+    const rows = [{ key: '', name: `PocketGod chooses (${models[0].name})` }].concat(models.map((m) => ({ key: m.id, name: m.name })));
+    radios(mbox, rows, models.some((m) => m.id === chosen) ? chosen : '', (k) => { const s = appSet(id); s.model = k; appSave(id, s); drawAppInfo(id); });
+  }
+  // what it may use
+  const g = $('app-info-levels');
+  g.innerHTML = '';
+  for (const item of APP_ITEMS) {
+    const v = appLevel(id, item);
+    const r = el('div', 'row level-row', `<span class="nm">${esc(ITEMS[item].name)}</span>`);
+    const seg = el('div', 'seg');
+    seg.setAttribute('role', 'radiogroup');
+    seg.setAttribute('aria-label', ITEMS[item].name);
+    for (const [lv, nm] of item === 'camera' ? [['off', 'Off'], ['ask', 'Ask']] : [['off', 'Off'], ['ask', 'Ask'], ['on', 'On']]) {
+      const b = el('button', 'seg-b' + (lv === v ? ' on' : ''), nm);
+      b.type = 'button';
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-checked', String(lv === v));
+      b.onclick = () => { if (lv !== v) { buzz('select'); setAppLevel(id, item, lv); drawAppInfo(id); } };
+      seg.append(b);
+    }
+    r.append(seg);
+    g.append(r);
+  }
+  $('app-remove').onclick = async () => {
+    const yes = await confirmSheet(`Remove ${a.name}?`, 'It goes to PocketGod\u2019s Trash, with what it kept and its logs: nothing is deleted.', 'Remove', 'Keep it');
+    if (!yes) return;
+    const r = await appRemove(id);
+    if (!r.ok) { $('app-info-note').textContent = r.text; return; }
+    while (screens.length > 1 && topScreen() !== 'apps') pop();
+    if (topScreen() !== 'apps') push('apps');
+    drawApps(true);
+  };
+  $('app-info-note').textContent = '';
+}
+async function appRemove(id) {
+  const name = appName(id);
+  appUnload(id, true);
+  const r = await phoneFiles('trash', { path: `Apps/${id}` }, 30000);
+  if (r.ok) { delete appsNow.actions[id]; delete appsNow.last[id]; if (appsNow.list) appsNow.list = appsNow.list.filter((a) => a.id !== id); }
+  return { ok: !!r.ok, text: r.ok ? `${name} is in PocketGod's Trash now (with what it kept and its logs).` : (r.text || 'It couldn\'t be moved to the Trash.') };
+}
+/* A yes or a no, in the asking sheet: whether to do something that can't be taken back here. */
+function confirmSheet(title, what, yesWord, noWord) {
+  return new Promise((resolve) => {
+    if (asking) asking.resolve(false);
+    let done = false;
+    const finish = (v) => { if (done) return; done = true; if (asking && asking.resolve === finish) { clearTimeout(asking.timer); asking = null; } closeSheet(); resolve(v); };
+    asking = { resolve: finish, timer: setTimeout(() => finish(false), 60000) };
+    $('ask-icon').innerHTML = icon('x');
+    $('ask-title').textContent = title;
+    $('ask-what').textContent = what;
+    $('ask-what').hidden = !what;
+    $('ask-note').textContent = '';
+    label($('ask-yes'), yesWord);
+    label($('ask-no'), noWord);
+    $('ask-always').hidden = true;
+    $('ask-yes').onclick = () => { buzz('success'); finish(true); };
+    $('ask-no').onclick = () => { buzz('select'); finish(false); };
+    openSheet('ask-sheet');
+  });
+}
+
+// ---- its logs: kept in its folder (logs/<day>.log) and the last 400 lines here
+
+const logQueue = {};
+const logsMade = new Set();
+let logTimer = null;
+function dayOf(d) { const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; }
+function appLog(id, level, text) {
+  const d = new Date();
+  const p = (n, k) => String(n).padStart(k || 2, '0');
+  const lv = (['log', 'info', 'warn', 'error', 'debug'].includes(level) ? level : 'log').toUpperCase();
+  const line = `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${p(d.getMilliseconds(), 3)} ${lv.padEnd(5)} ${String(text).replace(/\r?\n/g, '\n      ')}`;
+  const kept = appsNow.logs[id] = appsNow.logs[id] || [];
+  kept.push(line);
+  if (kept.length > 400) kept.splice(0, kept.length - 400);
+  if (lv === 'ERROR') appsNow.last[id] = { at: Date.now(), text: plain(text, 300) };
+  (logQueue[id] = logQueue[id] || []).push(line);
+  if (!logTimer) logTimer = setTimeout(flushLogs, 400);
+  if (logsOf === id && sheet === 'app-logs-sheet') drawAppLogs();
+}
+async function flushLogs() {
+  logTimer = null;
+  const day = dayOf(new Date());
+  for (const id of Object.keys(logQueue)) {
+    const lines = logQueue[id];
+    delete logQueue[id];
+    if (!lines || !lines.length) continue;
+    if (!logsMade.has(id)) { await phoneFiles('mkdir', { path: `Apps/${id}/logs` }); logsMade.add(id); }
+    await phoneFiles('write', { path: `Apps/${id}/logs/${day}.log`, text: lines.join('\n') + '\n', append: true });
+  }
+}
+/* Its log's last lines (today's file, else its newest), for agents and for you. */
+async function appLogTail(id, most) {
+  await flushLogs();
+  const l = await phoneFiles('list', { path: `Apps/${id}/logs` });
+  const files = ((l.ok && l.entries) || []).filter((e) => !e.dir && /^\d{4}-\d\d-\d\d\.log$/.test(e.name)).map((e) => e.name).sort();
+  if (!files.length) return { ok: true, text: '', file: '' };
+  const name = files[files.length - 1];
+  const r = await phoneFiles('read', { path: `Apps/${id}/logs/${name}`, max: 400000 });
+  if (!r.ok) return { ok: false, text: r.text || 'Its log couldn\'t be read.' };
+  const lines = String(r.text || '').replace(/\n$/, '').split('\n');
+  return { ok: true, text: lines.slice(-most).join('\n'), file: `Apps/${id}/logs/${name}`, cut: lines.length > most };
+}
+let logsOf = null;
+async function openAppLogs(id) {
+  logsOf = id;
+  $('app-logs-title').textContent = `${appName(id)}: logs`;
+  if (!(appsNow.logs[id] || []).length) {
+    const t = await appLogTail(id, 300);
+    if (t.ok && t.text) appsNow.logs[id] = t.text.split('\n');
+  }
+  drawAppLogs();
+  openSheet('app-logs-sheet');
+}
+function drawAppLogs() {
+  const lines = appsNow.logs[logsOf] || [];
+  const pre = $('app-logs-text');
+  pre.textContent = lines.length ? lines.join('\n') : 'Nothing yet: what it writes to its console, and its errors, show here.';
+  pre.classList.toggle('none', !lines.length);
+  $('app-logs-where').textContent = `In its folder: Apps/${logsOf}/logs/, a file a day.`;
+  requestAnimationFrame(() => { const b = pre.closest('.sheet-body'); if (b) b.scrollTop = b.scrollHeight; });
+}
+$('app-logs-copy').onclick = async () => {
+  const text = (appsNow.logs[logsOf] || []).join('\n');
+  try { await navigator.clipboard.writeText(text); label($('app-logs-copy'), 'Copied'); buzz('success'); } catch { label($('app-logs-copy'), 'Couldn\u2019t copy'); }
+  setTimeout(() => label($('app-logs-copy'), 'Copy'), 1500);
+};
+$('app-logs-done').onclick = () => closeSheet();
+
+// ---- its alert, confirm and prompt, in PocketGod's sheet (its view hidden meanwhile)
+
+let dialogNow = null;
+function appDialog(e) {
+  if (dialogNow) toApps('dialog', { dialog: dialogNow.dialog, yes: false, text: '' });
+  dialogNow = { dialog: e.dialog, type: e.type };
+  $('app-dialog-title').textContent = appName(e.id);
+  $('app-dialog-text').textContent = String(e.text || '');
+  const input = $('app-dialog-input');
+  $('app-dialog-field').hidden = e.type !== 'prompt';
+  input.value = e.type === 'prompt' ? String(e.value || '') : '';
+  $('app-dialog-no').hidden = e.type === 'alert';
+  label($('app-dialog-yes'), 'OK');
+  $('app-dialog-yes').onclick = () => answerDialog(true);
+  $('app-dialog-no').onclick = () => answerDialog(false);
+  openSheet('app-dialog-sheet');
+  if (e.type === 'prompt') setTimeout(() => input.focus(), 350);
+}
+function answerDialog(yes) {
+  const d = dialogNow;
+  dialogNow = null;
+  if (d) toApps('dialog', { dialog: d.dialog, yes: !!yes, text: d.type === 'prompt' && yes ? $('app-dialog-input').value : '' });
+  closeSheet();
+}
+/* (put away another way: no) */
+function dialogGone() { if (dialogNow) answerDialog(false); }
+
+// ---- what an app says to PocketGod (its app hands it here: pgApp), and what happens to its view (pgAppEvent)
+
+const driving = new Map();
+let drives = 0;
+window.pgApp = (id, said) => {
+  let m;
+  try { m = typeof said === 'string' ? JSON.parse(said) : said; } catch { return; }
+  if (!m || typeof m !== 'object' || !APP_ID.test(String(id))) return;
+  const a = m.args && typeof m.args === 'object' ? m.args : {};
+  const req = typeof m.req === 'string' ? m.req.slice(0, 40) : '';
+  switch (m.op) {
+    case 'ready': appsNow.actions[id] = []; appReady(id, true); return;
+    case 'loaded': return;
+    case 'log': appLog(id, String(a.level || 'log'), String(a.text || '').slice(0, 8000)); return;
+    case 'actions': appsNow.actions[id] = (Array.isArray(a.list) ? a.list : []).slice(0, 60).map((x) => ({ name: plain(x && x.name, 60), about: plain(x && x.about, 160) })); return;
+    case 'driven': { const f = driving.get(String(a.req)); if (f) { driving.delete(String(a.req)); f({ ok: a.ok !== false, text: String(a.text || ''), value: a.value }); } return; }
+    case 'close': if (appsNow.shown === id && topScreen() === 'appview') pop(); if (req) appAnswer(id, req, { ok: true }); return;
+  }
+  if (!req) return;
+  appAsked(id, String(m.op || ''), a, req).then((x) => appAnswer(id, req, x), (e) => appAnswer(id, req, { ok: false, text: (e && e.message) || String(e) }));
+};
+window.pgAppEvent = (e) => {
+  if (!e || typeof e !== 'object' || !APP_ID.test(String(e.id || ''))) return;
+  const id = e.id;
+  if (e.kind === 'missing') {
+    appLog(id, 'error', `Not in its folder: ${String(e.path || '').slice(0, 300)} (asked for, not there)`);
+    const w = appsNow.loaded.get(id);
+    if (w && !w.ready && e.main) appReady(id, false, `${w.app.name} has no ${String(e.path || w.app.entry).replace(/^\/+/, '')} in its folder.`);
+  } else if (e.kind === 'failed') {
+    appLog(id, 'error', `It couldn't open: ${String(e.text || '').slice(0, 500)}`);
+    const w = appsNow.loaded.get(id);
+    if (w && !w.ready) appReady(id, false, `${w.app.name} couldn't open: ${plain(e.text, 200)}`);
+  } else if (e.kind === 'gone') {
+    appLog(id, 'error', 'Its view stopped (the phone took back its memory, or it crashed): opened again, it starts afresh.');
+    appsNow.loaded.delete(id);
+    if (appsNow.shown === id && topScreen() === 'appview') { toApps('hide'); slotNote('It stopped. Reload starts it again.', true); }
+  } else if (e.kind === 'dialog') {
+    appDialog(e);
+  }
+};
+toApps('reset');                                     // (a page opened afresh: no view of an app left from before it)
+
+async function appAsked(id, op, a, req) {
+  const w = appsNow.loaded.get(id);
+  const app = (w && w.app) || { id, name: appName(id), version: '' };
+  if (op === 'phone') return appPhone(app, String(a.what || ''), a.args && typeof a.args === 'object' ? a.args : {});
+  if (op === 'apps') return appApps(app, a);
+  if (op === 'permissions') return { ok: true, value: appLevels(id) };
+  if (op === 'ask') return appAskModel(app, a, req);
+  if (op === 'models') {
+    const chosen = appSet(id).model || '';
+    const list = endpoints().filter((e) => e.kind === 'chat');
+    const on = list.find((e) => e.id === chosen) || list[0];
+    return { ok: true, value: list.map((e) => ({ id: e.id, name: e.name, chosen: e === on })) };
+  }
+  if (op === 'store') return appQueued(id, () => appStore(app, a));
+  if (op === 'files') return appFiles(app, a);
+  return { ok: false, text: `PocketGod has no ${op} for apps.` };
+}
+const appQueues = {};
+function appQueued(id, job) {
+  const next = (appQueues[id] || Promise.resolve()).then(job, job);
+  appQueues[id] = next.catch(() => null);
+  return next;
+}
+/* How an app stands where agents stand (PocketGod's asking sheet, its shell, the Terminal's list): by its own name. */
+function appMeta(app) {
+  return {
+    agent: app.name, agent_id: `app:${app.id}`, app: app.id, levels: appLevels(app.id),
+    always: (item) => setAppLevel(app.id, item, 'on'),
+    note: `Allow lasts while ${app.name} runs. Apps \u203a ${app.name} says what it may use without asking.`,
+    where: `Apps > ${app.name} > May use`,
+  };
+}
+/* What it may do, as you let it: Off refused, On done, Ask asked here first. Allow holds while it runs (until it is
+   unloaded); Always allow makes it On for that app. */
+async function appMay(app, item, what) {
+  const level = appLevel(app.id, item);
+  if (level === 'off') return { ok: false, code: 'off', text: `${app.name} may not use ${ITEMS[item].name.toLowerCase()}: it is off for it (Apps \u203a ${app.name} \u203a May use).` };
+  if (level === 'on') return { ok: true };
+  const held = appsNow.held[app.id];
+  if (held && held.has(item) && appsNow.loaded.has(app.id)) return { ok: true };
+  const yes = await askUser(appMeta(app), item, what);
+  if (!yes) return { ok: false, code: yes === null ? 'unanswered' : 'no', text: yes === null ? 'No answer on the phone within a minute.' : 'Not allowed on the phone.' };
+  if (appsNow.loaded.has(app.id)) (appsNow.held[app.id] = appsNow.held[app.id] || new Set()).add(item);
+  return { ok: true };
+}
+/* pocketgod.phone(what, args): each of the phone's tools agents have, by its name (with or without phone_), its answer
+   as data: the phone's own fields. Files and the other apps have their own (pocketgod.files, pocketgod.apps); the
+   agents' names for those work here too. */
+async function appPhone(app, what, args) {
+  what = String(what || '').replace(/^phone_/, '');
+  if (what === 'haptic') { buzz(String(args.kind || 'light')); return { ok: true, value: true }; }
+  const files = { list_files: 'list', read_file: 'read', write_file: 'write' }[what];
+  if (files) return appFiles(app, Object.assign({}, args, { op: files, text: args.content != null ? args.content : args.text }));
+  if (what === 'send_file') return appFiles(app, { op: Number(args.part) > 0 ? 'append' : 'write', path: args.path, as: 'base64', data: args.data });
+  const others = { apps: 'list', app: String(args.action || 'open'), app_look: 'look', app_do: 'do', app_logs: 'logs' }[what];
+  if (others) return appApps(app, Object.assign({}, args, { op: others }));
+  const item = APP_TOOL[what];
+  if (!item) return { ok: false, text: `The phone has no ${what} for apps: ${Object.keys(APP_TOOL).concat('haptic').join(', ')} (and pocketgod.files, pocketgod.apps).` };
+  if (what === 'photo' || what === 'record') {      // (their own sheets ask: you take the photo, you start the recording)
+    const level = appLevel(app.id, item);
+    if (level === 'off') return appMay(app, item, '');
+    const meta = appMeta(app);
+    meta.deliver = (blob, name, info) => appKeep(app, blob, name, info);
+    if (what === 'photo') return takePhoto(meta, plain(args.why, 160));
+    return recordSound(meta, Math.max(1, Math.min(120, Math.round(Number(args.seconds) || 10))), plain(args.why, 160), level);
+  }
+  let op = what, ask = {}, wait = 30000;
+  if (what === 'open') {
+    if (args.url) {
+      const url = String(args.url).trim();
+      if (PGShell.installLink(url)) return { ok: false, text: 'An app to install opens from its file: save the .ipa or .apk, then open({path}).' };
+      if (!/^[a-z][a-z0-9+.-]*:/i.test(url)) return { ok: false, text: 'A link needs its kind, like https:, mailto: or tel:.' };
+      ask = { url };
+    } else {
+      const at = appPath(app, args.path);
+      if (!at || at.parts.length < 2) return { ok: false, text: 'Name a file (path) or a link (url).' };
+      const m = await appMayPath(app, at, 'Open');
+      if (!m.ok) return m;
+      ask = { path: at.path };
+    }
+  }
+  const may = await appMay(app, item, askWhat(`phone_${what}`, args));
+  if (!may.ok) return may;
+  if (what === 'shell') return appShell(app, String(args.command == null ? '' : args.command));
+  if (what === 'fetch') return appFetch(app, args);
+  if (what === 'location') { op = 'locate'; wait = 45000; }
+  if (what === 'sensors') { op = 'sense'; wait = 20000; }
+  if (what === 'bluetooth') { const s = Math.max(1, Math.min(30, Math.round(Number(args.seconds) || 8))); ask = { seconds: s }; wait = (s + 25) * 1000; }
+  if (what === 'nfc') { ask = { why: plain(args.why, 120) || `${app.name} asks to read a tag` }; wait = 90000; }
+  if (what === 'notify') {
+    const title = plain(args.title, 80), text = plain(args.text, 400);
+    if (!title && !text) return { ok: false, text: 'A notification needs a title or a text.' };
+    ask = { title: title || app.name, text, after: Math.max(0, Math.min(7 * 86400, Math.round(Number(args.after) || 0))), from: app.name };
+    wait = 20000;
+  }
+  if (what === 'crashes') ask = { name: plain(args.name, 200), app: plain(args.app, 80) };
+  const r = await phoneFiles(op, ask, wait);
+  if (!r.ok) return { ok: false, text: r.text || 'The phone couldn\'t.' };
+  const value = Object.assign({}, r);
+  delete value.ok;
+  return { ok: true, value };
+}
+/* A photo or a recording made here for an app: kept in its folder (data/<name>), where it reads it or shows it (its
+   folder being its own address: <img src="data/photo-....jpg">). */
+async function appKeep(app, blob, name, info) {
+  const rel = `data/${name}`;
+  await phoneFiles('mkdir', { path: `Apps/${app.id}/data` });
+  const parts = Math.max(1, Math.ceil(blob.size / APP_PART));
+  for (let i = 0; i < parts; i++) {
+    const data = await b64Of(blob.slice(i * APP_PART, Math.min(blob.size, (i + 1) * APP_PART)));
+    const r = await phoneFiles('put', { path: `Apps/${app.id}/${rel}`, data, part: i, parts }, 60000);
+    if (!r.ok) return { ok: false, text: r.text || 'It couldn\'t be kept in its folder.' };
+  }
+  return { ok: true, value: Object.assign({ path: rel, size: blob.size, type: blob.type.split(';')[0] }, info || {}) };
+}
+function b64Of(blob) {
+  return new Promise((resolve) => {
+    const f = new FileReader();
+    f.onload = () => resolve(String(f.result).replace(/^data:[^,]*,/, ''));
+    f.onerror = () => resolve('');
+    f.readAsDataURL(blob);
+  });
+}
+/* pocketgod.fetch: a web request made by the phone itself, as agents' phone_fetch (any address: no browser's rules
+   between), its answer as data: {status, statusText, url, headers, size, text}; base64 in place of text with
+   {as: 'base64'}; with {save: path} the whole kept in that file, and saved its path. */
+async function appFetch(app, args) {
+  const url = String(args.url || '').trim();
+  if (!/^https?:\/\//i.test(url)) return { ok: false, text: 'Only http and https addresses.' };
+  let save = '', at = null;
+  if (args.save) {
+    at = appPath(app, args.save);
+    if (!at || !at.write) return { ok: false, text: 'save: a file in its own folder, in another app\'s, or in /Downloads.' };
+    const m = await appMayPath(app, at, 'Write');
+    if (!m.ok) return m;
+    if (at.parts.length > 2) await phoneFiles('mkdir', { path: at.parts.slice(0, -1).join('/') });
+    save = at.path;
+  }
+  const headers = args.headers && typeof args.headers === 'object' ? args.headers : {};
+  const body = args.body == null ? '' : typeof args.body === 'string' ? args.body : JSON.stringify(args.body);
+  const a = await phoneFiles('fetch', { url, method: String(args.method || 'GET').toUpperCase(), headers, body, save, max: APP_FETCH_MOST }, 140000);
+  if (!a.ok) return { ok: false, text: a.text || 'It couldn\'t be reached from the phone.' };
+  const v = { status: Number(a.status) || 0, statusText: a.statusText || '', url: a.url || url, headers: a.headers || {}, size: Number(a.size) || 0 };
+  if (save) { v.saved = shownPath(app, at); return { ok: true, value: v }; }
+  if (args.as === 'base64') v.base64 = a.data || '';
+  else {
+    let bytes;
+    try { const s = atob(a.data || ''); bytes = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) bytes[i] = s.charCodeAt(i); } catch { bytes = new Uint8Array(0); }
+    v.text = new TextDecoder().decode(bytes);
+  }
+  if (a.cut) v.cut = true;
+  return { ok: true, value: v };
+}
+/* pocketgod.shell: PocketGod's own shell (the one agents have, docs/phone-shell.md), a session of its own, at first in
+   its own folder; what ran is in the Terminal's list under its name. */
+async function appShell(app, command) {
+  const meta = appMeta(app);
+  meta.cwd = `/Apps/${app.id}`;
+  meta.ask = async (item, what) => (await appMay(app, item, what)).ok;
+  const sh = shellFor(meta);
+  const cwd = sh.cwd;
+  const r = await sh.run(command, 100);
+  store.set('shell.cwd.' + meta.agent_id, r.cwd);
+  logTerminal({ at: Date.now(), who: app.name, cwd, cmd: command, out: r.out, err: r.err, code: r.code });
+  return { ok: true, value: { out: r.out.replace(/\x1b\[2J\x1b\[H/g, ''), err: r.err || '', code: r.code || 0, cwd: r.cwd } };
+}
+/* pocketgod.apps: the other apps PocketGod houses, as agents have them (Apps: asked first unless let; itself, free):
+   list, open (on the screen, in place of itself), look, do, call (one of its actions, its answer as data), logs,
+   reload, unload. One that isn't running is started out of sight for look, do and call. */
+async function appApps(app, a) {
+  const op = String(a.op || 'list').toLowerCase();
+  const id = String(a.id || '').trim().toLowerCase();
+  if (op !== 'list' && !APP_ID.test(id)) return { ok: false, text: 'Name the app: its id (pocketgod.apps.list() has them).' };
+  if (op === 'list' || id !== app.id) {
+    const n = appName(id);
+    const words = { list: 'The list of them', open: `Open ${n}`, look: `See what ${n} shows`, do: `Use ${n}`, call: `Use ${n}: ${plain(a.name, 60)}`,
+      logs: `Read ${n}'s logs`, reload: `Open ${n} again`, unload: `Unload ${n}` };
+    const may = await appMay(app, 'apps', words[op] || op);
+    if (!may.ok) return may;
+  }
+  if (op === 'list') {
+    const r = await appsRead();
+    if (!r.ok) return r;
+    return { ok: true, value: r.apps.map((x) => ({ id: x.id, name: x.name, version: x.version || '', about: x.about || '', icon: x.icon || '',
+      color: x.color || '', running: appsNow.loaded.has(x.id), open: appsNow.shown === x.id && topScreen() === 'appview',
+      actions: (appsNow.actions[x.id] || []).map((y) => ({ name: y.name, about: y.about || '' })), problem: x.problem || '' })) };
+  }
+  if (op === 'open') { const r = await openApp(id); return r.ok ? { ok: true, value: true } : r; }
+  if (op === 'reload') { const r = await reloadApp(id); return r.ok ? { ok: true, value: true } : { ok: false, text: r.text || `${appName(id)} didn't start again.` }; }
+  if (op === 'unload') {
+    if (id === app.id) return { ok: false, text: 'pocketgod.close() puts itself away.' };
+    appUnload(id);
+    return { ok: true, value: true };
+  }
+  if (op === 'logs') {
+    const r = await appLogTail(id, Math.max(1, Math.min(400, Math.round(Number(a.lines) || 80))));
+    return r.ok ? { ok: true, value: r.text || '' } : r;
+  }
+  if (!['look', 'do', 'call'].includes(op)) return { ok: false, text: 'pocketgod.apps: list, open, look, do, call, logs, reload or unload.' };
+  const r = await appLoad(id);
+  if (!r.ok) return r;
+  if (op === 'look') { const d = await appDrive(id, { look: true }); return d.ok ? { ok: true, value: d.text } : d; }
+  if (op === 'do') {
+    const list = Array.isArray(a.actions) ? a.actions.slice(0, 40) : [];
+    if (!list.length) return { ok: false, text: 'actions: a list, as phone_app_do takes ({tap}, {type, into}, {call, args}, {js}...).' };
+    const d = await appDrive(id, { do: list }, 60000);
+    return d.ok ? { ok: true, value: d.text } : d;
+  }
+  const d = await appDrive(id, { call: String(a.name || ''), args: a.args === undefined ? null : a.args }, 60000);
+  return d.ok ? { ok: true, value: d.value === undefined ? null : d.value } : d;
+}
+/* pocketgod.ask: your model, through PocketGod's connection; its words as they come (onText: all so far). */
+async function appAskModel(app, a, req) {
+  const list = endpoints().filter((e) => e.kind === 'chat');
+  if (!list.length) return { ok: false, text: 'PocketGod reaches no model on the computer right now (Settings \u203a Endpoints).' };
+  const want = String(a.model || appSet(app.id).model || '');
+  const ep = list.find((e) => e.id === want || e.name === want) || list[0];
+  const messages = [];
+  if (a.system) messages.push({ role: 'system', content: String(a.system).slice(0, 40000) });
+  if (Array.isArray(a.messages)) {
+    for (const m of a.messages.slice(-80)) {
+      if (m && ['system', 'user', 'assistant'].includes(m.role)) messages.push({ role: m.role, content: typeof m.content === 'string' ? m.content.slice(0, 200000) : JSON.stringify(m.content).slice(0, 200000) });
+    }
+  }
+  if (a.prompt) messages.push({ role: 'user', content: String(a.prompt).slice(0, 200000) });
+  const lastUser = [...messages].reverse().find((m) => m.role === 'user');
+  if (!lastUser) return { ok: false, text: 'Nothing to ask: give it words, or messages.' };
+  const may = await appMay(app, 'models', `${ep.name}: \u201c${plain(lastUser.content, 140)}\u201d`);
+  if (!may.ok) return may;
+  const model = await modelOf(ep);
+  const body = { model, messages, stream: true };
+  if (Number.isFinite(Number(a.max_tokens)) && Number(a.max_tokens) > 0) body.max_tokens = Math.min(65536, Math.round(Number(a.max_tokens)));
+  if (Number.isFinite(Number(a.temperature))) body.temperature = Math.max(0, Math.min(2, Number(a.temperature)));
+  const own = new AbortController();
+  if (appsNow.asking[app.id]) appsNow.asking[app.id].abort();
+  appsNow.asking[app.id] = own;
+  const split = thinkSplitter();
+  let text = '', sent = 0, bad = '';
+  const take = (piece, end) => {
+    for (const [kind, part] of split.feed(piece, end)) {
+      if (kind === 'text') text += part;
+      else if (kind === 'was') text = '';
+    }
+    if (Date.now() - sent > 120 || end) { sent = Date.now(); appAnswer(app.id, req, { part: text }); }
+  };
+  try {
+    const r = await fetch(ep.base + '/v1/chat/completions', { method: 'POST', signal: own.signal, cache: 'no-store',
+      headers: headersFor(ep, { 'Content-Type': 'application/json', Accept: 'text/event-stream' }), body: JSON.stringify(body) });
+    if (!r.ok) {
+      let j = null;
+      try { j = await r.json(); } catch { /* not JSON */ }
+      return { ok: false, text: errorText({ ok: false, status: r.status, data: j }, ep, 'answering') };
+    }
+    await readEvents(r, (d) => {
+      if (d.trim() === '[DONE]') return true;
+      let j;
+      try { j = JSON.parse(d); } catch { return false; }
+      if (j.error) { bad = `It failed: ${j.error.message || j.error}`; return true; }
+      const delta = (j.choices && j.choices[0] && (j.choices[0].delta || j.choices[0].message)) || {};
+      if (typeof delta.content === 'string' && delta.content) take(delta.content, false);
+      return false;
+    });
+    take('', true);
+  } catch {
+    return { ok: false, text: own.signal.aborted ? 'Stopped: the app was unloaded, or asked again.' : 'The connection to the computer dropped.' };
+  } finally {
+    if (appsNow.asking[app.id] === own) delete appsNow.asking[app.id];
+  }
+  if (bad) return { ok: false, text: bad };
+  return { ok: true, value: text };
+}
+const storeCache = {};
+async function appStore(app, a) {
+  let s = storeCache[app.id];
+  if (!s) {
+    const r = await phoneFiles('read', { path: `Apps/${app.id}/data/store.json`, max: 1100000 });
+    s = {};
+    if (r.ok && r.kind !== 'binary') { try { s = JSON.parse(r.text || '{}') || {}; } catch { s = {}; } }
+    if (typeof s !== 'object' || Array.isArray(s)) s = {};
+    storeCache[app.id] = s;
+  }
+  if (a.get !== undefined) return { ok: true, value: Object.prototype.hasOwnProperty.call(s, String(a.get)) ? s[String(a.get)] : null };
+  if (a.set !== undefined || a.remove !== undefined) {
+    const next = Object.assign({}, s);
+    if (a.set !== undefined) next[String(a.set)] = a.value === undefined ? null : a.value; else delete next[String(a.remove)];
+    const text = JSON.stringify(next, null, 1);
+    if (text.length > 1000000) return { ok: false, text: 'Its store would pass 1 MB: keep big things in files (pocketgod.files).' };
+    await phoneFiles('mkdir', { path: `Apps/${app.id}/data` });
+    const w = await phoneFiles('write', { path: `Apps/${app.id}/data/store.json`, text });
+    if (!w.ok) return { ok: false, text: w.text || 'It couldn\'t be kept.' };
+    storeCache[app.id] = next;
+    return { ok: true, value: true };
+  }
+  return { ok: true, value: Object.assign({}, s) };
+}
+/* Where a path an app gives is: in its own folder, Apps/<id>/, unless it starts with / (PocketGod's folders, as its
+   shell has them: /Downloads, /Apps, /PocketGod); .. goes up, as in a shell. What it uses there: nothing in its own
+   folder, Apps in another app's, Files elsewhere. It writes in its own folder, another app's and Downloads (PocketGod's
+   own folder is read only, as it is for agents). */
+function appPath(app, p) {
+  const s = String(p == null ? '' : p).replace(/\\/g, '/');
+  const parts = s.startsWith('/') ? [] : ['Apps', app.id];
+  for (const x of s.split('/')) {
+    if (!x || x === '.') continue;
+    if (x === '..') { if (!parts.length) return null; parts.pop(); continue; }
+    parts.push(x);
+  }
+  if (parts.length && !['Downloads', 'Apps', 'PocketGod'].includes(parts[0])) return null;
+  const own = parts[0] === 'Apps' && parts[1] === app.id;
+  return { parts, path: parts.join('/'), own, rel: own ? parts.slice(2).join('/') : '', item: own ? '' : parts[0] === 'Apps' ? 'apps' : 'files',
+    write: (parts[0] === 'Downloads' || parts[0] === 'Apps') && parts.length >= 2 };
+}
+function shownPath(app, at) { return at.own ? at.rel || '.' : '/' + at.path; }
+async function appMayPath(app, at, verb) {
+  if (at.own) return { ok: true };
+  return appMay(app, at.item, `${verb} ${shownPath(app, at)}`);
+}
+const APP_FETCH_MOST = 8 * 1024 * 1024;           // (a web request's answer, in full; more is kept in a file: save)
+const APP_READ_MOST = 24 * 1024 * 1024;           // (a file read whole)
+const APP_PART = 3 * 1024 * 1024;                 // (a file read or written in parts this big: a multiple of 3, so their base64 joins)
+/* pocketgod.files: read, write, append, list, stat, mkdir, move, copy, remove (to PocketGod's Trash: never deleted). */
+async function appFiles(app, a) {
+  const op = String(a.op || '');
+  const at = appPath(app, a.path);
+  const where = (x) => `Not one of PocketGod's folders: ${x} (a path in its own folder, or in /Downloads, /Apps or /PocketGod).`;
+  if (!at) return { ok: false, text: where(a.path) };
+  const changes = { write: 1, append: 1, mkdir: 1, remove: 1, move: 1 }[op];
+  if (changes && !at.write) return { ok: false, text: `${shownPath(app, at)} can't be changed: an app changes its own folder, another app's, and /Downloads.` };
+  if ((op === 'write' || op === 'append') && at.parts[0] === 'Apps' && at.parts.length < 3) return { ok: false, text: 'A file in Apps goes in an app\'s folder: /Apps/<id>/<name>.' };
+  if (op === 'move' || op === 'copy') {
+    const to = appPath(app, a.to);
+    if (!to) return { ok: false, text: where(a.to) };
+    if (!to.write) return { ok: false, text: `${shownPath(app, to)} can't be written: its own folder, another app's, or /Downloads.` };
+    for (const [x, verb] of [[at, op === 'move' ? 'Move' : 'Copy'], [to, 'Write']]) { const m = await appMayPath(app, x, verb); if (!m.ok) return m; }
+    if (to.parts.length > 2) await phoneFiles('mkdir', { path: to.parts.slice(0, -1).join('/') });
+    const r = await phoneFiles(op, { from: at.path, to: to.path }, 60000);
+    return r.ok ? { ok: true, value: true } : { ok: false, text: r.text || `It couldn't be ${op === 'move' ? 'moved' : 'copied'}.` };
+  }
+  const verb = { list: 'List', stat: 'Look at', read: 'Read', write: 'Write', append: 'Write', mkdir: 'Make', remove: 'Move to the Trash' }[op];
+  if (!verb) return { ok: false, text: 'pocketgod.files: read, write, append, list, stat, mkdir, move, copy or remove.' };
+  if (op === 'remove' && at.own && !at.rel) return { ok: false, text: 'Its own folder stays (Apps \u203a its page \u203a Remove takes the whole app away).' };
+  const m = await appMayPath(app, at, verb);
+  if (!m.ok) return m;
+  if (op === 'list') {
+    const r = await phoneFiles('list', { path: at.path });
+    return r.ok ? { ok: true, value: (r.entries || []).map((e) => ({ name: e.name, dir: !!e.dir, size: Number(e.size) || 0, mtime: Number(e.mtime) || 0 })) }
+      : { ok: false, text: r.text || 'It couldn\'t be listed.' };
+  }
+  if (op === 'stat') {
+    const r = await phoneFiles('stat', { path: at.path });
+    return r.ok ? { ok: true, value: { dir: !!r.dir, size: Number(r.size) || 0, mtime: Number(r.mtime) || 0 } } : { ok: false, text: r.text || 'No such file or folder.' };
+  }
+  if (op === 'mkdir') {
+    const r = await phoneFiles('mkdir', { path: at.path });
+    return r.ok ? { ok: true, value: true } : { ok: false, text: r.text || 'It couldn\'t be made.' };
+  }
+  if (op === 'remove') {
+    if (at.parts[0] === 'Apps' && at.parts.length === 2 && APP_ID.test(at.parts[1])) {   // (another app, whole: as its page's Remove)
+      const x = await appRemove(at.parts[1]);
+      return x.ok ? { ok: true, value: true } : x;
+    }
+    const r = await phoneFiles('trash', { path: at.path }, 60000);
+    return r.ok ? { ok: true, value: true } : { ok: false, text: r.text || 'It couldn\'t be moved to the Trash.' };
+  }
+  if (op === 'read') {
+    if (a.as === 'base64') {
+      let data = '', from = 0, size = 0;
+      for (;;) {
+        const r = await phoneFiles('get', { path: at.path, at: from, max: APP_PART }, 60000);
+        if (!r.ok) return { ok: false, text: r.text || 'It couldn\'t be read.' };
+        size = Number(r.size) || 0;
+        if (size > APP_READ_MOST) return { ok: false, text: `Too big to read whole here (${sizeText(size)}; ${sizeText(APP_READ_MOST)} at most).` };
+        data += r.data || '';
+        from += Number(r.count) || 0;
+        if (!Number(r.count) || from >= size) break;
+      }
+      return { ok: true, value: data };
+    }
+    const r = await phoneFiles('read', { path: at.path, max: APP_READ_MOST });
+    if (!r.ok) return { ok: false, text: r.text || 'It couldn\'t be read.' };
+    if (r.kind && r.kind !== 'text') return { ok: false, text: `Not text: a ${r.type || 'file'} of ${sizeText(Number(r.size) || 0)} (read it with {as: 'base64'}).` };
+    return { ok: true, value: r.text || '' };
+  }
+  if (at.parts.length > 2) await phoneFiles('mkdir', { path: at.parts.slice(0, -1).join('/') });
+  if (a.as === 'base64') {
+    const data = String(a.data || '');
+    const chars = APP_PART / 3 * 4;
+    const parts = Math.max(1, Math.ceil(data.length / chars));
+    for (let i = 0; i < parts; i++) {
+      const r = await phoneFiles('put', { path: at.path, data: data.slice(i * chars, (i + 1) * chars), part: i, parts, append: op === 'append' }, 60000);
+      if (!r.ok) return { ok: false, text: r.text || 'It couldn\'t be written.' };
+    }
+    return { ok: true, value: true };
+  }
+  const r = await phoneFiles('write', { path: at.path, text: String(a.text == null ? '' : a.text), append: op === 'append' });
+  return r.ok ? { ok: true, value: true } : { ok: false, text: r.text || 'It couldn\'t be written.' };
+}
+
+// ---- agents on the computer, with apps (phone_apps, phone_app, phone_app_look, phone_app_do, phone_app_logs)
+
+function appDrive(id, d, timeout) {
+  return new Promise((resolve) => {
+    const req = 'd' + (++drives);
+    const timer = setTimeout(() => { driving.delete(req); resolve({ ok: false, text: `It didn't answer within ${Math.round((timeout || 30000) / 1000)} s (busy, or stuck: phone_app_logs may say).` }); }, timeout || 30000);
+    driving.set(req, (a) => { clearTimeout(timer); resolve(a); });
+    inApp(id, `window.__pg&&__pg.drive(${JSON.stringify(req)},${JSON.stringify(d)})`);
+  });
+}
+/* Its picture, as it looks now: taken by the phone's app (applook, a PNG in its logs folder), then sent to the
+   computer, where agents open it. */
+async function appPicture(id) {
+  const shot = `Apps/${id}/logs/look.png`;
+  const a = await phoneFiles('applook', { app: id, path: shot }, 20000);
+  if (!a.ok) return { ok: false, text: a.text || 'Its picture couldn\'t be taken.' };
+  const parts = [];
+  let at = 0;
+  for (let i = 0; i < 20; i++) {
+    const g = await phoneFiles('get', { path: shot, at, max: 4 * 1024 * 1024 }, 30000);
+    if (!g.ok) return { ok: false, text: g.text || 'Its picture couldn\'t be read.' };
+    const s = atob(g.data || '');
+    const b = new Uint8Array(s.length);
+    for (let k = 0; k < s.length; k++) b[k] = s.charCodeAt(k);
+    parts.push(b);
+    at += b.length;
+    if (!b.length || at >= (Number(g.size) || 0)) break;
+  }
+  const up = await toComputer(new Blob(parts, { type: 'image/png' }), `${id}-${stamp()}.png`);
+  if (!up.ok) return up;
+  return { ok: true, text: `Its picture (${a.width || '?'}x${a.height || '?'}, as on the phone's screen): ${up.path}` };
+}
+async function appTool(tool, args) {
+  if (tool === 'phone_apps') {
+    const r = await appsRead();
+    if (!r.ok) return r;
+    if (!r.apps.length) return { ok: true, text: 'No apps in PocketGod yet. An app is a folder in Apps/ on the phone: Apps/<id>/app.json and its web files (phone_write_file, or phone_app_install from a folder on the computer).' };
+    const lines = r.apps.map((a) => {
+      const st = appStateWord(a.id) || 'not running';
+      const acts = (appsNow.actions[a.id] || []).map((x) => x.name);
+      const err = appsNow.last[a.id];
+      return `${a.id}: ${a.name}${a.version ? ' ' + a.version : ''} (${st})${a.about ? ' - ' + a.about : ''}`
+        + (a.problem ? `\n  problem: ${a.problem}` : '') + (acts.length ? `\n  its actions: ${acts.join(', ')}` : '')
+        + (err ? `\n  last error (${new Date(err.at).toLocaleTimeString()}): ${err.text}` : '');
+    });
+    return { ok: true, text: lines.join('\n') + '\n\n(Each is in Apps/<id>/ on the phone: its files, data/ for what it keeps, logs/ for what it said.)' };
+  }
+  const id = String(args.id || '').trim().toLowerCase();
+  if (!APP_ID.test(id)) return { ok: false, text: 'Name the app: id, its folder\'s name in Apps (a-z, 0-9 and -; phone_apps lists them).' };
+  if (tool === 'phone_app') {
+    const what = String(args.action || 'open').toLowerCase();
+    if (what === 'open') { const r = await openApp(id); return r.ok ? { ok: true, text: `${r.app.name} is open on the phone's screen.` } : r; }
+    if (what === 'reload') {
+      const r = await reloadApp(id);
+      return r.ok ? { ok: true, text: `${appName(id)} started again from its files.` } : { ok: false, text: r.text || `${appName(id)} didn't start again: phone_app_logs may say why.` };
+    }
+    if (what === 'unload') { const had = appsNow.loaded.has(id); appUnload(id); return { ok: true, text: had ? `${appName(id)} is unloaded (its view gone; its files, data and logs kept).` : `${appName(id)} wasn't running.` }; }
+    if (what === 'install') return appInstall(id);
+    if (what === 'begin') {                        // (phone_app_install, before it sends its files)
+      const there = await phoneFiles('list', { path: `Apps/.incoming/${id}` });   // (a send cut short before: to the Trash)
+      if (there.ok && (there.entries || []).length) await phoneFiles('trash', { path: `Apps/.incoming/${id}` }, 30000);
+      const m = await phoneFiles('mkdir', { path: `Apps/.incoming/${id}` });
+      return m.ok ? { ok: true, text: 'Ready for its files.' } : { ok: false, text: m.text || 'Apps couldn\'t be written on the phone.' };
+    }
+    if (what === 'remove') return appRemove(id);
+    return { ok: false, text: 'action: open, reload, unload, install or remove.' };
+  }
+  if (tool === 'phone_app_logs') {
+    const most = Math.max(1, Math.min(400, Math.round(Number(args.lines) || 80)));
+    const r = await appLogTail(id, most);
+    if (!r.ok) return r;
+    return { ok: true, text: r.text ? `${r.file}${r.cut ? ` (its last ${most} lines)` : ''}:\n${r.text}` : `${appName(id)} has said nothing yet (Apps/${id}/logs/ is empty).` };
+  }
+  const started = !appsNow.loaded.has(id);
+  const r = await appLoad(id);
+  if (!r.ok) return r;
+  const note = started ? `(${r.app.name} wasn't running: it was started, out of sight, for this.)\n` : '';
+  if (tool === 'phone_app_look') {
+    const look = await appDrive(id, { look: true });
+    if (!look.ok) return look;
+    let text = note + look.text;
+    if (args.picture) { const p = await appPicture(id); text += `\n\n${p.text}`; }
+    return { ok: true, text };
+  }
+  if (tool === 'phone_app_do') {
+    const list = Array.isArray(args.actions) ? args.actions : args.action && typeof args.action === 'object' ? [args.action] : [];
+    if (!list.length) return { ok: false, text: 'actions: a list, each one of {tap}, {type, into}, {key}, {choose, into}, {scroll}, {wait}, {call, args}, {js}.' };
+    const before = (appsNow.logs[id] || []).length;
+    const d = await appDrive(id, { do: list.slice(0, 40) }, 60000);
+    const said = (appsNow.logs[id] || []).slice(before).slice(-30);
+    return { ok: d.ok, text: note + d.text + (said.length ? `\n\nIt said meanwhile (its logs):\n${said.join('\n')}` : '') };
+  }
+  return { ok: false, text: `No phone tool ${tool}.` };
+}
+/* (phone_app_install, done on the computer: its files sent to Apps/.incoming/<id>/ first) Put in place in one move.
+   What it was made of before goes to PocketGod's Trash as one folder ("Tally 0.1.0, before 0.2.0"); what it kept
+   (data/) and what it said (logs/) stay with it. */
+async function appInstall(id) {
+  const from = `Apps/.incoming/${id}`;
+  const got = await phoneFiles('list', { path: from });
+  const sent = (got.ok && got.entries) || [];
+  if (!sent.length) return { ok: false, text: `Nothing to put in place: send its files to ${from}/ first (phone_app_install does).` };
+  const next = await appRead(id, from);
+  const was = appsNow.loaded.has(id);
+  if (was) appUnload(id, true);
+  let aside = '', label = '', old = 0;
+  if ((await phoneFiles('stat', { path: `Apps/${id}` })).ok) {
+    const prev = await appRead(id);
+    label = `${prev.name}${prev.version ? ' ' + prev.version : ''}, before ${next.version || 'its new files'}`.replace(/[/\\:*?"<>|]/g, '-').replace(/^\.+/, '');
+    if ((await phoneFiles('stat', { path: `Apps/.incoming/${label}` })).ok) label += ` (${stamp()})`;
+    aside = `Apps/.incoming/${label}`;
+    const m = await phoneFiles('move', { from: `Apps/${id}`, to: aside }, 30000);
+    if (!m.ok) return { ok: false, text: `Its old files couldn't be put aside: ${m.text || 'no reason given'}` };
+    for (const keep of ['data', 'logs']) {          // (sent with it: what it kept on the phone wins)
+      if (sent.some((x) => x.name === keep)) await phoneFiles('move', { from: `${from}/${keep}`, to: `${aside}/${keep} (sent with ${next.version || 'it'})` }, 30000);
+    }
+  }
+  const m = await phoneFiles('move', { from, to: `Apps/${id}` }, 30000);
+  if (!m.ok) {
+    if (aside) await phoneFiles('move', { from: aside, to: `Apps/${id}` }, 30000);
+    return { ok: false, text: `It couldn't be put in place: ${m.text || 'no reason given'}` };
+  }
+  if (aside) {
+    const left = ((await phoneFiles('list', { path: aside })).entries) || [];
+    for (const keep of ['data', 'logs']) if (left.some((x) => x.name === keep)) await phoneFiles('move', { from: `${aside}/${keep}`, to: `Apps/${id}/${keep}` }, 30000);
+    old = left.filter((x) => x.name !== 'data' && x.name !== 'logs').length;
+    await phoneFiles('trash', { path: aside }, 30000);
+  }
+  const moved = aside ? sent.filter((x) => x.name !== 'data' && x.name !== 'logs').length : sent.length;
+  delete storeCache[id];
+  const app = await appRead(id);
+  if (appsNow.list) appsNow.list = appsNow.list.filter((a) => a.id !== id).concat([app]).sort((x, y) => x.name.localeCompare(y.name));
+  appLog(id, 'info', `(PocketGod) installed: ${app.name} ${app.version}`.trim());
+  drawAppsIfShown();
+  let text = `${app.name}${app.version ? ' ' + app.version : ''} is in place: Apps/${id}/ (${moved} things put in${old ? `; what it was made of before, ${old} things, in PocketGod's Trash as \u201c${label}\u201d` : ''}; its data/ and logs/ kept).`;
+  if (app.problem) text += `\nBut: ${app.problem}`;
+  if (was) {
+    const r = await appLoad(id);
+    text += r.ok ? '\nIt was running, and runs again from its new files.' : `\nIt was running, but didn't start again: ${r.text}`;
+    if (r.ok && appsNow.shown === id && topScreen() === 'appview') { appEvent(id, 'show'); appsMoved(); }
+  }
+  return { ok: true, text };
+}
 </script>
 </body>
 </html>

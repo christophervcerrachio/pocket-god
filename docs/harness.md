@@ -54,7 +54,7 @@ every harness on the computer, when there is such a file.
 | `run_command` | commands | A command (Windows: `cmd /c`), started in the write folder, under the lock (below), or in the fence | 120 s; the last 20 kB of what it printed |
 | `phone_list_files` | phone | A folder on the phone you let agents read; `""` for those folders themselves | the phone answers while PocketGod is open on it (`phone-files.md`) |
 | `phone_read_file` | phone | A file on the phone, as text (else what it is) | 200 kB |
-| `phone_write_file` | phone | A text file on the phone, only in its Downloads | anywhere else is refused, by the phone |
+| `phone_write_file` | phone | A text file on the phone, in its Downloads or (0.0.30) an app's folder in Apps | anywhere else is refused, by the phone |
 | `phone_send_file` | phone | A file of any kind from the computer (`from`, where it may read) into the phone's Downloads (`path`, left out: its own name), in parts of 2 MB (0.0.24) | 100 MB; one outside its read folders refused before anything is sent (`phone-files.md`) |
 | `phone_shell` | phone | A command line in the shell built into PocketGod on the phone (0.0.25), on `/Downloads` (written) and `/PocketGod` (read only); its folder kept from one call to the next (`phone-shell.md`) | 100 s; 100 kB back |
 | `phone_location` | phone | Where the phone is, once (0.0.25) | 30 s on the phone |
@@ -67,6 +67,8 @@ every harness on the computer, when there is such a file.
 | `phone_record` | phone | A recording on the phone (0.0.25), sent to the computer; its path there comes back | 1 to 120 s |
 | `phone_notify` | phone | A notification on the phone, now or `after` seconds (0.0.25) | 7 days ahead |
 | `phone_open` | phone | A link opened on the phone, or a file in its folder in the share list (0.0.25: an app to install goes this way) | an install link refused |
+| `phone_apps`, `phone_app`, `phone_app_look`, `phone_app_do`, `phone_app_logs` | phone | The apps PocketGod houses (0.0.30, `apps.md`): list them, open, reload, unload or remove one, read its screen (and a picture of it), tap, type and run JavaScript in it, read its logs | the phone's Apps item |
+| `phone_app_install` | phone | An app from a folder here (`from`, where it may read; `id`): each file sent into `Apps/.incoming/<id>/`, then put in place (0.0.30) | 500 files, 50 MB; one outside its read folders refused before anything is sent |
 
 Each `phone_` tool is held to its levels for the phone (0.0.25: Settings > Agents > PocketGod > On this phone, `phone`
 in `agents.json`): Off refused here, Ask asked on the phone first (`phone-files.md`, What each agent may use). Its
