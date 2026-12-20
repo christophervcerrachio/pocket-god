@@ -29,8 +29,8 @@ over your private [Tailscale](https://tailscale.com) network. No cloud, no accou
 - **MIT licensed.**
 
 [Get PocketGod on GitHub](https://github.com/christophervcerrachio/pocket-god) ·
-[Quick start](https://github.com/christophervcerrachio/pocket-god#-quick-start) ·
-[Get the app](https://github.com/christophervcerrachio/pocket-god#-get-the-app) ·
+[Get started](https://github.com/christophervcerrachio/pocket-god#-get-started) ·
+[Apps inside PocketGod](https://github.com/christophervcerrachio/pocket-god#-apps-inside-pocketgod) ·
 [How it works](README.md)
 
 <script type="application/ld+json">
@@ -45,6 +45,6 @@ over your private [Tailscale](https://tailscale.com) network. No cloud, no accou
   "license": "https://opensource.org/licenses/MIT",
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
   "codeRepository": "https://github.com/christophervcerrachio/pocket-god",
-  "downloadUrl": "https://github.com/christophervcerrachio/pocket-god#-get-the-app"
+  "downloadUrl": "https://github.com/christophervcerrachio/pocket-god#-get-started"
 }
 </script>

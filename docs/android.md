@@ -24,7 +24,7 @@ a web view. Every build has one beside the iPhone's: `dist/PocketGod-<version>.a
 | The phone itself (0.0.25) | `phone-files.md`, "On an iPhone": CoreLocation, CoreMotion's altimeter, UIDevice, NSURLSession, UserNotifications, the share list (`UIActivityViewController`) | `Phone.java`: `LocationManager`, `SensorManager`, `BatteryManager`, `HttpURLConnection` (plain http allowed: `usesCleartextTraffic`), notifications in a channel of its own and by an alarm for later (`Phone.Reminder`, a receiver), `ACTION_VIEW` (a file from PocketGod's place, through Android's list of apps) |
 | Its network, Bluetooth, NFC, steps (0.0.26) | `getifaddrs`, SystemConfiguration's `CNCopyCurrentNetworkInfo`, CoreTelephony, CoreBluetooth, CoreNFC, CMPedometer and CMMotionActivityManager, each framework loaded when first asked for | `NetworkInterface`, `ConnectivityManager` (the connection in use, its DNS), `WifiManager` (the Wi-Fi it is on, and a look around: the networks near it, which an iPhone never lists), `TelephonyManager`, `BluetoothLeScanner`, `NfcAdapter.enableReaderMode` (a note on the screen says to hold the tag), the step counter (`Sensor.TYPE_STEP_COUNTER`: since the phone started), `ActivityManager.MemoryInfo` (`phone-files.md`, "On Android") |
 | The camera and the microphone (0.0.25) | The page's own (`getUserMedia`), granted to its own address alone (`requestMediaCapturePermissionFor...`); played in place | The same: `WebChromeClient.onPermissionRequest` grants them to the page's own address alone, after Android's question (`requestPermissions`, `onRequestPermissionsResult`); anything else, or another address, refused |
-| Android's questions (0.0.25) | Info.plist's words, asked by iOS the first time (`build.md`) | The manifest's permissions (fine and coarse location, camera, microphone and `MODIFY_AUDIO_SETTINGS`, `POST_NOTIFICATIONS`, `REQUEST_INSTALL_PACKAGES` for an .apk opened from it; camera, microphone and GPS not required of the phone), each asked the first time it is used: a no answers its agent that it was turned down on the phone. Since 0.0.26 also `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `CHANGE_WIFI_STATE` and `NFC` (nothing asked), `BLUETOOTH` and `BLUETOOTH_ADMIN` up to Android 11 (`maxSdkVersion` 30), `BLUETOOTH_SCAN` (Android 12 and newer: "Nearby devices", asked with Location) and `ACTIVITY_RECOGNITION` ("Physical activity", asked for steps); Wi-Fi, Bluetooth LE, NFC and the step counter not required of the phone. `BLUETOOTH_SCAN` has no `neverForLocation`: Android 6's resource table, which the cloud's build links against, can't read that attribute, so a scan asks for Location as Android 10 and 11 always did, and hears every device (with it, Android leaves some beacons out). Since 0.0.27 `largeHeap` and the `StepsAtMidnight` receiver; since 0.0.28 `READ_LOGS` for the phone's crash reports, which Android grants only from a computer (`adb shell pm grant app.pocketgod android.permission.READ_LOGS`, the repo page's steps: `app.md`, In 0.0.28) |
+| Android's questions (0.0.25) | Info.plist's words, asked by iOS the first time (`build.md`) | The manifest's permissions (fine and coarse location, camera, microphone and `MODIFY_AUDIO_SETTINGS`, `POST_NOTIFICATIONS`, `REQUEST_INSTALL_PACKAGES` for an .apk opened from it; camera, microphone and GPS not required of the phone), each asked the first time it is used: a no answers its agent that it was turned down on the phone. Since 0.0.26 also `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `CHANGE_WIFI_STATE` and `NFC` (nothing asked), `BLUETOOTH` and `BLUETOOTH_ADMIN` up to Android 11 (`maxSdkVersion` 30), `BLUETOOTH_SCAN` (Android 12 and newer: "Nearby devices", asked with Location) and `ACTIVITY_RECOGNITION` ("Physical activity", asked for steps); Wi-Fi, Bluetooth LE, NFC and the step counter not required of the phone. `BLUETOOTH_SCAN` has no `neverForLocation`: Android 6's resource table, which the cloud's build links against, can't read that attribute, so a scan asks for Location as Android 10 and 11 always did, and hears every device (with it, Android leaves some beacons out). Since 0.0.27 `largeHeap` and the `StepsAtMidnight` receiver; since 0.0.28 `READ_LOGS` for the phone's crash reports, which Android grants only from a computer (`adb shell pm grant app.pocketgod android.permission.READ_LOGS`: "Crash reports: a computer's step, once", below) |
 | Links in answers | Safari | The phone's browser |
 | Back | (none) | The app goes to the background, still open |
 | Away | Nothing read; the page waits | The same: sensors off, the page's timers paused |
@@ -45,6 +45,27 @@ The page itself is the one the iPhone app carries (`assets/index.html` in the .a
 A new version installs over the last one (its settings and chats kept) because every build is signed with the same
 key. One signed with another key won't install over it: Android says it conflicts; the old one must be uninstalled
 first (its settings go with it).
+
+## Crash reports: a computer's step, once
+
+Android lets an app read other apps' crash reports only once a computer has allowed it (`READ_LOGS`). This is the one
+thing the two phones do differently: the iPhone app reads iOS's crash folder with nothing to set up. Once, with the
+phone plugged into a computer by USB:
+
+1. On the phone: **Settings > About phone**, tap **Build number** seven times, then turn on **Settings > System >
+   Developer options > USB debugging**.
+2. On the computer, install [Android's platform tools](https://developer.android.com/tools/releases/platform-tools)
+   (`adb`), then run:
+
+   ```
+   adb devices
+   adb shell pm grant app.pocketgod android.permission.READ_LOGS
+   ```
+
+   The phone asks once to allow the computer: allow it. Then open PocketGod again.
+3. USB debugging can go off again; the permission stays until PocketGod is uninstalled.
+
+Until then, `phone_crashes` and `crashes` in the terminal say this step is missing.
 
 ## How it is built
 
