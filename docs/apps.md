@@ -64,8 +64,14 @@ never sees PocketGod's page or key. It reaches PocketGod, and through it everyth
 - **Its page**: what it is, its logs (and its last error), Open or Reload, Unload, the model it asks ("Thinks with"),
   what it may use (below), and Remove (its whole folder, data and logs too, to PocketGod's Trash: nothing deleted).
 - Twelve apps may run at once; past that, one must be unloaded first.
-- When PocketGod's sheets or screens move, the app's view hides at once and comes back when they settle, so it never
-  covers a question being asked.
+- **Under PocketGod's sheets** (0.0.33): while one of PocketGod's sheets is up over an app (its picker, its alert, a
+  question asked for it, any other), the app stays in sight behind the sheet, live, dimmed by the shade as the rest
+  of the screen is; it never covers the sheet, and its touches go to the sheet. The phone's app puts its view under
+  PocketGod's page, and the page leaves a hole where the view is (`html.app-under`: nothing of the page drawn there but
+  the sheet and its shade), so the sheet goes over the app as over the rest; once the sheet has gone, the view is put
+  back over the page and the hole closes. A screen pushed over the app's own (its page), or its own popped, still
+  takes it out of sight at once, and it comes back when they settle. (Before 0.0.33 its place went dark from the tap
+  that opened a sheet until half a second after the sheet went.)
 - An app's `alert`, `confirm` and `prompt` show as PocketGod's own sheet, with the app's name; put away, it answers no.
   As many wait at once as apps may run (twelve; 0.0.31: the iPhone held four before).
 - **Its lists and its date, time, date-and-time, month, week and color fields** (0.0.31) open PocketGod's own picker,
@@ -90,7 +96,8 @@ On the iPhone each app's view has a process of its own (its own `WKProcessPool`)
 and PocketGod says so ("It stopped. Reload starts it again."). On Android 13 and newer (0.0.31) each app also runs in a
 process of its own, one of twelve places (`AppHost.java`: `In0` .. `In11`, `:app0` .. `:app11` in the manifest): its
 web view there is drawn into PocketGod's window (a `SurfaceControlViewHost` there; its `SurfacePackage` shown by a
-`SurfaceView` here, above PocketGod's window while the app shows, so the touches and the keys go to it), with web
+`SurfaceView` here, above PocketGod's window while the app shows, so the touches and the keys go to it, and behind
+the window while one of PocketGod's sheets is over it (0.0.33: seen through the page's hole), with web
 storage of its own (`WebView.setDataDirectorySuffix("app-<id>")`), and a fresh process each time it is loaded. What
 it says, its alerts, its file picks, its links, its pictures and Back come to PocketGod as Messages, and go on as in
 PocketGod's own process; its timers stop while PocketGod is away, as all of an iPhone's do. Before 13 (typing in a
@@ -102,6 +109,32 @@ after it until PocketGod starts again.
 
 (0.0.30 looked for an app's files on Android one folder off, so `index.html` was never found and no app opened there;
 0.0.31's `Apps.fileFor` is run on a computer by the project's checks.)
+
+## The faces of an app's fields
+
+A field's face, the box in the app's page before it is tapped, is drawn by the phone's own browser engine (WebKit on
+the iPhone, Chromium's on Android), so its words can differ between the phones: a list of several (`<select
+multiple>`) with two chosen reads "2 Items" on the iPhone and "2 selected" on Android, and a date or a time is written
+as each engine writes it. What a tap opens is the same on both: PocketGod's own picker (above). PocketGod leaves the
+faces to the engines (0.0.33): it doesn't restyle or replace an app's own fields, since that would change how every
+app looks and could break its layout. An app that should read the same on both phones writes what is chosen itself:
+
+- **Several choices**: checkboxes, one a choice (no face of the engine's to read differently), or the list of several
+  with a line of the app's own beside it naming what is chosen ("Tent, Stove"), kept up to date on `change`.
+- **One choice from a list**: a `<select>` reads the chosen option's own words on both phones.
+- **Dates and times**: the field, with a line of the app's own beside it written from the field's value (its
+  `value` is the same on both: `2026-12-20`, `18:30`).
+
+```html
+<select id="bring" multiple><option>Tent</option><option>Stove</option><option>Lamp</option></select>
+<p id="chosen"></p>
+<script>
+const bring = document.getElementById('bring');
+const say = () => { document.getElementById('chosen').textContent = [...bring.selectedOptions].map((o) => o.text).join(', ') || 'Nothing yet'; };
+bring.addEventListener('change', say);
+say();
+</script>
+```
 
 ## What an app has: window.pocketgod
 
@@ -135,7 +168,8 @@ each Off, Ask or On for that app. At first each is as it is for agents:
 | --- | --- | --- |
 | Files, Terminal, Sensors and battery, Notifications, Apps | Location, Network and Wi-Fi, Bluetooth, NFC tags, Web requests, Microphone, Opening links and files, Crash reports, Your models | Camera (Off or Ask: you take the photo) |
 
-- **Ask** shows the asking sheet ("Tally asks to know where this phone is"), the app's view hidden meanwhile. **Allow**
+- **Ask** shows the asking sheet ("Tally asks to know where this phone is"), the app's view behind it (0.0.33: in
+  sight under the sheet; hidden before), never over it. **Allow**
   holds for that thing while the app runs (until it is unloaded); **Always allow Tally** makes it On; **Don't allow**,
   or no answer within a minute, refuses.
 - **Off** refuses at once, saying where to change it (Apps > the app > May use).
@@ -183,7 +217,8 @@ The page (`src/apps.js`) sends `{apps: {op, ...}}`:
 | --- | --- |
 | `load {id, entry, script}` | Makes its view (hidden), `script` (`window.__PG_APP` and the bridge) put in each HTML page, then opens `entry`. |
 | `show {id, rect}` | Shows that view at `rect` (CSS pixels), over the page; the others hidden. |
-| `hide` | Hides them all. |
+| `under {id, rect}` | (0.0.33) Puts that view at `rect` under the page, nearest it of the apps' views there, the page seen through where it leaves a hole for it (the iPhone: the page's web view clear behind its page; Android: in PocketGod's process between the page and the others, in its own behind PocketGod's window); the others hidden; the page keeps the touches and the keys. |
+| `hide` | Hides them all (under the page, the page drawn whole over them). |
 | `unload {id}`, `reload {id}` | Lets its view go; makes it again from its files. |
 | `eval {id, js}` | Runs JavaScript in it (answers: `__pg.answer`, `__pg.event`, `__pg.drive`). |
 | `dialog {dialog, yes, text}` | The answer to one of its alerts, confirms or prompts. |

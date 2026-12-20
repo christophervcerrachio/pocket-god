@@ -140,7 +140,9 @@ TOOL_INFO = {
         "answer's text; pocketgod.store.get(key) / set(key, value) keeps things (data/store.json); "
         'pocketgod.action(name, about, fn) lets agents and other apps do something in it (phone_app_do {call}); '
         'pocketgod.on("show" | "hide", fn); console lines and errors go to its logs (logs/). One page, fitted to a '
-        "phone's screen (a viewport meta tag).", {}),
+        "phone's screen (a viewport meta tag). Its fields' boxes are drawn by each phone's own browser (a list of "
+        'several with two chosen reads "2 Items" on an iPhone, "2 selected" on Android): to read the same on both, it '
+        'writes what is chosen in its own words (a line beside the field) or uses checkboxes for several.', {}),
     'phone_app': (
         "Do something with one of the apps PocketGod houses on the user's phone: id (its folder's name in Apps); "
         "action: open (shown on the phone's screen, in its own view), reload (started again from its files, after you "

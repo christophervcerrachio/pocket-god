@@ -138,6 +138,7 @@ function appUnload(id, quiet) {
   appsNow.loaded.delete(id);
   if (appsNow.asking[id]) { appsNow.asking[id].abort(); delete appsNow.asking[id]; }
   delete appsNow.held[id];
+  if (placed && placed.id === id) appHide();         // (0.0.33: its view out of sight, and the page whole, before it goes)
   toApps('unload', { id });
   if (w) for (const f of w.waiters.splice(0)) f(false);
   if (!quiet && w) appLog(id, 'info', '(PocketGod) unloaded');
@@ -152,21 +153,63 @@ async function appReload(id) {
   return appLoad(id);
 }
 
-/* Its view, where the page shows it: under the bar of its screen, while that screen is on top and no sheet is up. */
-let placing = null;
+/* Its view, where the page shows it: under the bar of its screen, while that screen is on top. While one of
+   PocketGod's sheets is up over it (a picker, a question, an alert, its own page's menu), it stays in sight behind the
+   sheet (0.0.33; before, it went dark): the phone's app puts it under the page ('under'), and the page leaves a hole
+   where it is (html.app-under, style.css), so the sheet and its shade go over it as they go over the rest. Out of
+   sight ('hide') only when a screen is pushed over its own, its own is popped, or PocketGod is away. */
+let placing = null, placed = null, underSoon = 0, unholing = null;
+function slotRect() {
+  const r = $('app-slot').getBoundingClientRect();
+  return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) };
+}
 function placeApp() {
   const id = appsNow.shown;
   const w = id && appsNow.loaded.get(id);
-  if (!w || !w.ready || topScreen() !== 'appview' || sheetOpen() || document.visibilityState !== 'visible') { toApps('hide'); return; }
-  const r = $('app-slot').getBoundingClientRect();
-  toApps('show', { id, rect: { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) } });
+  if (!w || !w.ready || topScreen() !== 'appview' || document.visibilityState !== 'visible') { appHide(); return; }
+  const rect = slotRect();
+  if (rect.w < 1 || rect.h < 1) { appHide(); return; }
+  if (sheetOpen()) { appUnder(id, rect); return; }
+  cancelAnimationFrame(underSoon);
+  toApps('show', { id, rect });
+  placed = { id, rect };
+  clearTimeout(unholing);
+  unholing = setTimeout(appUnhole, 150);              // (the hole goes once its view is over the page again)
 }
-/* The screens or the sheets moved (push, pop, openSheet, closeSheet): its view hides at once, and comes back where it
-   belongs once they have settled. */
+function appHide() {
+  cancelAnimationFrame(underSoon);
+  toApps('hide');
+  placed = null;
+  appUnhole();
+}
+/* Under the page, seen through the hole: the hole first, then, two frames on (the page drawn with it), its view. */
+function appUnder(id, rect) {
+  clearTimeout(unholing);
+  const s = document.documentElement.style;
+  s.setProperty('--hx', rect.x + 'px');
+  s.setProperty('--hy', rect.y + 'px');
+  s.setProperty('--hw', rect.w + 'px');
+  s.setProperty('--hh', rect.h + 'px');
+  document.documentElement.classList.add('app-under');
+  placed = { id, rect };
+  cancelAnimationFrame(underSoon);
+  underSoon = requestAnimationFrame(() => { underSoon = requestAnimationFrame(() => {
+    underSoon = 0;
+    if (placed && placed.id === id && sheetOpen() && document.documentElement.classList.contains('app-under')) toApps('under', { id, rect });
+  }); });
+}
+function appUnhole() {
+  clearTimeout(unholing);
+  document.documentElement.classList.remove('app-under');
+}
+/* The screens or the sheets moved (push, pop, openSheet, closeSheet): a screen over its own hides it at once; a sheet
+   over it puts it under the page where it is (if it was over it: else it waits); it comes back over the page once they
+   have settled. */
 function appsMoved() {
   if (!appsNow.shown) return;
   clearTimeout(placing);
-  if (topScreen() !== 'appview' || sheetOpen()) toApps('hide');
+  if (topScreen() !== 'appview') appHide();
+  else if (sheetOpen()) { if (placed && placed.id === appsNow.shown) appUnder(placed.id, placed.rect); else appHide(); }
   placing = setTimeout(placeApp, 430);
 }
 window.addEventListener('resize', () => { if (appsNow.shown) { clearTimeout(placing); placing = setTimeout(placeApp, 150); } });
@@ -259,7 +302,7 @@ $('app-more').onclick = () => { if (appsNow.shown) { appInfoOf = appsNow.shown; 
 /* Open again from its files, in its view if that is where it is. */
 async function reloadApp(id) {
   const there = appsNow.shown === id && topScreen() === 'appview';
-  if (there) { toApps('hide'); slotNote('Opening again\u2026', false); }
+  if (there) { appHide(); slotNote('Opening again\u2026', false); }
   const r = await appReload(id);
   if (appsNow.shown !== id || topScreen() !== 'appview') return r;
   if (!r.ok) { slotNote(r.text, true); return r; }
@@ -951,7 +994,7 @@ window.pgAppEvent = (e) => {
   } else if (e.kind === 'gone') {
     appLog(id, 'error', 'Its view stopped (the phone took back its memory, or it crashed): opened again, it starts afresh.');
     appsNow.loaded.delete(id);
-    if (appsNow.shown === id && topScreen() === 'appview') { toApps('hide'); slotNote('It stopped. Reload starts it again.', true); }
+    if (appsNow.shown === id && topScreen() === 'appview') { appHide(); slotNote('It stopped. Reload starts it again.', true); }
   } else if (e.kind === 'dialog') {
     appDialog(e);
   } else if (e.kind === 'note') {                     // (0.0.31: Android, its own process didn't work: it runs in PocketGod's)

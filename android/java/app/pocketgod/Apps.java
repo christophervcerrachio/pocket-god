@@ -114,6 +114,9 @@ final class Apps {
   interface Housed {
     View view();
     void show(int x, int y, int w, int h);
+    /* (0.0.33) Under the page at its slot, in sight where the page leaves a hole for it (a sheet of PocketGod's over it),
+       above any other app's view kept there; touches go to the page. */
+    void under(int x, int y, int w, int h);
     void hide();
     void eval(String js);
     void reload();
@@ -129,7 +132,8 @@ final class Apps {
   void ask(JSONObject a) {
     String op = a.optString("op", ""), id = a.optString("id", "");
     if ("load".equals(op)) load(id, a.optString("entry", "index.html"), a.optString("script", ""));
-    else if ("show".equals(op)) show(id, a.optJSONObject("rect"));
+    else if ("show".equals(op)) show(id, a.optJSONObject("rect"), false);
+    else if ("under".equals(op)) show(id, a.optJSONObject("rect"), true);
     else if ("hide".equals(op)) hide();
     else if ("unload".equals(op)) letGo(id);
     else if ("reload".equals(op)) {
@@ -241,14 +245,21 @@ final class Apps {
     return -1;
   }
 
-  void show(String id, JSONObject rect) {
+  /* Over the page at the page's rect (show), or under it there (under, 0.0.33: the page keeps the focus). */
+  void show(String id, JSONObject rect, boolean under) {
     Housed v = views.get(id);
     if (v == null || rect == null) return;
     float d = app.getResources().getDisplayMetrics().density;
     int w = Math.round((float) rect.optDouble("w", 0) * d), h = Math.round((float) rect.optDouble("h", 0) * d);
     if (w < 1 || h < 1) return;
     for (Housed o : views.values()) if (o != v) o.hide();
-    v.show(Math.round((float) rect.optDouble("x", 0) * d), Math.round((float) rect.optDouble("y", 0) * d), w, h);
+    int x = Math.round((float) rect.optDouble("x", 0) * d), y = Math.round((float) rect.optDouble("y", 0) * d);
+    if (!under) {
+      v.show(x, y, w, h);
+      return;
+    }
+    v.under(x, y, w, h);
+    if (app.web != null) app.web.requestFocus();
   }
 
   void hide() {
@@ -499,12 +510,22 @@ final class Apps {
     }
 
     public void show(int x, int y, int w, int h) {
+      place(x, y, w, h);
+      web.setZ(2f);
+      web.requestFocus();
+    }
+
+    /* Between the page (Z 1) and the other apps' views (Z 0). */
+    public void under(int x, int y, int w, int h) {
+      place(x, y, w, h);
+      web.setZ(0.5f);
+    }
+
+    void place(int x, int y, int w, int h) {
       FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w, h);
       lp.leftMargin = x;
       lp.topMargin = y;
       web.setLayoutParams(lp);
-      web.setZ(2f);
-      web.requestFocus();
     }
 
     public void hide() {
@@ -903,6 +924,29 @@ final class Apps {
     }
 
     public void show(int x, int y, int nw, int nh) {
+      place(x, y, nw, nh);
+      if (!shown) {
+        shown = true;
+        strays = 0;
+        shownAt = SystemClock.uptimeMillis();
+      }
+      surface.setZOrderOnTop(true);
+      surface.setVisibility(View.VISIBLE);
+      surface.setZ(2f);
+      surface.requestFocus();
+    }
+
+    /* Its surface behind PocketGod's window, as a video's is (Android 11 on moves it there and back while shown, for
+       an app that targets it: this one does), seen where the window is left clear: the page's hole. */
+    public void under(int x, int y, int nw, int nh) {
+      place(x, y, nw, nh);
+      shown = false;
+      surface.setZOrderOnTop(false);
+      surface.setZ(0.5f);
+      surface.setVisibility(View.VISIBLE);
+    }
+
+    void place(int x, int y, int nw, int nh) {
       FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(nw, nh);
       lp.leftMargin = x;
       lp.topMargin = y;
@@ -916,14 +960,6 @@ final class Apps {
         send(AppHost.SIZE, b);
         shownAt = SystemClock.uptimeMillis();
       }
-      if (!shown) {
-        shown = true;
-        strays = 0;
-        shownAt = SystemClock.uptimeMillis();
-      }
-      surface.setVisibility(View.VISIBLE);
-      surface.setZ(2f);
-      surface.requestFocus();
     }
 
     public void hide() {

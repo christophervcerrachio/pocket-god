@@ -29,7 +29,7 @@ phone's only way in. It works with any model server that speaks OpenAI's API, as
 that keeps chats and runs.
 
 > [!NOTE]
-> PocketGod is young (version 0.0.32): built first for one person's computer and phones, then shared. Expect rough
+> PocketGod is young (version 0.0.33): built first for one person's computer and phones, then shared. Expect rough
 > edges, and say what you find in an issue.
 
 ## ✨ What it does
@@ -49,12 +49,13 @@ that keeps chats and runs.
 
 <p align="center"><img src="docs/assets/screens.jpg" width="820" alt="Four screens, each on its own phone: Chats and New chat on an iPhone 18 Pro; the fence's proof, and This phone (Downloads, Apps, PocketGod, Terminal) in Settings, on a Galaxy S26 Ultra"></p>
 
-### 🆕 New in 0.0.32
+### 🆕 New in 0.0.33
 
-- **A launch of its own**: the app's ring put together in your colours while PocketGod starts.
-- **No half-made first screen**: the chat you left opens with its messages, never as a blank page with a back button.
-- **Black from the first moment** on both phones: no white launch screen on the iPhone in light mode, no icon on
-  Android 12 and newer's.
+- **Apps stay in sight behind PocketGod's sheets**: a picker, an alert or a question goes over the app, dimming it,
+  instead of leaving a dark gap where it was.
+- **The same words on both phones**: the apps guide, and what your agents are told about apps, say how an app shows
+  what is chosen in its fields alike on an iPhone and on Android.
+- **The film above** shows the app as it is now.
 
 Every version's changes: [CHANGELOG.md](CHANGELOG.md).
 

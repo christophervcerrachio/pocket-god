@@ -198,6 +198,36 @@ own notice, and with no crash or memory report on the phone. Nothing the page us
   file went in the message as `[File: <name>]` and its text in a fenced block. 0.0.17: any kind, size and number
   (below, "What goes with a message").
 
+## In 0.0.33
+
+What 0.0.32 left for next: an app kept in sight behind PocketGod's sheets, the faces of an app's fields, and the front
+page's film taken again.
+
+- **An app under a sheet** (`src/apps.js`, `appUnder`; `style.css`, `html.app-under`; `apps.md`, "How it runs"):
+  while one of PocketGod's sheets is up over an app (its picker, its alert, a question asked for it), the app stays in
+  sight behind the sheet, live, dimmed by the shade with the rest of the screen. Before, its place went dark from the tap
+  that opened the sheet until half a second after the sheet had gone (the view was hidden: it can't be under a sheet
+  the page draws while it is over the page). Now the phone's app puts the view under the page (`under {id, rect}`) and
+  the page leaves a hole where it is: for that time the page's own background is drawn by `body::before`, and it, the
+  3D scene, the still background and the app's screen's veil (`#appview::before`, its own layer since 0.0.33) each
+  leave the hole (`clip-path`, the slot's rect in `--hx`, `--hy`, `--hw`, `--hh`); everything else is drawn exactly as
+  before. The order keeps the app in sight throughout: the hole first, and two frames later (the page drawn with it)
+  the view under the page; once the sheet has gone (0.43 s), the view over the page again, and the hole closed 0.15 s
+  after. On the iPhone the page's web view is clear behind its page while the app is under it (its backdrop again when
+  the app is shown or hidden); on Android an app in PocketGod's process sits between the page and the other apps' views,
+  and one in its own process has its surface put behind PocketGod's window (`android.md`). A screen pushed over the
+  app's own still hides it at once, as before.
+- **The faces of an app's fields**: a field's face, before it is tapped, is drawn by each phone's own browser engine
+  (a list of several with two chosen: "2 Items" on the iPhone, "2 selected" on Android); what a tap opens is
+  PocketGod's own picker, the same on both. PocketGod leaves the faces to the engines: restyling or replacing an app's
+  own fields would change how every app looks and could break its layout. `apps.md` ("The faces of an app's fields")
+  and the agents' words for apps (`phone_apps`) say how an app reads the same on both: it writes what is chosen in its
+  own words, or uses checkboxes for several.
+- **The front page's film** (`hero.webp`) taken again on 0.0.33, as a page opened again in the same session, so the
+  films show the app in use and not its launch picture; with a whole frame at least once a second (the old one's only
+  whole frame was its first, and between whole frames WebP keeps a block that changes a little at a time as it was, so
+  a label that had faded out stayed as a faint patch).
+
 ## In 0.0.32
 
 The start: why a blank screen with a back button showed before the first screen, and a launch picture in its place.

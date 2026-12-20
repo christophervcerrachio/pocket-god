@@ -2706,12 +2706,23 @@ static void appLoad(id self, id ident, id entry, id script) {
   MSG(id, id)(view, sel("loadRequest:"), MSG(id, id)(class("NSURLRequest"), sel("requestWithURL:"), url));
   say(join(string("app started: "), ident));
 }
+/* (0.0.33) The page's own web view, seen through where the page draws nothing (true: a hole it leaves over an app's
+   view under it, while one of its sheets is up over the app), or the phone's backdrop behind it (false). */
+static void seeThrough(bool clear) {
+  if (!web_) return;
+  id color = clear ? MSG(id)(class("UIColor"), sel("clearColor")) : backdrop();
+  MSG(void, id)(web_, sel("setBackgroundColor:"), color);
+  MSG(void, id)(MSG(id)(web_, sel("scrollView")), sel("setBackgroundColor:"), color);
+}
 static void appsAsked(id self, id ask) {
   id op = said(ask, "op");
   id ident = said(ask, "id");
   id holder = holderOf();
   if (is(op, "load")) return appLoad(self, ident, said(ask, "entry"), said(ask, "script"));
-  if (is(op, "show")) {
+  /* show: over the page, at its slot. under (0.0.33): under the page at its slot, nearest it of the apps' views there,
+     the page seen through where it leaves a hole (a sheet of PocketGod's over it). hide: under the page, the page
+     drawn whole over it. */
+  if (is(op, "show") || is(op, "under")) {
     id view = appViewOf(ident);
     id rect = MSG(id, id)(ask, sel("objectForKey:"), string("rect"));
     if (!view || !holder || !rect || !MSG(bool, id)(rect, sel("isKindOfClass:"), class("NSDictionary"))) return;
@@ -2724,10 +2735,17 @@ static void appsAsked(id self, id ask) {
       if (other != view) MSG(void, id, id)(holder, sel("insertSubview:belowSubview:"), other, web_);
     }
     MSG(void, Rect)(view, sel("setFrame:"), r);
+    if (is(op, "under")) {
+      MSG(void, id, id)(holder, sel("insertSubview:belowSubview:"), view, web_);
+      seeThrough(true);
+      return;
+    }
     MSG(void, id)(holder, sel("bringSubviewToFront:"), view);
+    seeThrough(false);
     return;
   }
   if (is(op, "hide")) {
+    seeThrough(false);
     if (!appViews_ || !holder) return;
     id keys = MSG(id)(appViews_, sel("allKeys"));
     unsigned long n = MSG(unsigned long)(keys, sel("count"));
@@ -2750,6 +2768,7 @@ static void appsAsked(id self, id ask) {
     return;
   }
   if (is(op, "reset")) {
+    seeThrough(false);
     if (!appViews_) return;
     id keys = MSG(id)(MSG(id)(appViews_, sel("allKeys")), sel("copy"));
     unsigned long n = MSG(unsigned long)(keys, sel("count"));

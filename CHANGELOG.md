@@ -2,6 +2,17 @@
 
 Each version: what changed for you. Installing and updating: the [README](README.md).
 
+## 0.0.33
+
+- **An app stays in sight behind PocketGod's sheets.** While PocketGod's picker, an app's alert or a question asked for
+  it is up, the app shows behind the sheet, dimmed like the rest of the screen, and goes on running there. 0.0.32 hid
+  it: its place went dark from the tap until half a second after the sheet had gone. The same on both phones.
+- **An app's fields, the same words on both phones.** A field's box is each phone's own (a list of several with two
+  chosen reads "2 Items" on an iPhone, "2 selected" on Android); PocketGod's pickers behind them are the same. The
+  apps guide and what your agents are told about apps say how an app reads the same on both: it writes what is
+  chosen in its own words, or uses checkboxes for several.
+- **The front page's film** shows the app as it is now.
+
 ## 0.0.32
 
 - **A launch of its own.** PocketGod opens on its ring, put together in your palette's colours: the sky comes up, a

@@ -80,6 +80,19 @@ html.still-back #still { display: block; }
   animation: still-breathe 8s ease-in-out infinite; will-change: opacity; }
 @keyframes still-breathe { 50% { opacity: .25; } }
 @media (prefers-reduced-motion: reduce) { #still[data-kind="glow"]::after { animation: none; } }
+/* (0.0.33) An app's view under the page while one of PocketGod's sheets is up over it (apps.js, appUnder): the page
+   leaves a hole where the view is (--hx, --hy, --hw, --hh: its slot, as the phone's app was told), and draws nothing
+   there but what goes over everything (the sheet and its shade, which dim the app as they dim the rest). The page's
+   own background moves to body::before for that time; it, the scene, the still background and the app's screen's
+   veil each leave the hole, drawn exactly as before everywhere else. */
+html.app-under, html.app-under body { background: transparent !important; }
+html.app-under body::before { content: ""; position: fixed; inset: 0; pointer-events: none; background: var(--bg); }
+html.app-under.no-scene body::before { background: var(--sky); }
+html.app-under body::before, html.app-under #scene, html.app-under #still, html.app-under #appview::before {
+  clip-path: polygon(evenodd, 0 var(--hy), 0 0, 100% 0, 100% 100%, 0 100%, 0 var(--hy),
+                     var(--hx) var(--hy), var(--hx) calc(var(--hy) + var(--hh)), calc(var(--hx) + var(--hw)) calc(var(--hy) + var(--hh)),
+                     calc(var(--hx) + var(--hw)) var(--hy), var(--hx) var(--hy)); }
+html.app-under .app-slot { background: transparent; }
 /* (0.0.32) The launch picture (#launch, src/launch.js; docs/design.md, "The launch picture"): the app's ring put
    together in the palette's colours while the page starts, from its first frame. Each part is a layer of its own moved
    by transform and opacity alone, so the phone moves it without drawing it again, however busy the page is. A part's
@@ -290,6 +303,13 @@ body.working-on #chat .scroll { padding-top: 48px; }
 .apps-empty p { margin: 0 0 8px; }
 .apps-empty strong { color: var(--label); font-size: 1.2rem; }
 .app-slot { flex: 1; min-height: 0; position: relative; margin-bottom: var(--keys, 0px); background: var(--bg); }   /* (0.0.31: to the screen's foot; above Android's keys) */
+/* (0.0.33) The app's screen draws its veil and scrim (.screen's) from a layer of its own behind its bar and slot, so the
+   layer can leave a hole where the app's view shows under the page (html.app-under, above). */
+#appview { background: none; }
+#appview::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background-color: var(--veil-list);
+                   background-image: linear-gradient(180deg, var(--scrim), var(--scrim) calc(var(--safe-t) + 44px),
+                                                     transparent calc(var(--safe-t) + 150px));
+                   transition: background-color .5s; }
 .app-slot-note { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
                  gap: 14px; padding: 24px 32px; text-align: center; color: var(--label2); }
 .app-slot-note[hidden] { display: none; }
