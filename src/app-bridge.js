@@ -43,7 +43,13 @@
  *   pocketgod.permissions()            what it may use: {files: 'on', location: 'ask', ...}
  *   pocketgod.action(name, about, fn)  something agents and other apps may do in it (phone_app_do {call: name, args};
  *                                      pocketgod.apps.call); fn(args) may return a value (or a promise of one)
- *   pocketgod.on(event, fn)            'show' and 'hide' (its view, as you go to and from it)
+ *   pocketgod.on(event, fn)            'show' and 'hide' (its view, as you go to and from it); 'motion' (0.0.34): the
+ *                                      phone's motion, live, up to 30 times a second while its view is in sight:
+ *                                      fn({gravity: [x, y, z] in g, rotation: [x, y, z] in radians a second, at}), in
+ *                                      the phone's own axes (x across its screen, y up it, z out of it), the same on
+ *                                      both phones; as Sensors and battery allows (On at first)
+ *   pocketgod.off(event, fn)           that one no longer called (the last for 'motion': PocketGod stops reading it)
+ *   pocketgod.motion(fn)               on('motion', fn), and a promise: true once it comes, refused if it may not
  *   pocketgod.log(...)  pocketgod.close()
  *
  * What it says goes to its logs (logs/<yyyy-mm-dd>.log in its folder): console.log, info, warn, error and debug, each
@@ -127,6 +133,7 @@
   /* ---- what PocketGod sends it */
   const handlers = {};
   const actions = new Map();
+  let motionAsked = null;
   const asData = (v) => { try { return v === undefined ? null : JSON.parse(JSON.stringify(v)); } catch (e) { return shown(v); } };
   let refs = [];
   window.__pg = Object.freeze({
@@ -546,7 +553,24 @@
       actions.set(String(name), { about: clean(about, 160), fn });
       send({ op: 'actions', args: { list: Array.from(actions, ([n, a]) => ({ name: n, about: a.about })) } });
     },
-    on(name, fn) { (handlers[name] = handlers[name] || []).push(fn); },
+    on(name, fn) {
+      if (typeof fn !== 'function') return;
+      const first = !(handlers[name] || []).length;
+      (handlers[name] = handlers[name] || []).push(fn);
+      if (name === 'motion' && first) {
+        motionAsked = ask('motion', { on: true });
+        motionAsked.catch((e) => line('warn', `PocketGod gives it no motion: ${e.message}`));
+      }
+    },
+    off(name, fn) {
+      const was = handlers[name] || [];
+      handlers[name] = was.filter((f) => f !== fn);
+      if (name === 'motion' && was.length && !handlers[name].length) { motionAsked = null; ask('motion', { on: false }).catch(() => null); }
+    },
+    motion(fn) {
+      window.pocketgod.on('motion', fn);
+      return motionAsked || Promise.resolve(true);
+    },
     log: function () { console.log.apply(console, arguments); },
     close: () => ask('close'),
   });

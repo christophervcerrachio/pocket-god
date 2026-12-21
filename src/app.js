@@ -180,7 +180,7 @@ function baseOf(address) {
    runs or the computer is out of reach; its heart glows while a model is starting or
    working, and it flares once when one is ready. Where WebGL is missing, a still gradient stands in. */
 const MOTION = { latest: null, take: null };       // (readings that came before the scene was made: the newest one)
-window.pgMotion = (...r) => { MOTION.latest = r; if (MOTION.take) MOTION.take(); };
+window.pgMotion = (...r) => { MOTION.latest = r; if (MOTION.take) MOTION.take(); if (window.pgAppMotion) pgAppMotion(r); };
 const TILT = {
   dead: 0.06,            // radians (about 3.5 degrees): tilted less than this, as good as level
   soft: 0.14,            // radians: from dead to this, the spin comes in gently (its rate rising from nothing)
@@ -506,7 +506,15 @@ function backColours() {
   st.style.setProperty('--still-h', c.heart);
   st.style.setProperty('--still-pic', c.pic ? `url("${c.pic}")` : 'none');
 }
-function tellMotion() { if (native) { try { native.postMessage({ motion: live3d() }); } catch { /* not there */ } } }
+/* The phone's motion read while the 3D world is the background, or (0.0.34) while an app in sight asked for it
+   (pocketgod.on('motion'): apps.js, appWantsMotion); told only when that changes. */
+let motionTold = null;
+function tellMotion() {
+  const want = live3d() || (typeof appWantsMotion === 'function' && appWantsMotion());
+  if (!native || want === motionTold) return;
+  motionTold = want;
+  try { native.postMessage({ motion: want }); } catch { /* not there */ }
+}
 function applyBack() {
   const still = !live3d();
   if (POWER.on !== (BACK === 'rest')) { POWER.on = BACK === 'rest'; powerChanged(); }
@@ -932,7 +940,7 @@ function pop() {
   if (id === 'appview' && typeof appEvent === 'function' && appsNow.shown) appEvent(appsNow.shown, 'hide');
   if (typeof appsMoved === 'function') appsMoved();
   if (topScreen() === 'appview' && typeof appEvent === 'function' && appsNow.shown) appEvent(appsNow.shown, 'show');
-  if (topScreen() === 'apps' && typeof drawApps === 'function') drawApps(false);
+  if (topScreen() === 'apps' && typeof drawApps === 'function') drawApps(true);     // (0.0.34: read again: one may be gone)
   if (topScreen() === 'chats') drawChats();
   if (topScreen() === 'settings') drawSettings();
   if (topScreen() === 'endpoints') drawEndpoints();

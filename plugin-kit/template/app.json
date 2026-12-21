@@ -1,0 +1,8 @@
+{
+  "name": "Starter",
+  "version": "0.1.0",
+  "icon": "St",
+  "color": "#1f4f6b",
+  "entry": "index.html",
+  "about": "Where the phone is, read the way every plugin reads"
+}

@@ -1,7 +1,9 @@
 # Apps housed in PocketGod
 
-Since 0.0.30, PocketGod houses apps of its own: web apps (HTML, CSS, JavaScript) that live in PocketGod's files on the
-phone, run inside PocketGod in a view of their own, and are loaded and put away as you like. Your agents make them
+Since 0.0.30, PocketGod houses apps of its own (plugins): web apps (HTML, CSS, JavaScript) that live in PocketGod's
+files on the phone, run inside PocketGod in a view of their own, and are loaded and put away as you like. Since 0.0.34
+every plugin is made on one shared base, PocketGod's plugin kit (`plugin-kit.md`): its asking, its schedule, its
+actions for agents, what it keeps and its look, done the same way in each. Your agents make them
 (they write the files, or send a folder from the computer), read their logs, and use them as you would: they read what
 an app shows and tap, type and run JavaScript in it. An app has all PocketGod has: every tool PocketGod gives agents on
 the phone, its shell, web requests made by the phone, the other apps, and your models on the computer, each as far as
@@ -64,6 +66,12 @@ never sees PocketGod's page or key. It reaches PocketGod, and through it everyth
 - **Its page**: what it is, its logs (and its last error), Open or Reload, Unload, the model it asks ("Thinks with"),
   what it may use (below), and Remove (its whole folder, data and logs too, to PocketGod's Trash: nothing deleted).
 - Twelve apps may run at once; past that, one must be unloaded first.
+- **A folder deleted** (0.0.34): an app whose folder is deleted outside PocketGod (in the phone's Files app, which can
+  delete in PocketGod's place on both phones) disappears from PocketGod. Back in PocketGod (the page hears
+  `visibilitychange`), or the next time the list is read, PocketGod lets it go as Remove does: its screen closes to
+  the Apps list if it was open, its view is unloaded, it leaves the list, and its logs (kept in PocketGod's page) say
+  why ("its folder is gone"). Writing its logs never makes its folder again (`flushLogs` looks first). Before, it
+  stayed open and listed until PocketGod started again.
 - **Under PocketGod's sheets** (0.0.33): while one of PocketGod's sheets is up over an app (its picker, its alert, a
   question asked for it, any other), the app stays in sight behind the sheet, live, dimmed by the shade as the rest
   of the screen is; it never covers the sheet, and its touches go to the sheet. The phone's app puts its view under
@@ -157,6 +165,8 @@ Every call returns a promise; a refusal rejects it with an Error whose message s
 | `pocketgod.permissions()` | What it may use now: `{files: 'on', location: 'ask', ...}`. |
 | `pocketgod.action(name, about, fn)` | Something agents and other apps may do in it (`phone_app_do` `{call: name, args}`, `pocketgod.apps.call`); `fn(args)` may return a value or a promise of one. |
 | `pocketgod.on('show' or 'hide', fn)` | Its view shown or hidden as you go to and from it. |
+| `pocketgod.on('motion', fn)`, `pocketgod.motion(fn)` | (0.0.34) The phone's motion, live, about 30 times a second while its view is in sight (none while it is out of sight): `fn({gravity: [x, y, z] in g, rotation: [x, y, z] in radians a second, at})`, in the phone's own axes (x across its screen, y up it, z out of it; held upright, gravity is about `[0, -1, 0]`; lying face up, `[0, 0, -1]`), the same on both phones. PocketGod reads the phone's motion only while an app wants it (`{motion: true}` to the phone's app) and it may use Sensors and battery (On at first). `motion(fn)` is `on('motion', fn)` with a promise: true once it comes, refused (`off`, `no`) when it may not. |
+| `pocketgod.off(event, fn)` | (0.0.34) That one no longer called; the last for `motion` stops PocketGod reading it. |
 | `pocketgod.log(...)`, `pocketgod.close()` | A line in its logs; put itself away (back to the list). |
 
 ## What it may use
@@ -192,7 +202,7 @@ them with `phone_app_logs`, and other apps with `pocketgod.apps.logs`. Nothing a
 | --- | --- |
 | `phone_apps` | Lists them (id, name, version, running or open, about, actions, last error), and says what an app is made of. |
 | `phone_app` | `{id, action}`: `open` (on the phone's screen), `reload` (from its files, after changing them), `unload`, `remove` (to the Trash). |
-| `phone_app_install` | Done by the computer (`launch/phone.py` `install`): sends a folder from the computer (`from`; `id`, else the folder's name) into `Apps/.incoming/<id>/`, then puts it in place. Not sent: names starting with a dot, `node_modules`, `__pycache__`, `data/` and `logs/`; 500 files and 50 MB at most. |
+| `phone_app_install` | Done by the computer (`launch/phone.py` `install`): sends a folder from the computer (`from`; `id`, else the folder's name) into `Apps/.incoming/<id>/`, then puts it in place. Not sent: names starting with a dot, `node_modules`, `__pycache__`, `data/` and `logs/`; 500 files and 50 MB at most. A plugin made on the kit (0.0.34: a `kit/` folder, or a page loading `kit/pocketgod-kit.*`) is sent with this PocketGod's own kit in `kit/` (`kit_files`, `plugin-kit.md`). |
 | `phone_app_look` | `{id, picture}`: its title, size and scroll, then each thing on its screen as a line, those that can be tapped or typed in numbered (`[1] button "Add one"`), with their state; its actions. `picture: true` also sends a picture of it to the computer. |
 | `phone_app_do` | `{id, actions}`: up to 40 of `{tap: n}`, `{type: text, into: n}` (`add: true` adds), `{key: 'Enter'}`, `{choose: value, into: n}`, `{scroll: 'down'}` (`up`, `top`, `bottom`, `{x, y}`, or a number n to bring that thing into view), `{wait: ms}` (or a CSS selector, waited for up to 10 s), `{call: name, args}`, `{js: code}`; then what it shows now, and what it logged meanwhile. |
 | `phone_app_logs` | `{id, lines}`: its last lines (80; 400 at most). |
@@ -208,6 +218,31 @@ They are under each agent's **Apps** item (Settings > Agents > \<agent> > On thi
 2. Again: the app's old folder is put aside, the new one takes its place, its `data/` and `logs/` move into it, and the
    old files go to PocketGod's Trash as one folder named for what they were: `Tally 0.1.0, before 0.2.0`.
 3. A running app starts again from its new files (on the screen if it was there).
+
+## Plugins an install puts on the phone by default
+
+(0.0.34) PocketGod comes with no plugins. An install can still have its own: a list in PocketGod's own folder on the
+computer (`pc-side.md`, Its folder), `plugins.json`, names the plugins that install puts on the phone, each a folder
+on that computer:
+
+```json
+{"plugins": [{"id": "beacon", "from": "C:\\Users\\you\\plugins\\beacon"}]}
+```
+
+- When the phone asks the computer for work (`/phone/next`), at most every 5 minutes, the computer reads the list.
+  Each plugin not put yet is put on the phone as `phone_app_install` puts one, the kit with it, by PocketGod itself
+  (none of your agents, so nothing is asked on the phone). One already on the phone under that id, put there some
+  other way, is left as it is, then and after.
+- What was put is kept beside the list, in `plugins-put.json`: `{"beacon": {"version": "2.0.0", "at": "2026-12-20
+  20:17"}}`. A plugin deleted on the phone stays deleted: it is in that file, so it is never put back. To have it
+  again, take its line out of `plugins-put.json`, or have one of your agents put it there (`phone_app_install`).
+- When a listed folder holds another version (its `app.json` `version`) and the plugin is still on the phone, the new
+  one is put in place of it, as above (its `data/` and `logs/` kept, the old files to PocketGod's Trash). Deleted on
+  the phone, a new version is passed over too (`"left": "<version>"`).
+- The phone is asked anything only when a listed folder has a version not yet seen there; with nothing new, the list
+  costs one read of two small files.
+- With no `plugins.json` nothing is sent: a PocketGod as it is built puts nothing on the phone. The computer's window
+  says each one put: `Put on the phone by default: beacon: done`.
 
 ## Between the page and the phone's app
 
@@ -240,4 +275,7 @@ of an app: the files op `applook {app, path}` writes a PNG and answers `{path, w
 | The views on the iPhone | `ios/app.c` (the apps' part: `appLoad`, the `pgapp` scheme handler, the dialogs, `appLook`) |
 | The views on Android | `android/java/app/pocketgod/Apps.java` (`Local`: in PocketGod's process; `Remote`: in its own), `AppHost.java` (its own process), `Embed.java` |
 | The pickers | `src/app-bridge.js` (the tap, the value put in), `src/apps.js` ("pickers": the sheet) |
-| Sending a folder; what agents are told | `launch/phone.py` (`install`, `TOOL_INFO`), `harness.py`, `fenced.py` |
+| Sending a folder; what agents are told | `launch/phone.py` (`install`, `kit_files`, `TOOL_INFO`), `harness.py`, `fenced.py` |
+| A folder deleted; live motion (0.0.34) | `src/apps.js` (`appGone`, `appsLook`, `appMotion`, `pgAppMotion`), `src/app.js` (`pgMotion`, `tellMotion`) |
+| The plugin kit (0.0.34) | `plugin-kit/` (`plugin-kit.md`) |
+| Plugins an install puts on the phone by default (0.0.34) | `launch/phone.py` (`seed`, `SEED_FILE`, `SEED_PUT`), `launch/serve.py` (`seed_plugins`) |

@@ -94,8 +94,65 @@ async function appsRead() {
   for (const e of (a.entries || []).slice(0, 200)) if (e.dir && APP_ID.test(e.name)) out.push(await appRead(e.name));
   out.sort((x, y) => x.name.localeCompare(y.name));
   appsNow.list = out;
+  const there = new Set(out.map((x) => x.id));
+  for (const id of [...appsNow.loaded.keys()].concat(appsNow.shown ? [appsNow.shown] : [])) if (!there.has(id)) appGone(id);
   return { ok: true, apps: out };
 }
+/* (0.0.34) Its folder is gone (deleted in the phone's Files app, or by anything else): PocketGod lets it go, as it
+   would on Unload, and closes what it shows of it (its view, its page, its logs); the list no longer has it. What
+   PocketGod kept for it (what it may use) stays, as on Remove: an app put back under the same name finds it again. */
+/* (0.0.34) The phone's motion, live, for an app that asks for it (pocketgod.on('motion', fn)): how gravity pulls in the
+   phone's own axes (in g) and how fast it turns about them (radians a second), the same on both phones, up to 30 times
+   a second, while its view is in sight (over the page, or under a sheet) and PocketGod is in front; as Sensors and
+   battery allows it (On at first). PocketGod reads the phone's motion only while one wants it (or the 3D world is the
+   background), and hands each new reading on (app.js, pgMotion). */
+const appsMotion = new Set();
+let appMotionAt = 0;
+async function appMotion(app, on) {
+  if (!on) { appsMotion.delete(app.id); tellMotion(); return { ok: true, value: false }; }
+  const may = await appMay(app, 'sensors', 'How the phone is held and turning, live, while you look at it');
+  if (!may.ok) return may;
+  appsMotion.add(app.id);
+  tellMotion();
+  return { ok: true, value: true };
+}
+function appWantsMotion() {
+  return !!(placed && appsMotion.has(placed.id) && appsNow.shown === placed.id && document.visibilityState === 'visible');
+}
+window.pgAppMotion = (r) => {
+  if (!appWantsMotion()) return;
+  const t = performance.now();
+  if (t - appMotionAt < 31) return;
+  appMotionAt = t;
+  const n = (v) => Math.round((Number(v) || 0) * 10000) / 10000;
+  const m = { gravity: [n(r[4]), n(r[5]), n(r[6])], rotation: [n(r[7]), n(r[8]), n(r[9])], at: Math.round(t) };
+  inApp(placed.id, `window.__pg&&__pg.event("motion",${JSON.stringify(m)})`);
+};
+const appsGoing = new Set();
+function appGone(id) {
+  if (appsGoing.has(id)) return;
+  appsGoing.add(id);
+  try {
+    if (appsNow.loaded.has(id) || appsNow.shown === id) appLog(id, 'info', `(PocketGod) its folder is gone (Apps/${id}/): let go`);
+    if (sheet === 'app-logs-sheet' && logsOf === id) closeSheet(true);
+    while (screens.length > 1 && ((topScreen() === 'app-info' && appInfoOf === id) || (topScreen() === 'appview' && appsNow.shown === id))) pop();
+    if (appsNow.loaded.has(id)) appUnload(id, true);
+    if (appsNow.shown === id) appsNow.shown = null;
+    delete appsNow.actions[id];
+    delete appsNow.last[id];
+  } finally {
+    appsGoing.delete(id);
+  }
+}
+/* (0.0.34) Whether the apps' folders are still there: as PocketGod comes back to the front (their folders may have
+   been changed in the Files app meanwhile), read again if any app runs or the list or an app's page shows. */
+async function appsLook() {
+  if (!native || document.visibilityState !== 'visible') return;
+  if (!appsNow.loaded.size && !appsNow.shown && topScreen() !== 'apps' && topScreen() !== 'app-info') return;
+  const r = await appsRead();
+  if (r.ok && topScreen() === 'apps') drawApps(false);
+}
+document.addEventListener('visibilitychange', () => { appsLook(); });
 function appStateWord(id) { return appsNow.shown === id && topScreen() === 'appview' ? 'Open' : appsNow.loaded.has(id) ? 'Running' : ''; }
 
 // ---- its view: made (load), shown over the page in its place, hidden, made again, let go
@@ -136,6 +193,7 @@ function appReady(id, ok, why) {
 function appUnload(id, quiet) {
   const w = appsNow.loaded.get(id);
   appsNow.loaded.delete(id);
+  if (appsMotion.delete(id)) tellMotion();
   if (appsNow.asking[id]) { appsNow.asking[id].abort(); delete appsNow.asking[id]; }
   delete appsNow.held[id];
   if (placed && placed.id === id) appHide();         // (0.0.33: its view out of sight, and the page whole, before it goes)
@@ -173,6 +231,7 @@ function placeApp() {
   cancelAnimationFrame(underSoon);
   toApps('show', { id, rect });
   placed = { id, rect };
+  tellMotion();
   clearTimeout(unholing);
   unholing = setTimeout(appUnhole, 150);              // (the hole goes once its view is over the page again)
 }
@@ -180,6 +239,7 @@ function appHide() {
   cancelAnimationFrame(underSoon);
   toApps('hide');
   placed = null;
+  tellMotion();
   appUnhole();
 }
 /* Under the page, seen through the hole: the hole first, then, two frames on (the page drawn with it), its view. */
@@ -192,6 +252,7 @@ function appUnder(id, rect) {
   s.setProperty('--hh', rect.h + 'px');
   document.documentElement.classList.add('app-under');
   placed = { id, rect };
+  tellMotion();
   cancelAnimationFrame(underSoon);
   underSoon = requestAnimationFrame(() => { underSoon = requestAnimationFrame(() => {
     underSoon = 0;
@@ -433,6 +494,8 @@ async function flushLogs() {
     const lines = logQueue[id];
     delete logQueue[id];
     if (!lines || !lines.length) continue;
+    const there = await phoneFiles('stat', { path: `Apps/${id}` });   // (0.0.34: a folder deleted isn't made again by its logs)
+    if (!there.ok || !there.dir) { logsMade.delete(id); continue; }
     if (!logsMade.has(id)) { await phoneFiles('mkdir', { path: `Apps/${id}/logs` }); logsMade.add(id); }
     await phoneFiles('write', { path: `Apps/${id}/logs/${day}.log`, text: lines.join('\n') + '\n', append: true });
   }
@@ -1011,6 +1074,7 @@ async function appAsked(id, op, a, req) {
   if (op === 'phone') return appPhone(app, String(a.what || ''), a.args && typeof a.args === 'object' ? a.args : {});
   if (op === 'apps') return appApps(app, a);
   if (op === 'permissions') return { ok: true, value: appLevels(id) };
+  if (op === 'motion') return appMotion(app, !!a.on);
   if (op === 'ask') return appAskModel(app, a, req);
   if (op === 'models') {
     const chosen = appSet(id).model || '';

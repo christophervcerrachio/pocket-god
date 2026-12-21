@@ -2,6 +2,20 @@
 
 Each version: what changed for you. Installing and updating: the [README](README.md).
 
+## 0.0.34
+
+- **A plugin you delete is gone.** Delete a plugin's folder in the phone's Files app and PocketGod lets it go: its
+  screen closes, it stops, and it leaves the Apps list. 0.0.33 kept it open and listed.
+- **Plugins feel the phone move.** A plugin can have the phone's gravity and turning, live, about 30 times a second
+  while it is on screen, the same on both phones.
+- **One base for every plugin.** PocketGod's plugin kit does what every plugin needs the same way: it asks for one
+  thing at a time and says what for, remembers a no, reads only while you look, gives agents its actions, and has
+  PocketGod's look. A plugin sent from the computer always gets the kit of the PocketGod it runs in. A starter plugin
+  shows how. [More](docs/plugin-kit.md)
+- **Your own plugins, on your phone.** A list in PocketGod's folder on the computer names plugins of yours that it
+  puts on your phone, and keeps up to date while they are there. Delete one and it stays deleted. PocketGod itself
+  comes with none. [More](docs/apps.md)
+
 ## 0.0.33
 
 - **An app stays in sight behind PocketGod's sheets.** While PocketGod's picker, an app's alert or a question asked for

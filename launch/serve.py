@@ -23,6 +23,8 @@ phone's way to this computer over Tailscale, and nothing else (no page here, no 
        /phone/next, /phone/answer   the phone takes the agents' requests for it, and answers (phone.py): its files,
                           its shell, and (0.0.25) its location, sensors, web requests, camera, microphone,
                           notifications, links and files opened, each agent held to what it may use there.
+                          (0.0.34) When the phone asks, the plugins this install puts on it by default go too
+                          (plugins.json in its folder, if made: phone.py's seed).
        /phone-tools/call  (each fenced agent's own key, not the phone's) agents in the fence ask the phone.
        /ping              (no key needed) PocketGod's version, and whether the key sent is right.
        /pair              (0.0.18; no key needed: a pairing code instead) the phone key, for a code from the QR
@@ -35,7 +37,8 @@ phone's way to this computer over Tailscale, and nothing else (no page here, no 
      doesn't), a QR code to pair a phone by scanning it (0.0.18: qr.py; a pocketgod://pair link with this computer's
      address and a pairing code), the fence, and what the phone asks for.
 
-Its folder (its keys in keys\\, pocket-god.json, agents.json; labelled so the fence can't read anything in it):
+Its folder (its keys in keys\\, pocket-god.json, agents.json, and plugins.json with plugins-put.json if made; labelled so
+the fence can't read anything in it):
 POCKET_GOD_STATE when set; else runtime\\state\\pocket-god in the nearest folder above it that has a runtime\\state
 folder (a workspace that keeps its tools' state there); else ~/.pocket-god. In the window: "pair" shows a new QR code to
 pair a phone; "new key" makes a new phone key; "keys" shows the keys made for endpoints again; "find" looks for model
@@ -140,6 +143,8 @@ class Desk:
         self.pair_misses = []                # (when wrong pairing codes came, the last 10 minutes)
         self.told = set()
         self.phone = Phone()
+        self.seed_tried = 0.0                # (0.0.34: when the plugins this install puts on the phone were last looked at)
+        self.seeding = threading.Lock()
         self.tools_keys = {}                 # fenced agent id -> the key for its phone tools (0.0.25: one each, so the
                                              # door knows who asks; made at each start, kept here)
         self.fence = Fence(self.settings, self.folder, say, ports=self.fence_ports)
@@ -195,6 +200,25 @@ class Desk:
     def tools_key(self, ident):
         """The key a fenced agent's phone tools give the door: its own, so the door knows which agent asks."""
         return self.tools_keys.setdefault(ident, secrets.token_hex(24))
+
+    def seed_plugins(self):
+        """(0.0.34) The plugins this install puts on the phone by default (plugins.json in its own folder: phone.py's
+        seed), looked at when the phone asks for work, at most every 5 minutes, out of the phone's way."""
+        if time.time() - self.seed_tried < 300 or not os.path.isfile(os.path.join(self.folder, phonefiles.SEED_FILE)):
+            return
+        self.seed_tried = time.time()
+
+        def go():
+            if not self.seeding.acquire(blocking=False):
+                return                          # (still putting them there from the last look)
+            try:
+                time.sleep(1)                   # (the phone's poll first: it is open once it asks)
+                for ident, ok, text in phonefiles.seed(lambda tool, args: self.phone.call(
+                        tool, args, who=phonefiles.SEED_WHO, levels=phonefiles.SEED_LEVELS), self.folder):
+                    say(f'Put on the phone by default: {ident}: {"done" if ok else (text.splitlines() or [""])[0]}')
+            finally:
+                self.seeding.release()
+        threading.Thread(target=go, daemon=True).start()
 
     def phone_call(self, who, tool, args, stop=None):
         """A request to the phone from one of the agents (who: {'id', 'name'}), held to what it may do there
@@ -521,6 +545,7 @@ class Desk:
         if m:
             return self.pass_on(h, method, m.group(1), m.group(2) or '/', query, body)
         if path == '/phone/next' and method == 'GET':
+            self.seed_plugins()
             req = self.phone.next(25)
             return h.send_json(200, req) if req else h.send_json(200, {'none': True})
         if path == '/phone/answer' and method == 'POST':

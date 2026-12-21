@@ -32,7 +32,8 @@ iPhone or Android                         the computer (over Tailscale)
 | [fence.md](fence.md) | The fence: every agent's work at low trust with a write-restricted token, its proof at each start, agents run inside it |
 | [phone-files.md](phone-files.md) | Your phone for the agents: its files, what each agent may use (Off, Ask or On), the phone itself (where it is, its sensors, a web request, a photo, a recording, a notification, opening), how a request travels, iPhone and Android |
 | [phone-shell.md](phone-shell.md) | The terminal built into PocketGod: its folders, its commands, what it may do, its limits, the Terminal screen |
-| [apps.md](apps.md) | Apps housed in PocketGod: the format, how each runs in its own view, all an app has (`window.pocketgod`), what it may use, its logs, the agents' tools for apps |
+| [apps.md](apps.md) | Apps housed in PocketGod: the format, how each runs in its own view, all an app has (`window.pocketgod`), what it may use, its logs, the agents' tools for apps, the plugins an install puts on the phone by default |
+| [plugin-kit.md](plugin-kit.md) | PocketGod's plugin kit, the base every plugin is made on: how each gets it, its script and its look, a starter plugin |
 | [app.md](app.md) | The app: the iPhone shell, the screens, chats with agents and models, what is kept on the phone |
 | [android.md](android.md) | The Android app: what it does, installing it, how it is built, its key |
 | [building.md](building.md) | Building the page, the iPhone app and the Android app from source |

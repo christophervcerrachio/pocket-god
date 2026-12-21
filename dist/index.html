@@ -2102,7 +2102,7 @@ body.sheet-up .screen *, body.sheet-up .screen *::before, body.sheet-up .screen 
       <p class="foot" id="phone-files-foot"></p>
       <h2 class="section">About</h2>
       <div class="group">
-        <div class="row"><span>PocketGod</span><span id="version" class="value">0.0.33</span></div>
+        <div class="row"><span>PocketGod</span><span id="version" class="value">0.0.34</span></div>
         <div class="row"><span>On the computer</span><span id="desk-version" class="value">-</span></div>
         <div class="row" id="built-row" hidden><span>Built for</span><span id="built-for" class="value"></span></div>
       </div>
@@ -9589,7 +9589,7 @@ function baseOf(address) {
    runs or the computer is out of reach; its heart glows while a model is starting or
    working, and it flares once when one is ready. Where WebGL is missing, a still gradient stands in. */
 const MOTION = { latest: null, take: null };       // (readings that came before the scene was made: the newest one)
-window.pgMotion = (...r) => { MOTION.latest = r; if (MOTION.take) MOTION.take(); };
+window.pgMotion = (...r) => { MOTION.latest = r; if (MOTION.take) MOTION.take(); if (window.pgAppMotion) pgAppMotion(r); };
 const TILT = {
   dead: 0.06,            // radians (about 3.5 degrees): tilted less than this, as good as level
   soft: 0.14,            // radians: from dead to this, the spin comes in gently (its rate rising from nothing)
@@ -9915,7 +9915,15 @@ function backColours() {
   st.style.setProperty('--still-h', c.heart);
   st.style.setProperty('--still-pic', c.pic ? `url("${c.pic}")` : 'none');
 }
-function tellMotion() { if (native) { try { native.postMessage({ motion: live3d() }); } catch { /* not there */ } } }
+/* The phone's motion read while the 3D world is the background, or (0.0.34) while an app in sight asked for it
+   (pocketgod.on('motion'): apps.js, appWantsMotion); told only when that changes. */
+let motionTold = null;
+function tellMotion() {
+  const want = live3d() || (typeof appWantsMotion === 'function' && appWantsMotion());
+  if (!native || want === motionTold) return;
+  motionTold = want;
+  try { native.postMessage({ motion: want }); } catch { /* not there */ }
+}
 function applyBack() {
   const still = !live3d();
   if (POWER.on !== (BACK === 'rest')) { POWER.on = BACK === 'rest'; powerChanged(); }
@@ -10341,7 +10349,7 @@ function pop() {
   if (id === 'appview' && typeof appEvent === 'function' && appsNow.shown) appEvent(appsNow.shown, 'hide');
   if (typeof appsMoved === 'function') appsMoved();
   if (topScreen() === 'appview' && typeof appEvent === 'function' && appsNow.shown) appEvent(appsNow.shown, 'show');
-  if (topScreen() === 'apps' && typeof drawApps === 'function') drawApps(false);
+  if (topScreen() === 'apps' && typeof drawApps === 'function') drawApps(true);     // (0.0.34: read again: one may be gone)
   if (topScreen() === 'chats') drawChats();
   if (topScreen() === 'settings') drawSettings();
   if (topScreen() === 'endpoints') drawEndpoints();
@@ -14823,7 +14831,13 @@ BOOT.done();                                    // (started: guard.js tells the 
  *   pocketgod.permissions()            what it may use: {files: 'on', location: 'ask', ...}
  *   pocketgod.action(name, about, fn)  something agents and other apps may do in it (phone_app_do {call: name, args};
  *                                      pocketgod.apps.call); fn(args) may return a value (or a promise of one)
- *   pocketgod.on(event, fn)            'show' and 'hide' (its view, as you go to and from it)
+ *   pocketgod.on(event, fn)            'show' and 'hide' (its view, as you go to and from it); 'motion' (0.0.34): the
+ *                                      phone's motion, live, up to 30 times a second while its view is in sight:
+ *                                      fn({gravity: [x, y, z] in g, rotation: [x, y, z] in radians a second, at}), in
+ *                                      the phone's own axes (x across its screen, y up it, z out of it), the same on
+ *                                      both phones; as Sensors and battery allows (On at first)
+ *   pocketgod.off(event, fn)           that one no longer called (the last for 'motion': PocketGod stops reading it)
+ *   pocketgod.motion(fn)               on('motion', fn), and a promise: true once it comes, refused if it may not
  *   pocketgod.log(...)  pocketgod.close()
  *
  * What it says goes to its logs (logs/<yyyy-mm-dd>.log in its folder): console.log, info, warn, error and debug, each
@@ -14907,6 +14921,7 @@ BOOT.done();                                    // (started: guard.js tells the 
   /* ---- what PocketGod sends it */
   const handlers = {};
   const actions = new Map();
+  let motionAsked = null;
   const asData = (v) => { try { return v === undefined ? null : JSON.parse(JSON.stringify(v)); } catch (e) { return shown(v); } };
   let refs = [];
   window.__pg = Object.freeze({
@@ -15326,7 +15341,24 @@ BOOT.done();                                    // (started: guard.js tells the 
       actions.set(String(name), { about: clean(about, 160), fn });
       send({ op: 'actions', args: { list: Array.from(actions, ([n, a]) => ({ name: n, about: a.about })) } });
     },
-    on(name, fn) { (handlers[name] = handlers[name] || []).push(fn); },
+    on(name, fn) {
+      if (typeof fn !== 'function') return;
+      const first = !(handlers[name] || []).length;
+      (handlers[name] = handlers[name] || []).push(fn);
+      if (name === 'motion' && first) {
+        motionAsked = ask('motion', { on: true });
+        motionAsked.catch((e) => line('warn', `PocketGod gives it no motion: ${e.message}`));
+      }
+    },
+    off(name, fn) {
+      const was = handlers[name] || [];
+      handlers[name] = was.filter((f) => f !== fn);
+      if (name === 'motion' && was.length && !handlers[name].length) { motionAsked = null; ask('motion', { on: false }).catch(() => null); }
+    },
+    motion(fn) {
+      window.pocketgod.on('motion', fn);
+      return motionAsked || Promise.resolve(true);
+    },
     log: function () { console.log.apply(console, arguments); },
     close: () => ask('close'),
   });
@@ -15439,8 +15471,65 @@ async function appsRead() {
   for (const e of (a.entries || []).slice(0, 200)) if (e.dir && APP_ID.test(e.name)) out.push(await appRead(e.name));
   out.sort((x, y) => x.name.localeCompare(y.name));
   appsNow.list = out;
+  const there = new Set(out.map((x) => x.id));
+  for (const id of [...appsNow.loaded.keys()].concat(appsNow.shown ? [appsNow.shown] : [])) if (!there.has(id)) appGone(id);
   return { ok: true, apps: out };
 }
+/* (0.0.34) Its folder is gone (deleted in the phone's Files app, or by anything else): PocketGod lets it go, as it
+   would on Unload, and closes what it shows of it (its view, its page, its logs); the list no longer has it. What
+   PocketGod kept for it (what it may use) stays, as on Remove: an app put back under the same name finds it again. */
+/* (0.0.34) The phone's motion, live, for an app that asks for it (pocketgod.on('motion', fn)): how gravity pulls in the
+   phone's own axes (in g) and how fast it turns about them (radians a second), the same on both phones, up to 30 times
+   a second, while its view is in sight (over the page, or under a sheet) and PocketGod is in front; as Sensors and
+   battery allows it (On at first). PocketGod reads the phone's motion only while one wants it (or the 3D world is the
+   background), and hands each new reading on (app.js, pgMotion). */
+const appsMotion = new Set();
+let appMotionAt = 0;
+async function appMotion(app, on) {
+  if (!on) { appsMotion.delete(app.id); tellMotion(); return { ok: true, value: false }; }
+  const may = await appMay(app, 'sensors', 'How the phone is held and turning, live, while you look at it');
+  if (!may.ok) return may;
+  appsMotion.add(app.id);
+  tellMotion();
+  return { ok: true, value: true };
+}
+function appWantsMotion() {
+  return !!(placed && appsMotion.has(placed.id) && appsNow.shown === placed.id && document.visibilityState === 'visible');
+}
+window.pgAppMotion = (r) => {
+  if (!appWantsMotion()) return;
+  const t = performance.now();
+  if (t - appMotionAt < 31) return;
+  appMotionAt = t;
+  const n = (v) => Math.round((Number(v) || 0) * 10000) / 10000;
+  const m = { gravity: [n(r[4]), n(r[5]), n(r[6])], rotation: [n(r[7]), n(r[8]), n(r[9])], at: Math.round(t) };
+  inApp(placed.id, `window.__pg&&__pg.event("motion",${JSON.stringify(m)})`);
+};
+const appsGoing = new Set();
+function appGone(id) {
+  if (appsGoing.has(id)) return;
+  appsGoing.add(id);
+  try {
+    if (appsNow.loaded.has(id) || appsNow.shown === id) appLog(id, 'info', `(PocketGod) its folder is gone (Apps/${id}/): let go`);
+    if (sheet === 'app-logs-sheet' && logsOf === id) closeSheet(true);
+    while (screens.length > 1 && ((topScreen() === 'app-info' && appInfoOf === id) || (topScreen() === 'appview' && appsNow.shown === id))) pop();
+    if (appsNow.loaded.has(id)) appUnload(id, true);
+    if (appsNow.shown === id) appsNow.shown = null;
+    delete appsNow.actions[id];
+    delete appsNow.last[id];
+  } finally {
+    appsGoing.delete(id);
+  }
+}
+/* (0.0.34) Whether the apps' folders are still there: as PocketGod comes back to the front (their folders may have
+   been changed in the Files app meanwhile), read again if any app runs or the list or an app's page shows. */
+async function appsLook() {
+  if (!native || document.visibilityState !== 'visible') return;
+  if (!appsNow.loaded.size && !appsNow.shown && topScreen() !== 'apps' && topScreen() !== 'app-info') return;
+  const r = await appsRead();
+  if (r.ok && topScreen() === 'apps') drawApps(false);
+}
+document.addEventListener('visibilitychange', () => { appsLook(); });
 function appStateWord(id) { return appsNow.shown === id && topScreen() === 'appview' ? 'Open' : appsNow.loaded.has(id) ? 'Running' : ''; }
 
 // ---- its view: made (load), shown over the page in its place, hidden, made again, let go
@@ -15481,6 +15570,7 @@ function appReady(id, ok, why) {
 function appUnload(id, quiet) {
   const w = appsNow.loaded.get(id);
   appsNow.loaded.delete(id);
+  if (appsMotion.delete(id)) tellMotion();
   if (appsNow.asking[id]) { appsNow.asking[id].abort(); delete appsNow.asking[id]; }
   delete appsNow.held[id];
   if (placed && placed.id === id) appHide();         // (0.0.33: its view out of sight, and the page whole, before it goes)
@@ -15518,6 +15608,7 @@ function placeApp() {
   cancelAnimationFrame(underSoon);
   toApps('show', { id, rect });
   placed = { id, rect };
+  tellMotion();
   clearTimeout(unholing);
   unholing = setTimeout(appUnhole, 150);              // (the hole goes once its view is over the page again)
 }
@@ -15525,6 +15616,7 @@ function appHide() {
   cancelAnimationFrame(underSoon);
   toApps('hide');
   placed = null;
+  tellMotion();
   appUnhole();
 }
 /* Under the page, seen through the hole: the hole first, then, two frames on (the page drawn with it), its view. */
@@ -15537,6 +15629,7 @@ function appUnder(id, rect) {
   s.setProperty('--hh', rect.h + 'px');
   document.documentElement.classList.add('app-under');
   placed = { id, rect };
+  tellMotion();
   cancelAnimationFrame(underSoon);
   underSoon = requestAnimationFrame(() => { underSoon = requestAnimationFrame(() => {
     underSoon = 0;
@@ -15778,6 +15871,8 @@ async function flushLogs() {
     const lines = logQueue[id];
     delete logQueue[id];
     if (!lines || !lines.length) continue;
+    const there = await phoneFiles('stat', { path: `Apps/${id}` });   // (0.0.34: a folder deleted isn't made again by its logs)
+    if (!there.ok || !there.dir) { logsMade.delete(id); continue; }
     if (!logsMade.has(id)) { await phoneFiles('mkdir', { path: `Apps/${id}/logs` }); logsMade.add(id); }
     await phoneFiles('write', { path: `Apps/${id}/logs/${day}.log`, text: lines.join('\n') + '\n', append: true });
   }
@@ -16356,6 +16451,7 @@ async function appAsked(id, op, a, req) {
   if (op === 'phone') return appPhone(app, String(a.what || ''), a.args && typeof a.args === 'object' ? a.args : {});
   if (op === 'apps') return appApps(app, a);
   if (op === 'permissions') return { ok: true, value: appLevels(id) };
+  if (op === 'motion') return appMotion(app, !!a.on);
   if (op === 'ask') return appAskModel(app, a, req);
   if (op === 'models') {
     const chosen = appSet(id).model || '';

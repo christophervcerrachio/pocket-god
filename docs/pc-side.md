@@ -70,6 +70,9 @@ says "no model is running", not "isn't answering".
 - `fence.json`: the fence's grants, made once (`fence.md`).
 - `fence-admin.cmd`, `fence-admin.done` (0.0.10): what only an administrator may do for the fence, written when
   Windows refused PocketGod, and the mark it leaves when run (`fence.md`).
+- `plugins.json` (0.0.34, only if you make it): the plugins this install puts on the phone by default, each a folder
+  on this computer; `plugins-put.json`, beside it, what was put, so one deleted on the phone stays deleted
+  (`apps.md`, Plugins an install puts on the phone by default). PocketGod makes neither list itself.
 
 None of it is in a build, so a new one, its setup and its `play.cmd` take it as it is: the chats of PocketGod's own
 agent go on from one version to the next. A fenced agent keeps its own chats in its home in the work folder, which

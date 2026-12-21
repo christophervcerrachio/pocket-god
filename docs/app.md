@@ -198,6 +198,35 @@ own notice, and with no crash or memory report on the phone. Nothing the page us
   file went in the message as `[File: <name>]` and its text in a fenced block. 0.0.17: any kind, size and number
   (below, "What goes with a message").
 
+## In 0.0.34
+
+What the owner asked on 20 Dec at 18:37 (an app of his made a plugin, saved as PocketGod saves plugins; a plugin
+deleted disappears from PocketGod), at 19:53 (every plugin on one base, PocketGod's, and the making of plugins written
+down as a skill) and at 20:11 (a plugin of his on his own install only, never in the public repository), and what a
+plugin that reads the phone's radios and motion needs of PocketGod.
+
+- **A plugin deleted disappears** (`src/apps.js`: `appsRead` lets go of any loaded or shown app whose folder is gone,
+  `appGone`; `appsLook` reads the list again when PocketGod comes back in front; `flushLogs` looks before it writes):
+  delete a plugin's folder in the phone's Files app and, back in PocketGod, its screen closes to the Apps list, it is
+  unloaded and unlisted, and its logs say why. Before, it stayed open, running and listed, and writing its logs made
+  its folder again.
+- **Live motion for plugins** (`src/app-bridge.js`: `pocketgod.on('motion')`, `off`, `motion`; `src/apps.js`:
+  `appMotion`, `pgAppMotion`; `src/app.js`: `tellMotion`): the phone's gravity and rotation handed on about 30 times a
+  second while the plugin is in sight, as Sensors and battery allows; the phone reads its motion while a plugin wants
+  it, even with a still background. Both phones the same (gravity in g, rotation in radians a second, the phone's own
+  axes). A plugin finding which way a radio is, as you turn with the phone, uses it.
+- **PocketGod's plugin kit** (`plugin-kit/`, `plugin-kit.md`): the base every plugin is made on (its sources asked
+  about one at a time with a line saying what for, refusals remembered with Ask again, reading only while seen,
+  drawing once a frame, its actions for agents and the `sources` every plugin has, its store and files, the words for
+  numbers and times, the look), and a starter plugin. `phone_app_install` sends this PocketGod's own kit with any plugin
+  made on it (`launch/phone.py`, `kit_files`), so every plugin runs the kit of the PocketGod it runs in.
+- **Plugins an install puts on the phone by default** (`launch/phone.py`, `seed`; `launch/serve.py`, `seed_plugins`;
+  `apps.md`, Plugins an install puts on the phone by default): a list in PocketGod's own folder on the computer,
+  `plugins.json`, names plugins of that install, each a folder there; the computer puts each on the phone when the
+  phone asks for work, as `phone_app_install` would, and keeps what it put in `plugins-put.json`, so one deleted on
+  the phone stays deleted and another version in its folder replaces the one still there. PocketGod itself names
+  none: as built, it puts nothing on the phone.
+
 ## In 0.0.33
 
 What 0.0.32 left for next: an app kept in sight behind PocketGod's sheets, the faces of an app's fields, and the front

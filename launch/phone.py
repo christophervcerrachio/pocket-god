@@ -16,6 +16,7 @@ only.
 """
 
 import base64
+import json
 import os
 import re
 import threading
@@ -153,7 +154,8 @@ TOOL_INFO = {
         'app.json, index.html and the rest); id, its name in Apps (a-z, 0-9 and -; left out: the folder\'s own name). '
         "Every file in it is sent (not those whose names start with a dot, nor node_modules; 500 files and 50 MB at "
         "most); what the app was made of before goes to PocketGod's Trash on the phone, what it kept (data/) and its "
-        'logs (logs/) stay. A running app starts again from its new files.', {'from': 'string', 'id': 'string?'}),
+        'logs (logs/) stay. A running app starts again from its new files. A plugin made on PocketGod\'s plugin kit (its '
+        'kit/ folder, docs/plugin-kit.md) gets this PocketGod\'s own kit in kit/.', {'from': 'string', 'id': 'string?'}),
     'phone_app_look': (
         "What one of the apps PocketGod houses shows now (it is started, out of sight, when it isn't running): its "
         'title and size, then each thing on its screen as a line (headings, text, pictures), the ones that can be '
@@ -203,6 +205,27 @@ APP_ID = re.compile(r'^[a-z0-9][a-z0-9-]{0,39}$')
 INSTALL_MOST = 500                    # files in one app sent from the computer
 INSTALL_BYTES = 50 * 1024 * 1024      # and their bytes, all told
 INSTALL_SKIP = {'node_modules', '__pycache__'}
+KIT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'plugin-kit')
+KIT_FILES = ('pocketgod-kit.js', 'pocketgod-kit.css')
+
+
+def kit_files(files):
+    """(0.0.34) A plugin made on PocketGod's plugin kit (a kit/ folder, or a page that loads kit/pocketgod-kit.*) is sent
+    with this PocketGod's own kit in kit/, in place of whatever copy it has: every plugin runs the kit of the PocketGod it
+    runs in (docs/plugin-kit.md). [(full path, relative path)] and whether the kit was put in."""
+    def loads_kit(full, rel):
+        if not rel.lower().endswith(('.html', '.htm')):
+            return False
+        try:
+            return 'kit/pocketgod-kit.' in open(full, encoding='utf-8', errors='replace').read()
+        except OSError:
+            return False
+    wanted = any(rel.startswith('kit/') for _, rel in files) or any(loads_kit(f, r) for f, r in files)
+    ours = [(os.path.join(KIT, n), 'kit/' + n) for n in KIT_FILES if os.path.isfile(os.path.join(KIT, n))]
+    if not wanted or len(ours) != len(KIT_FILES):
+        return files, False
+    keep = [(f, r) for f, r in files if r not in {'kit/' + n for n in KIT_FILES}]
+    return keep + ours, True
 
 
 def app_id_of(given, folder):
@@ -246,15 +269,19 @@ def install(call, folder, given_id=None, readable=None, stop=None):
                                f'{INSTALL_BYTES // (1024 * 1024)} MB at most (leave out what it doesn\'t need).')
     if not files:
         return False, f'Nothing to send: {folder} is empty.'
+    files, kitted = kit_files(files)
+    kit_paths = {os.path.join(KIT, n) for n in KIT_FILES}
     note = '' if any(rel == 'app.json' for _, rel in files) else ('\n(It has no app.json: its name on the phone is '
                                                                     'its id until it has one.)')
+    if kitted:
+        note += '\n(PocketGod\'s plugin kit went with it, in kit/: this PocketGod\'s own.)'
     ok, text = call('phone_app', {'id': ident, 'action': 'begin'})
     if not ok:
         return False, text
     for full, rel in files:
         if stop is not None and stop.is_set():
             return False, 'Stopped.'
-        if readable:
+        if readable and full not in kit_paths:          # (the kit is PocketGod's own: no agent's rules on reading it)
             try:
                 full = readable(full)
             except PermissionError as e:
@@ -264,6 +291,69 @@ def install(call, folder, given_id=None, readable=None, stop=None):
             return False, f'{rel}: {text}'
     ok, text = call('phone_app', {'id': ident, 'action': 'install'})
     return ok, (text + note) if ok else text
+
+
+SEED_FILE = 'plugins.json'          # (0.0.34) in PocketGod's own folder on this computer: the plugins it puts on the phone
+SEED_PUT = 'plugins-put.json'        # what it has put there already
+SEED_WHO = {'id': 'pocketgod', 'name': 'PocketGod'}
+SEED_LEVELS = {'files': 'on', 'apps': 'on'}
+
+
+def seed(call, folder, now=None):
+    """[(id, ok, text)]: (0.0.34) the plugins this install puts on the phone by default. PocketGod's own folder on this
+    computer (where its keys and settings are) may hold plugins.json, {"plugins": [{"id": "<id>", "from": "<a plugin's
+    folder on this computer>"}]}. Each one listed is put on the phone as phone_app_install puts one (the kit with it):
+    once, and again whenever its folder has another version while it is still on the phone (its data/ and logs/ kept).
+    One the phone had already, put there some other way, is left as it is, then and after ("there": true); one
+    deleted on the phone stays deleted. plugins-put.json, beside it, keeps what was put ({id: {version, at}}; "left":
+    a version passed over, as it was deleted). The phone is asked only when a listed folder has a version not yet seen. Nothing names any plugin but
+    that file: a PocketGod without one puts nothing. call(tool, args): the phone's tools, as PocketGod itself
+    (SEED_WHO)."""
+    try:
+        plan = json.load(open(os.path.join(folder, SEED_FILE), encoding='utf-8-sig')).get('plugins') or []
+    except (OSError, ValueError, AttributeError):
+        return []
+    try:
+        put = json.load(open(os.path.join(folder, SEED_PUT), encoding='utf-8'))
+        put = put if isinstance(put, dict) else {}
+    except (OSError, ValueError):
+        put = {}
+    out, there = [], None
+    when = now or time.strftime('%Y-%m-%d %H:%M')
+    for p in plan if isinstance(plan, list) else []:
+        p = p if isinstance(p, dict) else {}
+        src = os.path.expanduser(str(p.get('from') or '').strip())
+        ident = app_id_of(p.get('id'), src) if src else None
+        if not ident or not os.path.isfile(os.path.join(src, 'app.json')):
+            continue
+        try:
+            ver = str(json.load(open(os.path.join(src, 'app.json'), encoding='utf-8-sig')).get('version') or '')
+        except (OSError, ValueError, AttributeError):
+            ver = ''
+        rec = put.get(ident) if isinstance(put.get(ident), dict) else None
+        if rec is not None and (rec.get('there') or ver in (rec.get('version'), rec.get('left'))):
+            continue                                # (put already, and nothing new in its folder; or never ours)
+        if there is None:
+            ok, text = call('phone_list_files', {'path': 'Apps'})
+            if not ok:
+                return out                          # (the phone not reachable: tried again later)
+            there = {line[:-1] for line in text.splitlines() if line.endswith('/')}
+        if rec is None and ident in there:          # (on the phone already, put there some other way: left as it is)
+            put[ident] = {'version': ver, 'at': when, 'there': True}
+        elif rec is not None and ident not in there:
+            rec['left'] = ver                       # (deleted on the phone: it stays deleted)
+        else:                                       # (new here, or another version of one still on the phone)
+            ok, text = install(call, src, ident)
+            out.append((ident, ok, text))
+            if not ok:
+                continue
+            put[ident] = {'version': ver, 'at': when}
+        try:
+            with open(os.path.join(folder, SEED_PUT), 'w', encoding='utf-8') as f:
+                json.dump(put, f, indent=1)
+        except OSError:
+            pass
+    return out
 
 
 def send(call, src, given, stop=None):
