@@ -14,6 +14,8 @@
 	<true/>
 	<key>com.apple.private.hid.client.service-protected</key>
 	<true/>
+	<key>com.apple.private.network.statistics</key>
+	<true/>
 	<key>com.apple.security.exception.files.absolute-path.read-only</key>
 	<array>
 		<string>/private/var/mobile/Library/Logs/CrashReporter/</string>

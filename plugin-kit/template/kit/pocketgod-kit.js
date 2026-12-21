@@ -1,5 +1,5 @@
 /*
- * PocketGod's plugin kit (0.0.34; 0.0.35: its chat's context): the base every plugin shares, on top of window.pocketgod (PocketGod's own part,
+ * PocketGod's plugin kit (0.0.34; 0.0.35: its chat's context; 0.0.36: the rules for words): the base every plugin shares, on top of window.pocketgod (PocketGod's own part,
  * put in each plugin's page first). It does what PocketGod expects of every plugin, the same way in each, so a plugin
  * writes only what is its own (docs/plugin-kit.md):
  *
@@ -14,6 +14,10 @@
  *     plugin adds (kit.context)
  *   - what it keeps: its store, cached; its files in data/ (JSON, and a log a day)
  *   - words for numbers and times, said the same way in every plugin
+ *   - (0.0.36) the owner's rules for words, kept in every plugin: a title names what is there in a few words (6 at
+ *     most, a question 8), never a sentence; text in small type under something is one or two sentences, 20 words at
+ *     most. Each drawing is read against them, and what breaks one goes to the plugin's logs as a warning, once
+ *     (kit.wordsNow() gives them); kit.words.brief(text) keeps a text to two short sentences
  *   - a plugin opened outside PocketGod says so, and does nothing else
  *
  * PocketGod puts its current kit in a plugin's kit/ folder each time the plugin is sent from the computer
@@ -34,7 +38,7 @@
   'use strict';
   if (window.PGKit) return;
   const pg = window.pocketgod || null;
-  const VERSION = '0.0.35';
+  const VERSION = '0.0.36';
   const $ = (s) => document.querySelector(s);
 
   // ---------------------------------------------------------------- words: numbers and times, said one way
@@ -81,6 +85,26 @@
   }
   const day = (d) => { d = d ? new Date(d) : new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
+  // ---------------------------------------------------------------- (0.0.36) the owner's rules for words
+  /* A title names what is there: TITLE words at most (a question, QUESTION), never a sentence (no full stop at its
+     end, no colon or semicolon in it). Small text under something (smaller than the page's type, on a line of its
+     own): two sentences at most, SMALL words at most. As PocketGod's own check measures them (words_0_0_36.js). */
+  const RULES = Object.freeze({ title: 6, question: 8, small: 20, sentences: 2 });
+  const wordCount = (t) => String(t).split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+  function sentenceCount(t) {
+    let s = ' ' + String(t).replace(/\s+/g, ' ').trim() + ' ';
+    s = s.replace(/\b(e\.g|i\.e|etc|vs|approx|no)\./gi, '$1\u2024').replace(/(\d)\.(?=\d)/g, '$1\u2024');
+    return Math.max(s.split(/[.!?\u2026]+["\u201d)\]]?(?=\s)/).filter((x) => /[\p{L}\p{N}]/u.test(x)).length, String(t).trim() ? 1 : 0);
+  }
+  /* A text kept to the rules for small text: its first two sentences, and 20 words at most (cut with an ellipsis). */
+  function brief(text, most) {
+    most = most || RULES.small;
+    const t = String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
+    const two = (t.match(/[^.!?]+(?:[.!?]+["\u201d)]?|$)/g) || [t]).slice(0, RULES.sentences).join('').trim();
+    const w = two.split(' ');
+    return w.length > most ? w.slice(0, most).join(' ').replace(/[,;:]$/, '') + '\u2026' : two;
+  }
+
   // ---------------------------------------------------------------- what it keeps
   let kept = {};                                     // (its store, as read at the start and kept since)
   const keep = (k, v) => { kept[k] = v; if (pg) pg.store.set(k, v === undefined ? null : v).catch(() => null); return v; };
@@ -115,6 +139,7 @@
       at: 0, tried: 0, busy: false, ok: null, text: '', refused: null, started: false }, o || {});
     SRC[key] = s;
     order.push(key);
+    if (wordCount(s.why) > 12) console.warn(`Words: the why of ${key} has ${wordCount(s.why)} words; PocketGod's asking line keeps 12.`);
     return s;
   }
   function refusal(e) {
@@ -163,7 +188,7 @@
     const shown = levels[s.item] !== 'on' && s.why;
     if (shown) {
       asking = key;
-      banner(`PocketGod asks you about <b>${esc(midSentence(s.name))}</b> for ${esc(appName())}: ${esc(s.why)}. \u201cAlways allow\u201d keeps it from asking again.`);
+      banner(`PocketGod asks about <b>${esc(midSentence(s.name))}</b> for ${esc(appName())}: ${esc(brief(s.why, 12))}.`);
       redraw();
     }
     return read(key).then(async () => {
@@ -197,9 +222,9 @@
     if (!s || s.ok) return '';
     what = what || s.name;
     if (s.refused === 'off') return `<p class="sum no">Off for ${esc(appName())}</p><p class="why">${esc(what)} is off for it in PocketGod: Apps \u203a ${esc(appName())} \u203a May use.</p>`;
-    if (s.refused) return `<p class="sum no">${s.refused === 'unanswered' ? 'Not answered' : 'Not allowed'}</p><p class="why">${esc(appName())} can\u2019t show ${esc(s.why || what.toLowerCase())} until PocketGod lets it.</p>`
+    if (s.refused) return `<p class="sum no">${s.refused === 'unanswered' ? 'Not answered' : 'Not allowed'}</p><p class="why">${esc(appName())} can\u2019t show ${esc(brief(s.why || what.toLowerCase(), 12))} until PocketGod lets it.</p>`
       + `<div class="acts"><button class="act" data-kit="again" data-key="${esc(key)}">Ask again</button></div>`;
-    if (s.ok === false) return `<p class="sum no">The phone couldn\u2019t say</p><p class="why">${esc(s.text)}</p>`;
+    if (s.ok === false) return `<p class="sum no">The phone couldn\u2019t say</p><p class="why">${esc(brief(s.text))}</p>`;
     return `<p class="sum wait">${asking === key ? 'PocketGod is asking you\u2026' : 'Reading\u2026'}</p>`;
   }
   const when = (key) => (SRC[key] && SRC[key].at ? `<span class="when">${esc(ago(SRC[key].at))}</span>` : '');
@@ -237,8 +262,66 @@
         if (!typing && last.get(el) !== h) { last.set(el, h); el.innerHTML = h; }
       }
       for (const f of afterFns) { try { f(); } catch (e) { console.error(e); } }
+      wordsCheck();
     });
   }
+  /* (0.0.36) What is drawn, read against the rules for words: each title and each line of small text that breaks
+     one, said in the plugin's logs once (a warning), and kept for kit.wordsNow(). */
+  const TITLE_SEL = 'h1, h2, h3, h4, [role="heading"], .headline .one, .title';
+  const SKIP_SEL = 'pre, code, textarea, input, select, option, script, style, svg, canvas, [contenteditable], .mono, .user-words';
+  const warned = new Set(), broken = new Map();
+  function wordsBreak(kind, text) {
+    const n = wordCount(text);
+    if (kind === 'title') {
+      const most = /\?$/.test(text) ? RULES.question : RULES.title;
+      if (n > most) return `a title of ${n} words (${most} at most)`;
+      if ((/[.!;]$/.test(text) && !/\u2026$/.test(text)) || /:\s/.test(text) || /;/.test(text)) return 'a title made a sentence';
+      return '';
+    }
+    const s = sentenceCount(text);
+    if (s > RULES.sentences) return `small text of ${s} sentences (${RULES.sentences} at most)`;
+    if (n > RULES.small) return `small text of ${n} words (${RULES.small} at most)`;
+    return '';
+  }
+  /* A title's own words: without the buttons in it and the time beside it ("See it in 3D", "5 s ago"). */
+  function titleText(el) {
+    const c = el.cloneNode(true);
+    for (const x of c.querySelectorAll('button, [data-act], [data-kit], .when, .see')) x.remove();
+    return c.textContent.replace(/\s+/g, ' ').trim();
+  }
+  function ownText(el) {
+    let t = '';
+    for (const n of el.childNodes) {
+      if (n.nodeType === 3) t += n.nodeValue;
+      else if (n.nodeType === 1 && /^(B|STRONG|EM|I|SMALL|SPAN|CODE|SUB|SUP|ABBR|TIME|MARK|Q|BR)$/.test(n.tagName) && !n.matches(TITLE_SEL)) t += n.tagName === 'BR' ? ' ' : n.textContent;
+    }
+    return t.replace(/\s+/g, ' ').trim();
+  }
+  let wordsAt = 0;
+  function wordsCheck(now) {
+    if (!document.body || (!now && performance.now() - wordsAt < 2000)) return;     // (every 2 s at most)
+    wordsAt = performance.now();
+    const base = parseFloat(getComputedStyle(document.body).fontSize) || 16;
+    for (const el of document.querySelectorAll('body *')) {
+      if (el.closest(SKIP_SEL) || el.hidden || !el.getClientRects().length) continue;
+      let kind = '', text = '';
+      if (el.matches(TITLE_SEL)) { kind = 'title'; text = titleText(el); }
+      else if (!el.closest(TITLE_SEL)) {
+        text = ownText(el);
+        if (!text || wordCount(text) < 3) continue;
+        const st = getComputedStyle(el);
+        if (!(parseFloat(st.fontSize) < base * 0.92) || /^inline/.test(st.display)) continue;
+        kind = 'small';
+      }
+      if (!kind || !text) continue;
+      const why = wordsBreak(kind, text);
+      const key = kind + '|' + text;
+      if (!why) { broken.delete(key); continue; }
+      broken.set(key, { kind, text, why });
+      if (!warned.has(key)) { warned.add(key); console.warn(`Words: ${why}: \u201c${text.slice(0, 160)}\u201d`); }
+    }
+  }
+  function wordsNow() { wordsCheck(true); return [...broken.values()]; }
   document.addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-kit]');
     if (!b) return;
@@ -309,7 +392,8 @@
 
   window.PGKit = Object.freeze({
     version: VERSION, pg, inPocketGod: !!pg,
-    words: Object.freeze({ esc, num, cap, plural, clock, ago, span, bytes, metres, day }),
+    words: Object.freeze({ esc, num, cap, plural, clock, ago, span, bytes, metres, day, brief, count: wordCount, sentences: sentenceCount, rules: RULES }),
+    wordsNow,
     source, read, askAgain, state, when, ledger, sources, src: (k) => SRC[k], value: (k) => (SRC[k] ? SRC[k].value : null),
     queue, banner, pause: (v) => { paused = !!v; },
     get seen() { return seen; }, onSeen: (f) => seenFns.push(f),

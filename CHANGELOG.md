@@ -2,6 +2,16 @@
 
 Each version: what changed for you. Installing and updating: the [README](README.md).
 
+## 0.0.36
+
+- **Which app talks to which server.** Agents, plugins and the shell's `traffic` can see the phone's own traffic, live.
+  On an iPhone that is each app's connections from iOS's own list, with addresses, ports and bytes. On Android it is
+  the names each app looks up, through a VPN that stays on the phone. Android asks once, and waits while another VPN
+  is on. [More](docs/phone-files.md)
+- **Titles name things, and small print stays short.** Every title is a few words, never a sentence. No line of small
+  text runs past two sentences. The plugin kit keeps the same rules in every plugin and says in its logs what breaks
+  one. [More](docs/plugin-kit.md)
+
 ## 0.0.35
 
 - **A chat in every plugin.** A plugin's bar has a chat button: your agent's chat rises under the plugin, which stays

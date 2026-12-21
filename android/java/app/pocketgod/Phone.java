@@ -117,8 +117,8 @@ import java.util.concurrent.Executors;
  */
 final class Phone {
   static final Set<String> OPS = new HashSet<String>(Arrays.asList("locate", "sense", "network", "bluetooth", "nfc", "fetch",
-      "notify", "open", "crashes"));
-  static final int ASK_PLACE = 31, ASK_NOTES = 32, ASK_STEPS = 33, ASK_BLE = 34;
+      "notify", "open", "crashes", "traffic"));
+  static final int ASK_PLACE = 31, ASK_NOTES = 32, ASK_STEPS = 33, ASK_BLE = 34, ASK_VPN = 35;
   static final String STEPS = "android.permission.ACTIVITY_RECOGNITION", BLE_SCAN = "android.permission.BLUETOOTH_SCAN";
   static final long FETCH_MOST = 100L * 1024 * 1024;
   static final String CHANNEL = "agents";
@@ -162,6 +162,119 @@ final class Phone {
     else if ("notify".equals(op)) notify(id, a);
     else if ("open".equals(op)) open(id, a);
     else if ("crashes".equals(op)) crashes(id, a);
+    else if ("traffic".equals(op)) traffic(id, a);
+  }
+
+  /* -- (0.0.36) which app looks up which name ------------------------------------------------------------------------
+     Through PocketGod's VPN on the phone (Lookups.java): Android asks the user once to allow it, and runs one VPN at a
+     time, so while another is on (Tailscale, say) PocketGod says so and waits rather than turning it off. Watched from
+     the first ask until 10 minutes after the last. {how: 'lookups', since, watching, flows: [{app, id, proto: 'dns',
+     host, addresses, count, first, last}]}, as an iPhone gives its connections (ios/app.c, traffic). */
+  String trafficAsk;
+  int trafficFor;
+  long trafficAsked;
+  final Runnable trafficIdle = new Runnable() {
+    public void run() {
+      if (System.currentTimeMillis() - trafficAsked >= 590000) Lookups.stopNow();
+    }
+  };
+
+  void traffic(String id, JSONObject a) {
+    if (trafficAsk != null) {
+      app.answer(id, refused("The phone is already reading its lookups: ask again in a moment."));
+      return;
+    }
+    trafficFor = Math.max(0, Math.min(30, a.optInt("seconds", 0)));
+    trafficAsked = System.currentTimeMillis();
+    main.removeCallbacks(trafficIdle);
+    main.postDelayed(trafficIdle, 600000);
+    if (Lookups.running != null) {
+      trafficAsk = id;
+      main.postDelayed(new Runnable() { public void run() { trafficDone(); } }, Math.max(300, trafficFor * 1000L));
+      return;
+    }
+    if (otherVpn()) {
+      app.answer(id, refused("Another VPN is on (Tailscale, say). Android runs one at a time: turn it off to see which app looks up what."));
+      return;
+    }
+    trafficAsk = id;
+    Intent consent = Lookups.consent(app);
+    if (consent != null) {
+      app.startActivityForResult(consent, ASK_VPN);
+      return;                                              // (the rest once the user answers: vpnAnswered)
+    }
+    startLookups();
+  }
+
+  /* Another app's VPN, on now: a network of the VPN kind that isn't PocketGod's. */
+  boolean otherVpn() {
+    try {
+      ConnectivityManager cm = (ConnectivityManager) app.getSystemService(Context.CONNECTIVITY_SERVICE);
+      for (Network n : cm.getAllNetworks()) {
+        NetworkCapabilities c = cm.getNetworkCapabilities(n);
+        if (c != null && c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return true;
+      }
+    } catch (Exception e) { /* (none seen) */ }
+    return false;
+  }
+
+  /* Android's answer to its VPN question (PocketGod.onActivityResult). */
+  void vpnAnswered(boolean yes) {
+    if (trafficAsk == null) return;
+    if (!yes) {
+      String id = trafficAsk;
+      trafficAsk = null;
+      app.answer(id, refused("Not allowed: PocketGod sees which app looks up what through a VPN on the phone, which Android asks you about once."));
+      return;
+    }
+    startLookups();
+  }
+
+  void startLookups() {
+    Lookups.why = "";
+    app.startService(new Intent(app, Lookups.class));
+    final long until = System.currentTimeMillis() + 4000;
+    main.postDelayed(new Runnable() {
+      public void run() {
+        if (Lookups.running == null && Lookups.why.isEmpty() && System.currentTimeMillis() < until) { main.postDelayed(this, 150); return; }
+        if (Lookups.running == null) {
+          String id = trafficAsk;
+          trafficAsk = null;
+          if (id != null) app.answer(id, refused(Lookups.why.isEmpty() ? "Android didn't start PocketGod's VPN." : Lookups.why));
+          return;
+        }
+        main.postDelayed(new Runnable() { public void run() { trafficDone(); } }, Math.max(1500, trafficFor * 1000L));
+      }
+    }, 150);
+  }
+
+  void trafficDone() {
+    String id = trafficAsk;
+    trafficAsk = null;
+    if (id == null) return;
+    JSONObject o = Files.answer(true);
+    Files.put(o, "how", "lookups");
+    Files.put(o, "since", Lookups.since);
+    Files.put(o, "watching", Lookups.running != null);
+    JSONArray list = new JSONArray();
+    for (Lookups.Flow f : Lookups.snapshot()) {
+      if (list.length() >= 300) break;
+      JSONObject x = new JSONObject();
+      Files.put(x, "app", f.app);
+      Files.put(x, "id", f.id);
+      Files.put(x, "proto", "dns");
+      Files.put(x, "host", f.host);
+      JSONArray ad = new JSONArray();
+      for (String s : f.addresses) ad.put(s);
+      Files.put(x, "addresses", ad);
+      Files.put(x, "count", f.count);
+      Files.put(x, "first", f.first);
+      Files.put(x, "last", f.last);
+      list.put(x);
+    }
+    Files.put(o, "flows", list);
+    if (!Lookups.why.isEmpty()) Files.put(o, "note", Lookups.why);
+    app.answer(id, o);
   }
 
   /* -- (0.0.28) the phone's crash reports, for agents ------------------------------------------------------------------

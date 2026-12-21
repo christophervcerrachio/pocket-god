@@ -11,13 +11,16 @@
  *
  *   pocketgod.app                      {id, name, version}
  *   pocketgod.phone(what, args)        a phone tool, by the agents' name with or without phone_: 'location',
- *                                      'sensors', 'network', 'bluetooth' ({seconds}), 'nfc' ({why}), 'fetch',
+ *                                      'sensors', 'network', 'bluetooth' ({seconds}), 'traffic' ({seconds}), 'nfc' ({why}), 'fetch',
  *                                      'shell' ({command}), 'photo' ({why}), 'record' ({seconds, why}), 'notify'
  *                                      ({title, text, after}), 'open' ({url} or {path}), 'crashes' ({name, app}),
  *                                      'haptic' ({kind}); its answer as data (the phone's own fields)
- *   pocketgod.location() .sensors() .network() .bluetooth(seconds) .nfc(why) .notify(title, text, after)
+ *   pocketgod.location() .sensors() .network() .bluetooth(seconds) .traffic({seconds}) .nfc(why) .notify(title, text, after)
  *            .open(url or {path}) .haptic(kind) .crashes({name, app})
- *                                      the same, by name
+ *                                      the same, by name; traffic (0.0.36): which app talks to which server,
+ *                                      {how: 'connections' (an iPhone: each connection) or 'lookups' (Android: each
+ *                                      name an app looks up), since, flows: [{app, id, proto, host, address, port,
+ *                                      addresses, state, rx, tx, count, first, last, open, via}]}
  *   pocketgod.fetch(url, {method, headers, body, as, save})
  *                                      a web request made by the phone itself (no browser's rules between):
  *                                      {status, statusText, url, headers, size, text} (base64 for as: 'base64';
@@ -533,6 +536,7 @@
     sensors: () => phone('sensors'),
     network: () => phone('network'),
     bluetooth: (seconds) => phone('bluetooth', { seconds }),
+    traffic: (o) => phone('traffic', typeof o === 'number' ? { seconds: o } : o || {}),
     nfc: (why) => phone('nfc', { why }),
     notify: (title, text, after) => phone('notify', typeof title === 'object' && title ? title : { title, text, after }),
     open: (what) => phone('open', what && typeof what === 'object' ? what : { url: String(what || '') }),

@@ -32,6 +32,8 @@
   <uses-permission android:name="android.permission.READ_LOGS" />
   <!-- An .apk one of your agents puts in Downloads, opened: the package installer is among the apps to pick. -->
   <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+  <!-- (0.0.36) The apps whose lookups PocketGod's VPN sees, by their names (Lookups.java) -->
+  <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
   <uses-feature android:name="android.hardware.camera" android:required="false" />
   <uses-feature android:name="android.hardware.microphone" android:required="false" />
   <uses-feature android:name="android.hardware.location.gps" android:required="false" />
@@ -71,6 +73,12 @@
          on the computer read, writing only in its Downloads (java/app/pocketgod/Folder.java, Files.java). -->
     <!-- A notification one of your agents set for later (Phone.java), shown when its alarm comes. -->
     <receiver android:name=".Phone$Reminder" android:exported="false" />
+    <!-- (0.0.36) Which app looks up which name: a VPN that stays on the phone, routing its own DNS address alone -->
+    <service android:name=".Lookups" android:permission="android.permission.BIND_VPN_SERVICE" android:exported="false">
+      <intent-filter>
+        <action android:name="android.net.VpnService" />
+      </intent-filter>
+    </service>
     <!-- (0.0.27) The step counter's reading at midnight, so the steps are counted from midnight, as on an iPhone. -->
     <receiver android:name=".Phone$StepsAtMidnight" android:exported="false" />
     <!-- (0.0.31) The apps PocketGod houses, each in a process of its own on Android 13 and newer, as on an iPhone: a

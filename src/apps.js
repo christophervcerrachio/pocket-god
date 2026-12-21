@@ -28,12 +28,12 @@ const APP_BRIDGE = ($('app-bridge') && $('app-bridge').textContent) || '';
    models. Each Off, Ask or On for it, at first as for
    agents (Settings › Agents › On this phone; launch/phone.py ITEMS); the camera never On (you take the photo).
    Its own folder needs none of them: an app reads and writes its own Apps/<id>/ as it likes. */
-const APP_ITEMS = ['files', 'terminal', 'location', 'sensors', 'network', 'bluetooth', 'nfc', 'web', 'camera', 'microphone',
+const APP_ITEMS = ['files', 'terminal', 'location', 'sensors', 'network', 'bluetooth', 'traffic', 'nfc', 'web', 'camera', 'microphone',
   'notifications', 'open', 'crashes', 'apps', 'models'];
-const APP_FIRST = { files: 'on', terminal: 'on', location: 'ask', sensors: 'on', network: 'ask', bluetooth: 'ask', nfc: 'ask',
+const APP_FIRST = { files: 'on', terminal: 'on', location: 'ask', sensors: 'on', network: 'ask', bluetooth: 'ask', traffic: 'ask', nfc: 'ask',
   web: 'ask', camera: 'ask', microphone: 'ask', notifications: 'on', open: 'ask', crashes: 'ask', apps: 'on', models: 'ask' };
 /* pocketgod.phone(what): what each of the phone's tools uses (agents' TOOL_ITEM, by the tool's name without phone_). */
-const APP_TOOL = { location: 'location', sensors: 'sensors', network: 'network', bluetooth: 'bluetooth', nfc: 'nfc', fetch: 'web',
+const APP_TOOL = { location: 'location', sensors: 'sensors', network: 'network', bluetooth: 'bluetooth', traffic: 'traffic', nfc: 'nfc', fetch: 'web',
   shell: 'terminal', photo: 'camera', record: 'microphone', notify: 'notifications', open: 'open', crashes: 'crashes' };
 const appsNow = {
   list: null,                 // [{id, name, version, icon, color, entry, about, problem}] as last read
@@ -372,7 +372,7 @@ async function drawApps(read) {
     enter(b, i);
   });
   const where = IOS ? 'On My iPhone \u203a PocketGod \u203a Apps' : 'PocketGod \u203a Apps, in the Files app';
-  foot.textContent = `Each runs in a view of its own. Going back leaves it running until you unload it. They are folders in ${where}.`;
+  foot.textContent = `Each keeps running until you unload it. They are in ${where}.`;
 }
 function appIcon(a) {
   const glyph = a.icon || (a.name || a.id).slice(0, 1).toUpperCase();
@@ -593,7 +593,7 @@ async function appLogTail(id, most) {
 let logsOf = null;
 async function openAppLogs(id) {
   logsOf = id;
-  $('app-logs-title').textContent = `${appName(id)}: logs`;
+  $('app-logs-title').textContent = `${appName(id)}\u2019s logs`;
   if (!(appsNow.logs[id] || []).length) {
     const t = await appLogTail(id, 300);
     if (t.ok && t.text) appsNow.logs[id] = t.text.split('\n');
@@ -1237,6 +1237,7 @@ async function appPhone(app, what, args) {
   if (what === 'sensors') { op = 'sense'; wait = 20000; }
   if (what === 'bluetooth') { const s = Math.max(1, Math.min(30, Math.round(Number(args.seconds) || 8))); ask = { seconds: s }; wait = (s + 25) * 1000; }
   if (what === 'nfc') { ask = { why: plain(args.why, 120) || `${app.name} asks to read a tag` }; wait = 90000; }
+  if (what === 'traffic') { const s = Math.max(0, Math.min(30, Math.round(Number(args.seconds) || 0))); ask = { seconds: s }; wait = (s + 40) * 1000; }
   if (what === 'notify') {
     const title = plain(args.title, 80), text = plain(args.text, 400);
     if (!title && !text) return { ok: false, text: 'A notification needs a title or a text.' };

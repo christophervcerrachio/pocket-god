@@ -1417,7 +1417,7 @@ function paint() {
     cur.ep = endpoint(cur.ep.id) || cur.ep;
     drawNotice($('notice'), noticeFor(cur.ep));
     drawSubtitle();
-    $('empty-title').textContent = cur.app ? `Ask ${nameIn(cur.ep)} about ${appName(cur.app)}.` : `Ask ${nameIn(cur.ep)} anything.`;
+    $('empty-title').textContent = cur.app ? `Ask ${nameIn(cur.ep)} about ${appName(cur.app)}` : `Ask ${nameIn(cur.ep)} anything`;
     $('box').placeholder = 'Message';             // (the bar names who it is with)
   }
   if (sheet === 'model-sheet') drawModels();
@@ -1882,7 +1882,7 @@ function emptyShown() {
   $('empty').hidden = messagesEl.children.length > 0;
   $('chat').classList.toggle('clear', messagesEl.children.length === 0);     // (nothing to read yet: the ring in full)
   if (!cur) return;
-  $('empty-title').textContent = cur.app ? `Ask ${nameIn(cur.ep)} about ${appName(cur.app)}.` : `Ask ${nameIn(cur.ep)} anything.`;
+  $('empty-title').textContent = cur.app ? `Ask ${nameIn(cur.ep)} about ${appName(cur.app)}` : `Ask ${nameIn(cur.ep)} anything`;
   $('empty-hint').textContent = cur.app ? `It sees what ${appName(cur.app)} shows, and can use it for you.`
     : helper.state === 'ok' && helper.skills ? 'Type / for your skills.' : '';
   $('box').placeholder = 'Message';               // (the bar names who it is with: not said again in the box)
@@ -3451,7 +3451,7 @@ $('model-start').onclick = async () => {
   const why = await askSwitch('start', picked, forceNext);
   busy(b, false);
   forceNext = false;
-  if (why === 'busy') { forceNext = true; sheetNote('The model is answering something right now. Switch anyway? That stops it.'); buzz('warning'); }
+  if (why === 'busy') { forceNext = true; sheetNote('The model is answering right now: switching stops it. Switch anyway?'); buzz('warning'); }
   else sheetNote('');
   drawModels();
 };
@@ -3719,7 +3719,7 @@ function drawAgent() {
     const kept = typed ? { value: typed.value, focused: document.activeElement === typed } : null;
     box.innerHTML = '';
     if (!a.settings.length) {
-      box.append(el('p', 'foot', `Nothing of ${esc(a.name)} can be set from here yet: running PocketGod's setup on the computer brings these settings from its recipe.`));
+      box.append(el('p', 'foot', `Nothing of ${esc(a.name)} can be set here yet: PocketGod's setup on the computer brings its settings.`));
     }
     for (const s of a.settings) {
       box.append(el('h2', 'section', esc(s.name)));
@@ -3790,7 +3790,7 @@ function drawAgent() {
   const now = $('agent-now');
   if (!now.classList.contains('bad')) {
     now.className = 'foot';
-    now.textContent = a.now === 'waiting' ? `${a.name} starts again with these once it isn't working on anything: nothing it is doing is cut off.`
+    now.textContent = a.now === 'waiting' ? `${a.name} starts again with these once it is idle: nothing it is doing is cut off.`
       : !agentsTouched.has(a.id) ? ''
         : a.now === 'next_start' ? `${a.name} uses these from its next start.`
           : a.now === 'next_answer' ? 'In use from its next answer.' : 'In use.';
@@ -3881,7 +3881,7 @@ function editEndpoint(id) {
   $('ep-key').value = ep && !fromHelper ? ep.key : '';
   for (const f of ['ep-name', 'ep-address', 'ep-key']) $(f).disabled = !!fromHelper;
   $('ep-key').closest('.field').hidden = !!fromHelper;
-  $('ep-help').textContent = own ? 'PocketGod\'s own agent, on the computer: it reads your files, writes only to its work folder, and asks you before it runs a command. Change it in PocketGod\'s settings there.'
+  $('ep-help').textContent = own ? 'PocketGod\'s own agent: it reads your files, writes only in its work folder, and asks before it runs a command.'
     : fromHelper ? 'PocketGod on the computer shares this one and keeps its key: change it in PocketGod\'s settings there.'
     : 'A path on the computer\'s address, as Tailscale Serve shares it (like /agent), or a whole https address. The key goes with each request.';
   $('ep-save').hidden = !!fromHelper;
@@ -4046,7 +4046,7 @@ function found() {
     buzz('error');
   } else if (helper.state === 'none' || helper.state === 'unknown') {
     cstep('step-address', 'bad', 'Not found', 'x');
-    connectNote('The computer answers, but not as PocketGod: share it with Tailscale Serve at /pocket-god (its window on the computer says how). Or go on without it, and add what the computer shares by its address.', true);
+    connectNote('The computer answers, but not as PocketGod: share it with Tailscale Serve at /pocket-god. Its window there says how.', true);
     setupActs(again.concat([['Go on without it', () => done()]], change));
   } else {
     cstep('step-address', 'done', 'Found', 'check');
@@ -4234,14 +4234,14 @@ function drawFence(opening) {
   const hero = $('fence-hero');
   hero.className = 'fence-hero' + (look.bad ? ' bad' : look.ok ? ' ok' : '');
   $('fence-headline').textContent = look.name;
-  $('fence-sub').textContent = f.state === 'proven' ? [at && `Proven at ${at}`, refused && `${refused} tries refused`].filter(Boolean).join(' · ')
+  $('fence-sub').textContent = f.state === 'proven' ? [at && `Proven at ${at}`, refused && `${refused} ${refused === 1 ? 'try' : 'tries'} refused`].filter(Boolean).join(' · ')
     : f.state === 'failed' ? 'Agents are off' : look.line;
   // What it means, in a sentence or two: never the line over it again.
   const extra = (f.writes || []).length;          // (paths outside it the settings let agents change: fence.agents[].writes)
   const lead = $('fence-lead');
   lead.className = 'foot fence-lead' + (look.bad ? ' bad' : '');
   lead.textContent = f.state === 'proven'
-    ? 'Everything agents run on the computer runs at low trust: it can read what you can, and Windows refuses any change it tries outside one folder (a file made, written, deleted or renamed). At each start PocketGod tries such changes from inside, and keeps agents off unless every try is refused.'
+    ? 'Agents run at low trust: Windows refuses any change they try outside one folder. PocketGod proves it at each start.'
     : f.state === 'failed' && f.script ? `Windows needs an administrator to finish setting it up: ${f.why}`
       : f.state === 'failed' ? `It didn't hold: ${f.why}` : '';
   lead.hidden = !lead.textContent;
@@ -4259,7 +4259,7 @@ function drawFence(opening) {
     row.append(b);
     folder.append(row);
     if (extra) {                                   // (and what the agents' own settings let it change besides)
-      folder.append(el('div', 'row wrap', `<span class="st-text"><span class="st-name">${extra} more path${extra === 1 ? '' : 's'} outside it</span><span class="st-line">Your agents' settings name ${extra === 1 ? 'it' : 'them'}, for their own programs (a lock, a lease). PocketGod's window lists each.</span></span>`));
+      folder.append(el('div', 'row wrap', `<span class="st-text"><span class="st-name">${extra} more path${extra === 1 ? '' : 's'} outside it</span><span class="st-line">Your agents' settings name ${extra === 1 ? 'it' : 'them'}, for their own programs. PocketGod's window lists each.</span></span>`));
     }
   }
   const admin = $('fence-admin');
@@ -4316,7 +4316,7 @@ function drawFence(opening) {
   lbox.innerHTML = '';
   limits.forEach((t) => lbox.append(el('li', '', esc(/[.!?)]$/.test(t) ? t : t + '.'))));
   if ((f.unlisted || []).some((u) => u.entry)) {       // (what to do about it, as the computer's window says it)
-    lbox.append(el('li', 'hint', 'To let it list those folders, type <code>fence list</code> in PocketGod\'s window on the computer. Sandboxed apps may then list their names too.'));
+    lbox.append(el('li', 'hint', 'To let it list those folders, type <code>fence list</code> in PocketGod\'s window on the computer.'));
   }
 }
 
@@ -4374,10 +4374,7 @@ function drawPhoneFiles() {
   box.append(t);
   if (!foot.dataset.hold) {                          // (what the app just said stays its 5 s: noteSettings)
     foot.className = 'foot';
-    foot.textContent = 'While PocketGod is open, agents on the computer read its folder and write in Downloads and Apps. '   // (0.0.31: shorter)
-      + (IOS ? 'To give them a file, put it in PocketGod\'s folder in the Files app. '
-        : 'To give them a file, save it to PocketGod in the Files app or any file picker. ')
-      + 'What else they may use is under Agents.';
+    foot.textContent = 'While PocketGod is open, agents write in Downloads and Apps and read the rest.';   // (0.0.36: one sentence)
   }
 }
 function noteSettings(text) {
@@ -4394,7 +4391,7 @@ function noteSettings(text) {
    and what that agent may do here (meta: {agent, agent_id, level, levels}; Settings > Agents > On this phone, kept on
    the computer, which refuses Off itself): (ok, text) as that agent reads it. Ask asks here first (askUser). */
 const TOOL_ITEM = { phone_list_files: 'files', phone_read_file: 'files', phone_write_file: 'files', phone_send_file: 'files',
-  phone_shell: 'terminal', phone_location: 'location', phone_sensors: 'sensors', phone_network: 'network', phone_bluetooth: 'bluetooth',
+  phone_shell: 'terminal', phone_location: 'location', phone_sensors: 'sensors', phone_network: 'network', phone_bluetooth: 'bluetooth', phone_traffic: 'traffic',
   phone_nfc: 'nfc', phone_fetch: 'web', phone_photo: 'camera', phone_record: 'microphone', phone_notify: 'notifications', phone_open: 'open', phone_crashes: 'crashes',
   phone_apps: 'apps', phone_app: 'apps', phone_app_look: 'apps', phone_app_do: 'apps', phone_app_logs: 'apps' };
 /* (0.0.30) What a request uses: its tool's item, but Apps for one that writes in Apps/ (an app's files). */
@@ -4480,6 +4477,11 @@ async function phoneTool(tool, args, meta) {
     const a = await phoneFiles('bluetooth', { seconds }, (seconds + 25) * 1000);
     return a.ok ? { ok: true, text: bluetoothText(a, seconds) } : { ok: false, text: a.text || 'The phone couldn\'t look for Bluetooth devices.' };
   }
+  if (tool === 'phone_traffic') {                  // (0.0.36: which app talks to which server)
+    const seconds = Math.max(0, Math.min(30, Math.round(Number(args.seconds) || 0)));
+    const a = await phoneFiles('traffic', { seconds }, (seconds + 40) * 1000);
+    return a.ok ? { ok: true, text: cut(trafficText(a, plain(args.app, 60))) } : { ok: false, text: a.text || 'The phone couldn\'t see its connections.' };
+  }
   if (tool === 'phone_nfc') {
     const a = await phoneFiles('nfc', { why: plain(args.why, 120) || `${meta.agent || 'Your agent'} asks to read a tag` }, 90000);
     return a.ok ? { ok: true, text: nfcText(a) } : { ok: false, text: a.text || 'No tag was read.' };
@@ -4529,6 +4531,7 @@ function askWhat(tool, args) {
     case 'phone_sensors': return 'Its motion, compass, air pressure, steps and battery';
     case 'phone_network': return '';                  // (the title says it: "... asks to see this phone's network and Wi-Fi")
     case 'phone_bluetooth': return `For ${Math.max(1, Math.min(30, Math.round(Number(args.seconds) || 8)))} s`;
+    case 'phone_traffic': return Number(args.seconds) > 0 ? `Watching for ${Math.min(30, Math.round(Number(args.seconds)))} s` : '';
     case 'phone_nfc': return plain(args.why, 120) || 'You hold a tag to the phone';
     case 'phone_fetch': return `${String(args.method || 'GET').toUpperCase()} ${args.url || ''}${args.save ? `, kept as ${args.save}` : ''}`;
     case 'phone_notify': return `\u201c${plain(args.title, 80)}\u201d ${plain(args.text, 120)}${Number(args.after) > 0 ? `, in ${waitWords(Math.round(Number(args.after)))}` : ''}`;
@@ -4549,6 +4552,7 @@ const ITEMS = {
   sensors: { name: 'Sensors and battery', asks: 'read this phone\'s sensors', icon: 'gauge' },
   network: { name: 'Network and Wi-Fi', asks: 'see this phone\'s network and Wi-Fi', icon: 'wifi' },
   bluetooth: { name: 'Bluetooth', asks: 'look for Bluetooth devices around you', icon: 'bluetooth' },
+  traffic: { name: 'Connections', asks: 'see which apps talk to which servers', icon: 'flows' },   // (0.0.36)
   nfc: { name: 'NFC tags', asks: 'read an NFC tag', icon: 'nfc' },
   web: { name: 'Web requests', asks: 'make a web request from this phone', icon: 'globe' },
   camera: { name: 'Camera', asks: 'have a photo', icon: 'camera' },
@@ -4689,6 +4693,39 @@ function networkText(a) {
   } else if (a.nearbyWhy) lines.push(`Wi-Fi networks around it: ${a.nearbyWhy}`);
   if (a.missing && a.missing.length) lines.push(`Not readable here: ${a.missing.join('; ')}.`);
   return lines.join('\n') || 'The phone said nothing of its network.';
+}
+/* (0.0.36) Which app talks to which server, as agents read it: each app with its servers, the busiest first. An iPhone
+   sees each connection (iOS's own list: the server's address and port, TCP or UDP, its state, bytes in and out);
+   Android each name an app looks up (through PocketGod's VPN on the phone: the name, the addresses it got, how often). */
+function trafficText(a, only) {
+  const flows = (a.flows || []).filter((f) => !only || `${f.app || ''} ${f.id || ''} ${f.process || ''}`.toLowerCase().includes(only.toLowerCase()));
+  const since = a.since ? new Date(a.since).toLocaleTimeString() : '';
+  const how = a.how === 'lookups' ? 'the names each app looked up (Android, through PocketGod\'s VPN on the phone)'
+    : 'each app\'s connections (iOS\'s own list)';
+  if (!flows.length) return `Nothing seen${only ? ` for \u201c${only}\u201d` : ''} yet: ${how}, watched since ${since || 'now'}.${a.note ? ' ' + a.note : ''}`;
+  const apps = new Map();
+  for (const f of flows) {
+    const k = f.app || f.process || 'Unknown';
+    const x = apps.get(k) || { name: k, id: f.id || '', flows: [], moved: 0, last: 0 };
+    x.flows.push(f);
+    x.moved += (Number(f.rx) || 0) + (Number(f.tx) || 0) + (Number(f.count) || 0);
+    x.last = Math.max(x.last, Number(f.last) || 0);
+    apps.set(k, x);
+  }
+  const lines = [`${apps.size} app${apps.size === 1 ? '' : 's'}, ${flows.length} ${a.how === 'lookups' ? 'names' : 'connections'}: ${how}, watched since ${since}.`];
+  for (const x of [...apps.values()].sort((p, q) => q.moved - p.moved || q.last - p.last)) {
+    lines.push(`${x.name}${x.id && x.id !== x.name ? ` (${x.id})` : ''}:`);
+    for (const f of x.flows.slice().sort((p, q) => (Number(q.last) || 0) - (Number(p.last) || 0)).slice(0, 40)) {
+      if (a.how === 'lookups') {
+        lines.push(`  looked up ${f.host}${(f.addresses || []).length ? ` (${f.addresses.slice(0, 4).join(', ')})` : ''}, ${f.count || 1} time${f.count === 1 ? '' : 's'}, last ${new Date(f.last).toLocaleTimeString()}`);
+      } else {
+        const at = String(f.address || '').includes(':') ? `[${f.address}]:${f.port}` : `${f.address}:${f.port}`;
+        lines.push(`  ${at} ${String(f.proto || '').toUpperCase()}${f.state ? ` ${f.state}` : ''}${f.open === false ? ' (closed)' : ''}, ${sizeText(Number(f.rx) || 0)} in, ${sizeText(Number(f.tx) || 0)} out, since ${new Date(f.first).toLocaleTimeString()}${f.via && f.via !== f.app ? `, made by ${f.via}` : ''}`);
+      }
+    }
+  }
+  if (a.note) lines.push(a.note);
+  return lines.join('\n');
 }
 function bluetoothText(a, seconds) {
   const list = (a.devices || []).slice().sort((x, y) => (y.rssi || -999) - (x.rssi || -999));
@@ -5168,6 +5205,7 @@ async function lookHelpers() {
 }
 const PHONE_DOING = { phone_shell: 'runs a command here', phone_location: 'finds where this phone is', phone_sensors: 'reads the sensors',
   phone_network: 'reads the network', phone_bluetooth: 'looks for Bluetooth devices', phone_nfc: 'waits for an NFC tag',
+  phone_traffic: 'watches which apps talk where',
   phone_fetch: 'makes a web request from here', phone_send_file: 'puts a file here', phone_crashes: 'reads the crash reports',
   phone_record: 'records sound', phone_photo: 'waits for a photo', phone_app_do: 'uses an app', phone_app_look: 'looks at an app',
   phone_app: 'opens or changes an app' };
@@ -5232,7 +5270,7 @@ function drawWorking() {
     box.append(row);
   }
   if (!list.length) box.append(el('div', 'work-row', '<span class="work-sub">Nothing is working now.</span>'));
-  $('working-foot').textContent = 'A helper inside an answer stops with it; one in the background works on until it is done (Show opens its chat). A command run with & stops here as kill stops it.';
+  $('working-foot').textContent = 'A helper in an answer stops with it. One in the background works on until it is done.';
 }
 function clockOf(s) { s = Math.floor(s); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
 

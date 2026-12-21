@@ -41,6 +41,7 @@ any agent (on the computer)         PocketGod (serve.py)            the page (on
 | `phone_sensors` (0.0.25) | (none) | How it is held and moving, its compass, air pressure, light and proximity, battery, storage, which phone; since 0.0.26 its steps and memory; since 0.0.27 the same on both phones: steps since midnight (Android keeps its step counter's reading at midnight), memory as the phone's total and free and what PocketGod may still use; what it can't read |
 | `phone_network` (0.0.26) | (none) | Each connection (Wi-Fi, mobile data, a VPN...) and its addresses; the one in use (its kind, interface, metered or not, its DNS servers); the Wi-Fi it is on (name, access point, signal, frequency; the name where the phone lets an app see it, else why); its mobile network; the Wi-Fi networks around it (name, access point, signal, frequency, security), strongest first. The same on both phones since 0.0.27 (an iPhone: Network.framework's path, libresolv, MobileWiFi's scan) |
 | `phone_bluetooth` (0.0.26) | `seconds` (1 to 30, 8 when left out) | The Bluetooth Low Energy devices heard, strongest first: name, identifier, signal (dBm), what it sends at, services, maker's data |
+| `phone_traffic` (0.0.36) | `seconds` (watch that long first, 0 to 30; 0 when left out), `app` (only those whose name holds it) | Which apps talk to which servers, each app with its own, the busiest first. An iPhone: each connection from iOS's own list (the server's address and port, TCP or UDP, its state, bytes in and out, since when, and the process that made it for another, such as Safari's pages); Android: each name an app looked up (the addresses it got, how often, when last), through PocketGod's VPN on the phone. Watched from the first ask until 10 minutes after the last |
 | `phone_nfc` (0.0.26) | `why` (one line, shown) | One tag's records (links, text, data), its kind NDEF; or that none came within a minute. The same on both phones since 0.0.27 (Android's identifier and kinds, which an iPhone doesn't read, left out) |
 | `phone_crashes` (0.0.28) | `name` (one report), `app` (only those whose name holds it) | The phone's crash reports, newest first (name, when, size), or one's text (200 KB at most); read only. An iPhone: iOS's crash folder, through the TrollStore app's read-only exception for it alone. Android: the log's crash buffer, once a computer has granted READ_LOGS (`adb shell pm grant app.pocketgod android.permission.READ_LOGS`); without it, the answer says so |
 | `phone_fetch` (0.0.25) | `url` (http or https), `method`, `headers` (an object), `body` (text), `save` (`Downloads/<name>`) | `HTTP <status>`, every header (0.0.26; five before), then the text that came back (100 kB at most); with `save`, where it was kept and its size (100 MB at most) |
@@ -73,6 +74,7 @@ whatever its recipe declares; the computer keeps them in `agents.json`, and chan
 | Sensors and battery | `phone_sensors` (`sensors`, `battery`) | On |
 | Network and Wi-Fi (0.0.26) | `phone_network` (`network`, `ifconfig`, `ip`, `wifi`) | Ask |
 | Bluetooth (0.0.26) | `phone_bluetooth` (`bluetooth`) | Ask |
+| Connections (0.0.36) | `phone_traffic` (`traffic`) | Ask |
 | NFC tags (0.0.26) | `phone_nfc` (`nfc`) | Ask |
 | Web requests | `phone_fetch` (and `curl`, `wget`, `dig`, `host`, `nslookup` in its shell) | Ask |
 | Camera | `phone_photo` (Off or Ask only: a photo is always yours to take) | Ask |
@@ -169,6 +171,7 @@ The page asks the app as it asks for the files, `{files: {id, op, ...}}`, answer
 | `sense` | (none) | `{motion: {gravity, acceleration, rotation}, heading: {magnetic, true, accuracy}, pressure: {kPa, relativeAltitude}, light: {lux}, proximity: {near}, battery: {level, state, lowPower}, storage: {free, total}, steps: {steps, meters, floors, since}, activity, memory: {total, app or free}, device: {model, system}, thermal, missing}`: what it can read within a second (gravity in g, lying face up `0, 0, -1` on both phones; `steps` since `midnight` on an iPhone, with `activity`: still, walking, running, cycling or in a vehicle; since `the phone started` on Android; `memory.app` how much more an iPhone lets PocketGod use, `memory.free` Android's free memory) |
 | `network` (0.0.26) | (none) | `{interfaces: [{name, kind, up, addresses: [{address, prefix}]}], active: {kind, interface, metered, down, up, dns} (Android), wifi: {ssid, bssid, rssi, frequency, speed} or {why}, mobile: {operator, country, kinds}, nearby: [{ssid, bssid, rssi, frequency, security, age}] (Android) or nearbyWhy, missing}` (`kind`: Wi-Fi, mobile data, VPN, tunnel, hotspot, AirDrop, wired or USB, Wi-Fi Direct, Bluetooth; `down`, `up` in kbit/s; `age` in seconds) |
 | `bluetooth` (0.0.26) | `{seconds}` (1 to 30) | `{devices: [{id, name, rssi, tx, services, maker, connectable}], why}` (`maker`: `0x<company> <bytes>` in hex; `services` short where they are Bluetooth's own: `FE2C`) |
+| `traffic` (0.0.36) | `{seconds}` (0 to 30) | `{how, since, watching, flows, note}`: `how` is `connections` on an iPhone (`flows`: `[{app, id, process, via, pid, proto: tcp or udp, address, port, local, localPort, state, rx, tx, first, last, open}]`, bytes and ms since 1970) and `lookups` on Android (`[{app, id, proto: dns, host, addresses, count, first, last}]`); `since`: when the watch began; `note`: what the phone adds (iOS has given nothing yet; Android's VPN turned off) |
 | `nfc` (0.0.26) | `{why}` | `{kind, id, techs, records: [{type, uri or text or data}]}`: the first tag held within a minute (`type` link, text, a MIME type, or the record's own; `data` in hex) |
 | `fetch` | `{url, method, headers, body, save, max}` | `{status, statusText, url, headers, size, data, cut}` (`data`: the first `max` bytes in base64); with `save`: `{status, ..., saved, size}` |
 | `notify` | `{title, text, after}` | `{ok}`, or why not |
@@ -241,6 +244,17 @@ The shell's file operations, on the same two folders by the same rules (`phone-s
     (`NSBluetoothAlwaysUsageDescription`); it looks once Bluetooth says it is on, for the seconds asked, keeping each
     device's latest (identifier: the one iOS gives it, not its address); off, or not allowed, said; 20 s more for
     iOS's question, then "Bluetooth didn't come on for PocketGod in time".
+  - `traffic` (0.0.36): NetworkStatistics, iOS's own list of every connection (a private framework in the shared
+    cache, opened with `dlopen`, its functions by name): `NStatManagerCreate` on the main queue, every TCP and UDP
+    socket added (`NStatManagerAddAllTCP`, `NStatManagerAddAllUDP`), each handed over as a source whose description
+    (`kNStatSrcKeyProcessName`, `PID`, `EPID`, `Local`, `Remote`, `TCPState`, `Provider`) and counts (`RxBytes`,
+    `TxBytes`) come to blocks laid out by hand, one set to a slot of 400. TrollStore's entitlement
+    `com.apple.private.network.statistics` opens it; first the kernel's door (the control
+    `com.apple.network.statistics`) is tried, and refused there, the answer says so with its error. A socket made for
+    another process (Safari's pages by WebKit's networking) is put under that one (`via`: the maker). Apps by their
+    names and identifiers from `LSApplicationWorkspace`, iOS's own processes in words (Apple push, Name lookups...).
+    Watched from the first ask to 10 minutes after the last (`trafficIdle`); a connection gone kept 5 minutes; only
+    those with a server (not the phone itself, nor one only listening). Not yet run on a phone.
   - `nfc`: CoreNFC's `NFCNDEFReaderSession` (its sheet shows `why`; one tag, then it ends): link records with the NFC
     Forum's 36 beginnings (`https://www.` and the rest), text records (UTF-8 or UTF-16), others by type in hex. It
     needs the TrollStore build's NFC entitlement (`app.md`): without it, "This iPhone can't read NFC tags in this
@@ -292,6 +306,15 @@ The shell's file operations, on the same two folders by the same rules (`phone-s
   - `bluetooth`: `BluetoothLeScanner` at its quickest, for the seconds asked; Android asks the first time (12 and
     newer: nearby devices and Location; 10 and 11: Location), and hears devices only with Location on; each device by
     its address, its name from what it sends, services short as an iPhone says them.
+  - `traffic` (0.0.36): `Lookups.java`, a VPN that stays on the phone: its own DNS server, 10.111.222.2, is the one
+    address it routes, so every app's name lookups come to it (none of PocketGod's own: it is left out) and nothing
+    else does. Each is read with the app that sent it (`getConnectionOwnerUid`), its name and the app's noted, passed
+    on to the network's own DNS server as it was (a socket protected from the VPN, bound to that network), and the
+    answer handed back with its addresses kept (A and AAAA). Android asks the user once (`VpnService.prepare`, then
+    `onActivityResult`); while another VPN is on (Tailscale, say) it is not started, and the answer says so, since
+    Android runs one VPN at a time. Lookups made encrypted by an app itself (DNS over HTTPS), or with Private DNS set
+    to a provider, go straight there and are not seen. Watched until 10 minutes after the last ask; Android turning
+    it off (`onRevoke`) said in `note`. Not yet run on a phone.
   - `nfc`: reader mode (NFC A, B, F and V) while PocketGod is open, a note on the screen with `why`; the first tag's
     identifier, kinds and NDEF records (text, links by `NdefRecord.toUri`, MIME types; others in hex); a minute at
     most.

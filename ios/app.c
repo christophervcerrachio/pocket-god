@@ -2468,6 +2468,329 @@ static void capture(id self, SEL cmd, id webView, id origin, id frame, long type
   DECIDE(decided, ours ? 1 /* WKPermissionDecisionGrant */ : 2 /* WKPermissionDecisionDeny */);
 }
 
+/* -- Which app talks to which server (0.0.36) ---------------------------------------------------------------------- */
+
+/*
+ * iOS's own list of every connection on the phone: NetworkStatistics, a private framework in iOS's shared cache. Its
+ * manager hands each TCP and UDP socket over as a source, with a description (the process, and its effective one for
+ * a socket made on another's behalf; the two addresses and ports; the state) and counts (bytes in and out). TrollStore's
+ * entitlement com.apple.private.network.statistics opens it (ios/trollstore-build.entitlements). Watched from the page's
+ * first traffic ask until 10 minutes after its last; a connection gone is kept 5 minutes. Before the framework, the
+ * kernel's own door to it (the control com.apple.network.statistics) is tried, so a refusal is said with its error.
+ * Each source's blocks are laid out here, one set to a slot, global (never copied): the slot is in them.
+ */
+#define NSTAT_PATH "/System/Library/PrivateFrameworks/NetworkStatistics.framework/NetworkStatistics"
+#define FLOWS 400
+struct slotBlock {
+  void *isa;
+  int32_t flags, reserved;
+  void *invoke;
+  struct descriptor *descriptor;
+  int slot;
+};
+static struct descriptor slotSize_ = {0, sizeof(struct slotBlock)};
+struct flow {
+  void *source;
+  bool used, gone, seenRemote;
+  char process[64];
+  int pid, epid;
+  char proto[4];
+  char remote[64], local[64];
+  int rport, lport;
+  char state[24];
+  long long rx, tx;
+  double first, last, goneAt;
+  struct slotBlock described, counted, removed;
+};
+static struct flow flows_[FLOWS];
+static void *nstat_;
+static double trafficSince_, trafficAsked_;
+static id trafficAsk_, trafficApps_;
+static char trafficWhy_[240];
+static id nstatKey(const char *name) {
+  id *k = (id *)dlsym(RTLD_DEFAULT, name);
+  return k ? *k : 0;
+}
+static id inDict(id d, id key) { return d && key ? MSG(id, id)(d, sel("objectForKey:"), key) : 0; }
+static bool isA(id v, const char *cls) { return v && MSG(bool, id)(v, sel("isKindOfClass:"), class(cls)); }
+static void copyText(char *to, unsigned long size, id s) {
+  const char *t = isA(s, "NSString") ? MSG(const char *)(s, sel("UTF8String")) : 0;
+  unsigned long i = 0;
+  for (; t && t[i] && i + 1 < size; i++) to[i] = t[i];
+  to[i] = 0;
+}
+/* A socket address (struct sockaddr, as NSData) as text and its port; false for none (unspecified, or no family). */
+static bool addressOf(id data, char *out, uint32_t size, int *port) {
+  if (!isA(data, "NSData")) return false;
+  unsigned long n = MSG(unsigned long)(data, sel("length"));
+  const uint8_t *b = MSG(const void *)(data, sel("bytes"));
+  if (!b || n < 8) return false;
+  int family = b[1];
+  if (!((family == 2 && n >= 8) || (family == 30 && n >= 24))) return false;
+  *port = (b[2] << 8) | b[3];
+  bool local;
+  return shownAddress(family, b + (family == 2 ? 4 : 8), out, size, &local);
+}
+static const char *TCP_STATES[] = {"Closed", "Listen", "SynSent", "SynReceived", "Established", "CloseWait", "FinWait1",
+                                   "Closing", "LastAck", "FinWait2", "TimeWait"};
+static void flowDescribed(struct slotBlock *b, id d) {
+  struct flow *f = &flows_[b->slot];
+  if (!f->used || !d) return;
+  id v = inDict(d, nstatKey("kNStatSrcKeyProcessName"));
+  if (isA(v, "NSString")) copyText(f->process, sizeof f->process, v);
+  v = inDict(d, nstatKey("kNStatSrcKeyPID"));
+  if (isA(v, "NSNumber")) f->pid = MSG(int)(v, sel("intValue"));
+  v = inDict(d, nstatKey("kNStatSrcKeyEPID"));
+  if (isA(v, "NSNumber")) f->epid = MSG(int)(v, sel("intValue"));
+  v = inDict(d, nstatKey("kNStatSrcKeyProvider"));
+  if (isA(v, "NSString")) {
+    const char *p = MSG(const char *)(v, sel("UTF8String"));
+    if (p && (p[0] == 'T' || p[0] == 't')) { f->proto[0] = 't'; f->proto[1] = 'c'; f->proto[2] = 'p'; f->proto[3] = 0; }
+    else if (p && (p[0] == 'U' || p[0] == 'u')) { f->proto[0] = 'u'; f->proto[1] = 'd'; f->proto[2] = 'p'; f->proto[3] = 0; }
+  }
+  v = inDict(d, nstatKey("kNStatSrcKeyTCPState"));
+  if (isA(v, "NSString")) copyText(f->state, sizeof f->state, v);
+  else if (isA(v, "NSNumber")) {
+    int s = MSG(int)(v, sel("intValue"));
+    const char *w = s >= 0 && s <= 10 ? TCP_STATES[s] : "";
+    unsigned long i = 0;
+    for (; w[i] && i + 1 < sizeof f->state; i++) f->state[i] = w[i];
+    f->state[i] = 0;
+  }
+  if (v && !f->proto[0]) { f->proto[0] = 't'; f->proto[1] = 'c'; f->proto[2] = 'p'; f->proto[3] = 0; }
+  int port = 0;
+  if (addressOf(inDict(d, nstatKey("kNStatSrcKeyRemote")), f->remote, sizeof f->remote, &port)) { f->rport = port; f->seenRemote = true; }
+  if (addressOf(inDict(d, nstatKey("kNStatSrcKeyLocal")), f->local, sizeof f->local, &port)) f->lport = port;
+  v = inDict(d, nstatKey("kNStatSrcKeyRxBytes"));
+  if (isA(v, "NSNumber")) { long long x = MSG(long long)(v, sel("longLongValue")); if (x != f->rx) { f->rx = x; f->last = now(); } }
+  v = inDict(d, nstatKey("kNStatSrcKeyTxBytes"));
+  if (isA(v, "NSNumber")) { long long x = MSG(long long)(v, sel("longLongValue")); if (x != f->tx) { f->tx = x; f->last = now(); } }
+}
+static void flowCounted(struct slotBlock *b, id d) { flowDescribed(b, d); }
+static void flowRemoved(struct slotBlock *b) {
+  struct flow *f = &flows_[b->slot];
+  if (!f->used) return;
+  f->gone = true;
+  f->goneAt = now();
+  f->source = 0;
+  if (f->state[0] && f->proto[0] == 't') { f->state[0] = 'C'; f->state[1] = 'l'; f->state[2] = 'o'; f->state[3] = 's'; f->state[4] = 'e'; f->state[5] = 'd'; f->state[6] = 0; }
+}
+static void flowAdded(struct global *b, void *source, void *unused) {
+  (void)b, (void)unused;
+  void (*setDesc)(void *, void *) = (void (*)(void *, void *))dlsym(RTLD_DEFAULT, "NStatSourceSetDescriptionBlock");
+  void (*setCounts)(void *, void *) = (void (*)(void *, void *))dlsym(RTLD_DEFAULT, "NStatSourceSetCountsBlock");
+  void (*setRemoved)(void *, void *) = (void (*)(void *, void *))dlsym(RTLD_DEFAULT, "NStatSourceSetRemovedBlock");
+  void (*query)(void *) = (void (*)(void *))dlsym(RTLD_DEFAULT, "NStatSourceQueryDescription");
+  if (!source || !setDesc || !setRemoved) return;
+  int slot = -1;
+  double t = now();
+  for (int i = 0; i < FLOWS && slot < 0; i++) if (!flows_[i].used) slot = i;
+  for (int i = 0; i < FLOWS && slot < 0; i++) if (flows_[i].gone && t - flows_[i].goneAt > 300) slot = i;   /* (gone 5 minutes) */
+  if (slot < 0) return;                                                              /* (400 at once: the rest unseen) */
+  struct flow *f = &flows_[slot];
+  for (unsigned long i = 0; i < sizeof *f; i++) ((uint8_t *)f)[i] = 0;
+  f->used = true;
+  f->source = source;
+  f->first = f->last = t;
+  struct slotBlock d = {(void *)_NSConcreteGlobalBlock, 1 << 28, 0, (void *)flowDescribed, &slotSize_, slot};
+  struct slotBlock c = {(void *)_NSConcreteGlobalBlock, 1 << 28, 0, (void *)flowCounted, &slotSize_, slot};
+  struct slotBlock r = {(void *)_NSConcreteGlobalBlock, 1 << 28, 0, (void *)flowRemoved, &slotSize_, slot};
+  f->described = d;
+  f->counted = c;
+  f->removed = r;
+  setDesc(source, &f->described);
+  if (setCounts) setCounts(source, &f->counted);
+  setRemoved(source, &f->removed);
+  if (query) query(source);
+}
+static struct global flowAddedBlock_ = GLOBAL_BLOCK(flowAdded);
+static void queried(struct global *b) { (void)b; }
+static struct global queriedBlock_ = GLOBAL_BLOCK(queried);
+/* The kernel's door to the list, tried first: 0 when it opens, else the error (errno) it refused with. */
+static int nstatDoor(void) {
+  int (*sock)(int, int, int) = (int (*)(int, int, int))dlsym(RTLD_DEFAULT, "socket");
+  int (*ctl)(int, unsigned long, void *) = (int (*)(int, unsigned long, void *))dlsym(RTLD_DEFAULT, "ioctl");
+  int (*join)(int, const void *, uint32_t) = (int (*)(int, const void *, uint32_t))dlsym(RTLD_DEFAULT, "connect");
+  int (*shut)(int) = (int (*)(int))dlsym(RTLD_DEFAULT, "close");
+  int *(*err)(void) = (int *(*)(void))dlsym(RTLD_DEFAULT, "__error");
+  if (!sock || !ctl || !join || !shut || !err) return -1;
+  int fd = sock(32 /* PF_SYSTEM */, 2 /* SOCK_DGRAM */, 2 /* SYSPROTO_CONTROL */);
+  if (fd < 0) return *err();
+  struct { uint32_t id; char name[96]; } info;
+  for (unsigned long i = 0; i < sizeof info; i++) ((uint8_t *)&info)[i] = 0;
+  const char *name = "com.apple.network.statistics";
+  for (int i = 0; name[i]; i++) info.name[i] = name[i];
+  if (ctl(fd, 0xc0644e03UL /* CTLIOCGINFO */, &info) != 0) { int e = *err(); shut(fd); return e; }
+  struct { uint8_t len, family; uint16_t sysaddr; uint32_t id, unit, reserved[5]; } at;
+  for (unsigned long i = 0; i < sizeof at; i++) ((uint8_t *)&at)[i] = 0;
+  at.len = sizeof at;
+  at.family = 32;                     /* AF_SYSTEM */
+  at.sysaddr = 2;                     /* AF_SYS_CONTROL */
+  at.id = info.id;
+  int e = join(fd, &at, sizeof at) == 0 ? 0 : *err();
+  shut(fd);
+  return e;
+}
+static void sayWhy(const char *a, int n, const char *b) {
+  char num[16];
+  int k = 0, m = n < 0 ? -n : n;
+  char rev[16];
+  int r = 0;
+  do { rev[r++] = (char)('0' + m % 10); m /= 10; } while (m && r < 15);
+  if (n < 0) num[k++] = '-';
+  while (r) num[k++] = rev[--r];
+  num[k] = 0;
+  unsigned long i = 0;
+  for (const char *p = a; *p && i + 1 < sizeof trafficWhy_; p++) trafficWhy_[i++] = *p;
+  for (const char *p = num; *p && i + 1 < sizeof trafficWhy_; p++) trafficWhy_[i++] = *p;
+  for (const char *p = b; *p && i + 1 < sizeof trafficWhy_; p++) trafficWhy_[i++] = *p;
+  trafficWhy_[i] = 0;
+}
+static void setWhy(const char *w) {
+  unsigned long i = 0;
+  for (; w[i] && i + 1 < sizeof trafficWhy_; i++) trafficWhy_[i] = w[i];
+  trafficWhy_[i] = 0;
+}
+static bool trafficStart(void) {
+  if (nstat_) return true;
+  trafficWhy_[0] = 0;
+  int door = nstatDoor();
+  if (door > 0) {
+    sayWhy("iOS refused PocketGod its list of connections (error ", door, door == 1 ? ": not permitted). Its TrollStore entitlement, com.apple.private.network.statistics, opens it." : ").");
+    return false;
+  }
+  if (!dlopen(NSTAT_PATH, RTLD_LAZY)) { setWhy("This iPhone has no NetworkStatistics, iOS's own list of connections."); return false; }
+  void *(*create)(void *, void *, void *) = (void *(*)(void *, void *, void *))dlsym(RTLD_DEFAULT, "NStatManagerCreate");
+  void (*tcp)(void *) = (void (*)(void *))dlsym(RTLD_DEFAULT, "NStatManagerAddAllTCP");
+  void (*udp)(void *) = (void (*)(void *))dlsym(RTLD_DEFAULT, "NStatManagerAddAllUDP");
+  void *mainQueue = dlsym(RTLD_DEFAULT, "_dispatch_main_q");
+  if (!create || !tcp || !mainQueue) { setWhy("This iPhone's NetworkStatistics has none of what PocketGod reads it with."); return false; }
+  for (int i = 0; i < FLOWS; i++) flows_[i].used = false;
+  nstat_ = create(0, mainQueue, &flowAddedBlock_);
+  if (!nstat_) { setWhy("iOS's list of connections didn't open: its manager wasn't made."); return false; }
+  tcp(nstat_);
+  if (udp) udp(nstat_);
+  trafficSince_ = now();
+  return true;
+}
+static void trafficStop(void) {
+  void (*destroy)(void *) = (void (*)(void *))dlsym(RTLD_DEFAULT, "NStatManagerDestroy");
+  if (nstat_ && destroy) destroy(nstat_);
+  nstat_ = 0;
+  for (int i = 0; i < FLOWS; i++) { flows_[i].used = false; flows_[i].source = 0; }
+}
+/* Ten minutes after the last ask: the list let go. */
+static void trafficIdle(id self, SEL cmd) {
+  (void)self, (void)cmd;
+  if (nstat_ && now() - trafficAsked_ >= 590) trafficStop();
+}
+/* The apps on the phone by their executables (LSApplicationWorkspace, iOS's own: their names and identifiers), once. */
+static id appsByExecutable(void) {
+  if (trafficApps_) return trafficApps_;
+  trafficApps_ = retain(dict());
+  dlopen("/System/Library/Frameworks/CoreServices.framework/CoreServices", RTLD_LAZY);
+  dlopen("/System/Library/Frameworks/MobileCoreServices.framework/MobileCoreServices", RTLD_LAZY);
+  id ws = class("LSApplicationWorkspace") ? MSG(id)(class("LSApplicationWorkspace"), sel("defaultWorkspace")) : 0;
+  id all = ws && MSG(bool, SEL)(ws, sel("respondsToSelector:"), sel("allInstalledApplications")) ? MSG(id)(ws, sel("allInstalledApplications")) : 0;
+  unsigned long n = isA(all, "NSArray") ? MSG(unsigned long)(all, sel("count")) : 0;
+  for (unsigned long i = 0; i < n; i++) {
+    id p = MSG(id, unsigned long)(all, sel("objectAtIndex:"), i);
+    id exe = MSG(bool, SEL)(p, sel("respondsToSelector:"), sel("bundleExecutable")) ? MSG(id)(p, sel("bundleExecutable")) : 0;
+    id name = MSG(bool, SEL)(p, sel("respondsToSelector:"), sel("localizedName")) ? MSG(id)(p, sel("localizedName")) : 0;
+    id ident = MSG(bool, SEL)(p, sel("respondsToSelector:"), sel("bundleIdentifier")) ? MSG(id)(p, sel("bundleIdentifier")) : 0;
+    if (!isA(exe, "NSString")) continue;
+    id x = dict();
+    if (isA(name, "NSString")) put(x, "name", name);
+    if (isA(ident, "NSString")) put(x, "id", ident);
+    MSG(void, id, id)(trafficApps_, sel("setObject:forKey:"), x, exe);
+  }
+  return trafficApps_;
+}
+/* The name a person knows a process by: its app's (from the workspace), or one of iOS's own, said in words. */
+static const char *OWN_PROCESSES[][2] = {
+  {"MobileSafari", "Safari"}, {"com.apple.WebKit.Networking", "Web pages"}, {"nsurlsessiond", "Background downloads"},
+  {"apsd", "Apple push"}, {"mDNSResponder", "Name lookups"}, {"identityservicesd", "iMessage and FaceTime"},
+  {"imagent", "Messages"}, {"cloudd", "iCloud"}, {"bird", "iCloud Drive"}, {"appstored", "App Store"},
+  {"itunesstored", "iTunes Store"}, {"locationd", "Location"}, {"timed", "Clock"}, {"mobileassetd", "iOS updates"},
+  {"softwareupdateservicesd", "Software Update"}, {"trustd", "Certificates"}, {"symptomsd", "Network checks"},
+  {"parsecd", "Siri and Search"}, {"assistantd", "Siri"}, {"geod", "Maps"}, {"remindd", "Reminders"},
+  {"accountsd", "Accounts"}, {"ckdiscretionaryd", "iCloud"}, {"wifid", "Wi-Fi"}, {"PocketGod", "PocketGod"},
+};
+static void nameApp(id x, const char *process) {
+  id s = string(process);
+  id known = inDict(appsByExecutable(), s);
+  if (known) { put(x, "app", inDict(known, string("name")) ? inDict(known, string("name")) : s); put(x, "id", inDict(known, string("id"))); return; }
+  for (unsigned long i = 0; i < sizeof OWN_PROCESSES / sizeof OWN_PROCESSES[0]; i++) {
+    const char *a = OWN_PROCESSES[i][0], *p = process;
+    while (*a && *a == *p) { a++; p++; }
+    if (!*a && !*p) { put(x, "app", string(OWN_PROCESSES[i][1])); return; }
+  }
+  put(x, "app", s);
+}
+static double epochMs(double t) { return (t + 978307200.0) * 1000.0; }
+static void traffic(id ident, id ask) {
+  if (trafficAsk_) return refuse(ident, "The phone is already reading its connections: ask again in a moment.");
+  bool fresh = !nstat_;
+  if (!trafficStart()) return refuse(ident, trafficWhy_[0] ? trafficWhy_ : "iOS's list of connections didn't open here.");
+  trafficAsked_ = now();
+  notLater("trafficIdle");
+  later("trafficIdle", 600);
+  waiting(&trafficAsk_, ident);
+  void (*all)(void *, void *) = (void (*)(void *, void *))dlsym(RTLD_DEFAULT, "NStatManagerQueryAllSources");
+  void (*descs)(void *, void *) = (void (*)(void *, void *))dlsym(RTLD_DEFAULT, "NStatManagerQueryAllSourcesDescriptions");
+  if (!fresh) { if (all) all(nstat_, &queriedBlock_); if (descs) descs(nstat_, &queriedBlock_); }
+  double seconds = (double)numberAt(ask, "seconds", 0);
+  if (seconds < 0) seconds = 0;
+  if (seconds > 30) seconds = 30;
+  later("trafficDone", seconds > 0 ? seconds : fresh ? 1.5 : 0.4);
+}
+static void trafficDone(id self, SEL cmd) {
+  (void)self, (void)cmd;
+  if (!trafficAsk_) return;
+  id d = dict(), list = MSG(id)(class("NSMutableArray"), sel("array")), byPid = dict();
+  double t = now();
+  for (int i = 0; i < FLOWS; i++) {                 /* (which process each pid is: for a socket made for another) */
+    struct flow *f = &flows_[i];
+    if (f->used && f->process[0] && f->pid > 0) MSG(void, id, id)(byPid, sel("setObject:forKey:"), string(f->process), count(f->pid));
+  }
+  int shown = 0;
+  for (int i = 0; i < FLOWS && shown < 300; i++) {
+    struct flow *f = &flows_[i];
+    if (!f->used || !f->seenRemote || !f->rport) continue;
+    if (f->gone && t - f->goneAt > 300) { f->used = false; continue; }
+    bool loop = (f->remote[0] == '1' && f->remote[1] == '2' && f->remote[2] == '7' && f->remote[3] == '.') || (f->remote[0] == ':' && f->remote[1] == ':' && f->remote[2] == '1' && !f->remote[3]);
+    if (loop || (f->remote[0] == '0' && f->remote[1] == '.' ) || (f->remote[0] == ':' && f->remote[1] == ':' && !f->remote[2])) continue;
+    id x = dict();
+    const char *who = f->process[0] ? f->process : "?";
+    id other = f->epid > 0 && f->epid != f->pid ? inDict(byPid, count(f->epid)) : 0;
+    if (other) { nameApp(x, MSG(const char *)(other, sel("UTF8String"))); put(x, "via", string(who)); }
+    else nameApp(x, who);
+    put(x, "process", string(who));
+    put(x, "pid", count(f->pid));
+    if (f->proto[0]) put(x, "proto", string(f->proto));
+    put(x, "address", string(f->remote));
+    put(x, "port", count(f->rport));
+    if (f->local[0]) { put(x, "local", string(f->local)); put(x, "localPort", count(f->lport)); }
+    if (f->state[0]) put(x, "state", string(f->state));
+    put(x, "rx", count(f->rx));
+    put(x, "tx", count(f->tx));
+    put(x, "first", count((long long)epochMs(f->first)));
+    put(x, "last", count((long long)epochMs(f->last)));
+    put(x, "open", yes(!f->gone));
+    MSG(void, id)(list, sel("addObject:"), x);
+    shown++;
+  }
+  put(d, "ok", yes(true));
+  put(d, "how", string("connections"));
+  put(d, "since", count((long long)epochMs(trafficSince_)));
+  put(d, "watching", yes(nstat_ != 0));
+  put(d, "flows", list);
+  bool any = false;
+  for (int i = 0; i < FLOWS && !any; i++) any = flows_[i].used;
+  if (!any) put(d, "note", string("iOS has given no connections yet: if it stays so, it may be refusing PocketGod its list."));
+  answerOnce(&trafficAsk_, d);
+}
+
 static void filesAsked(id self, id ask) {
   (void)self;
   id ident = said(ask, "id");
@@ -2497,6 +2820,7 @@ static void filesAsked(id self, id ask) {
   if (is(op, "sense")) return sense(ident);
   if (is(op, "network")) return network(ident);
   if (is(op, "bluetooth")) return bluetooth(ident, ask);
+  if (is(op, "traffic")) return traffic(ident, ask);              /* (0.0.36) */
   if (is(op, "nfc")) return nfc(ident, ask);
   if (is(op, "fetch")) return fetch(ident, ask);
   if (is(op, "notify")) return notify(ident, ask);
@@ -3017,6 +3341,8 @@ int main(int argc, char *argv[]) {
   class_addMethod(scene, sel("centralManager:didDiscoverPeripheral:advertisementData:RSSI:"), (IMP)bleFound, "v@:@@@@");
   class_addMethod(scene, sel("bleDone"), (IMP)bleDone, "v@:");
   class_addMethod(scene, sel("networkDone"), (IMP)networkDone, "v@:");
+  class_addMethod(scene, sel("trafficDone"), (IMP)trafficDone, "v@:");                             /* (0.0.36) */
+  class_addMethod(scene, sel("trafficIdle"), (IMP)trafficIdle, "v@:");
   class_addMethod(scene, sel("bleLate"), (IMP)bleLate, "v@:");
   class_addMethod(scene, sel("readerSession:didDetectNDEFs:"), (IMP)nfcRead, "v@:@@");
   class_addMethod(scene, sel("readerSession:didInvalidateWithError:"), (IMP)nfcGone, "v@:@@");

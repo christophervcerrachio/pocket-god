@@ -49,7 +49,7 @@ any agent: phone_shell {"command": "unzip -l App.ipa | tail -1"}
 A session keeps its folder between command lines, and between starts of the app (`shell.cwd.<agent>` on the phone);
 its variables, functions, aliases and jobs last while the page is open.
 
-## The commands (153)
+## The commands (154)
 
 `help` lists them by group; `help <command>` says how one is used, and `help if` (or `[[`, `for`, `while`, `case`,
 `select`, `function`, `time`) how the shell's own words are written.
@@ -62,7 +62,7 @@ its variables, functions, aliases and jobs last while the page is open.
 | Numbers and data | `bc` (exact to any number of digits: `scale`, `ibase`, `obase`, `sqrt()`, `length()`, `scale()`, variables, comparisons; `-l` adds `s() c() a() l() e()` and scale=20), `expr`, `factor`, `seq`, `shuf` (-n -e -i), `base64` (-d), `md5sum`, `sha1sum`, `sha256sum`, `sha384sum`, `sha512sum`, `jq` (-r -c; `.key`, `.[n]`, `.[]`, `|`, `,`, comparisons, `and`, `or`, `not`, `keys`, `values`, `length`, `type`, `map`, `select`, `has`, `to_entries`, `from_entries`, `add`, `first`, `last`, `sort`, `unique`, `reverse`, `join`, `split`, `test`, `tostring`, `tonumber`, `ascii_downcase`, `ascii_upcase`, `empty`, `paths`) |
 | Archives | `unzip` (-l -o -q -d; also an .ipa or an .apk: DEFLATE read here, each file held to its check sum), `zip` (-r -q -j; files stored as they are), `tar` (-c -t -x, -z, -v, -f, -C), `gzip` (-c -k; stored, not squeezed), `gunzip`, `zcat` |
 | The web | `curl` (-s -L -I -i -f -X -H -d --json -o -O -w -m), `wget` (-O -q), `dig` (+short, a type: A AAAA MX TXT NS CNAME...; an address: its name), `host`, `nslookup` (DNS over HTTPS from the phone: `cloudflare-dns.com`), `open` (a file: the share list; a link: the phone's app for it) |
-| The phone | `location`, `sensors`, `battery`, `network`, `ifconfig`, `ip a`, `wifi`, `bluetooth` (`ble`; seconds, 8 when left out, 30 at most), `nfc`, `notify` (each `-j` for the phone's own answer as JSON, where it has one: below), `uname`, `hostname` (which phone), `whoami` (its agent's name, or you), `nproc`, `date`, `cal` |
+| The phone | `location`, `sensors`, `battery`, `network`, `ifconfig`, `ip a`, `wifi`, `bluetooth` (`ble`; seconds, 8 when left out, 30 at most), `traffic` (0.0.36), `nfc`, `notify` (each `-j` for the phone's own answer as JSON, where it has one: below), `uname`, `hostname` (which phone), `whoami` (its agent's name, or you), `nproc`, `date`, `cal` |
 | The shell | `echo`, `printf` (-v), `test` and `[`, `true`, `:`, `false`, `sleep`, `timeout`, `yes`, `env`, `printenv`, `export`, `local`, `declare` and `typeset` (-a -A -i -r -x -g -p -f), `readonly`, `unset` (-v -f, an item: `unset 'a[2]'`), `set` (-e -u -x -o pipefail, `--`), `shopt` (nothing to change), `read` (-r -a -p -n -N -d -s -t), `mapfile` and `readarray` (-t -n -s), `let`, `shift`, `getopts`, `eval`, `alias`, `unalias`, `trap` (EXIT), `wait`, `jobs`, `kill`, `ps`, `history`, `return`, `exit`, `break`, `continue`, `sh` and `bash` (-c, or a script with its arguments), `source` and `.`, `which`, `type` (-t), `command` (-v; a command past a function of the same name), `help`, `clear` |
 
 `ln` says links aren't made here (`cp` copies); `chmod`, `chown` and `chgrp` that who may read and write the phone's
@@ -83,6 +83,7 @@ item (below); `-j` prints the app's whole answer as JSON, for `jq`.
 | `wifi` | Network and Wi-Fi | the Wi-Fi it is on (name, access point, signal, band); the networks around it too, strongest first, on both phones since 0.0.27 (an iPhone through MobileWiFi's scan, which TrollStore's entitlement opens) |
 | `bluetooth [seconds]` | Bluetooth | the Bluetooth Low Energy devices heard, strongest first: signal (dBm), identifier (an iPhone gives each its own; Android the address), name, services, maker's data |
 | `nfc` | NFC tags | one tag held to the phone within a minute (an iPhone shows its sheet, Android a note): its records (links, text, data); on Android its identifier and kinds too. An iPhone needs PocketGod's TrollStore build (`app.md`) |
+| `traffic [-a app] [-s seconds]` | Connections | (0.0.36) which apps talk to which servers, each app with its own: an iPhone's connections (address and port, TCP or UDP, state, bytes in and out), Android's names looked up (how often, an address or two); `-s` watches that long first (30 at most), `-a` keeps the apps whose name holds it, `-j` the phone's answer as JSON |
 | `crashes [-a app] [name]` | Crash reports | the phone's crash reports, newest first (`-a`: those whose name holds it), or one's text (0.0.28; Android: once a computer has granted READ_LOGS, `app.md`, In 0.0.28) |
 | `notify title [text]` | Notifications | a notification now |
 

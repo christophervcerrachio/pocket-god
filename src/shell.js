@@ -2170,7 +2170,7 @@
     return `${m}m${(s - m * 60).toFixed(3)}s`;
   }
   const PERMIT = { web: 'Web requests', open: 'Opening links and files', location: 'Location', sensors: 'Sensors and battery',
-    network: 'Network and Wi-Fi', bluetooth: 'Bluetooth', nfc: 'NFC tags', notifications: 'Notifications', crashes: 'Crash reports' };
+    network: 'Network and Wi-Fi', bluetooth: 'Bluetooth', traffic: 'Connections', nfc: 'NFC tags', notifications: 'Notifications', crashes: 'Crash reports' };
   /* Output, as agents read it: text, or what it is when it isn't. */
   function shown(s) {
     const b = s.bytes();
@@ -2223,7 +2223,7 @@
     ['Numbers and data', 'bc expr factor seq shuf base64 md5sum sha1sum sha256sum sha384sum sha512sum jq'],
     ['Archives', 'unzip zip tar gzip gunzip zcat'],
     ['The web', 'curl wget dig host nslookup open'],
-    ['The phone', 'location sensors battery network ifconfig ip wifi bluetooth ble nfc crashes notify uname hostname whoami nproc date cal'],
+    ['The phone', 'location sensors battery network ifconfig ip wifi bluetooth ble traffic nfc crashes notify uname hostname whoami nproc date cal'],
     ['The shell', 'echo printf test [ [[ true : false sleep timeout yes env printenv export local declare typeset readonly unset set shopt read mapfile readarray let shift getopts eval alias unalias trap wait jobs kill ps history return exit break continue sh bash source . which type command help clear'],
   ];
 
@@ -3330,6 +3330,27 @@
       const more = [d.services && d.services.length ? `services ${d.services.join(' ')}` : '', d.maker ? `maker ${d.maker}` : ''].filter(Boolean);
       if (more.length) c.say(`  ${more.join('; ')}\n`);
     }
+  });
+  /* (0.0.36) Which app talks to which server: an iPhone's connections (iOS's own list), or the names Android's apps
+     look up (PocketGod's VPN on the phone), each app with its servers. */
+  cmd('traffic', 'traffic [-a app] [-s seconds] [-j]: which apps talk to which servers (watch seconds first; 30 at most)', async (c) => {
+    const { o } = opts(c.args, 'as');
+    const seconds = Math.max(0, Math.min(30, Math.round(Number(o.s) || 0)));
+    const r = await phoneAsk(c, 'traffic', seconds ? `Watching for ${seconds} s` : 'Which apps talk to which servers', 'traffic', { seconds }, seconds + 40);
+    if (o.j) { c.say(json(r)); return 0; }
+    const only = String(o.a || '').toLowerCase();
+    const flows = (r.flows || []).filter((f) => !only || `${f.app || ''} ${f.id || ''} ${f.process || ''}`.toLowerCase().includes(only));
+    if (!flows.length) { c.say(`nothing seen yet${r.note ? ` (${r.note})` : ''}\n`); return 0; }
+    const apps = new Map();
+    for (const f of flows) { const k = f.app || f.process || '?'; (apps.get(k) || apps.set(k, []).get(k)).push(f); }
+    for (const [name, list] of apps) {                // (short lines: they read whole on a phone)
+      c.say(`${name}\n`);
+      for (const f of list.slice(0, 30)) {
+        if (r.how === 'lookups') c.say(`  ${f.host}  ${f.count || 1}x${(f.addresses || []).length ? `\n    ${f.addresses.slice(0, 2).join(' ')}` : ''}\n`);
+        else c.say(`  ${String(f.address).includes(':') ? `[${f.address}]` : f.address}:${f.port} ${String(f.proto || '').toUpperCase()}${f.state ? ' ' + f.state : ''}\n    ${Number(f.rx) || 0} in, ${Number(f.tx) || 0} out (bytes)\n`);
+      }
+    }
+    return 0;
   });
   cmd('nfc', 'nfc [-j]: read one NFC tag held to the phone (an iPhone shows its sheet; Android a note)', async (c) => {
     const { o } = opts(c.args, '');

@@ -76,7 +76,8 @@ kit.start({ asks: ['location'] });
 | What | Does |
 | --- | --- |
 | `PGKit.version`, `.pg`, `.inPocketGod` | the kit's version (PocketGod's); `window.pocketgod`; whether the plugin runs in PocketGod |
-| `.words` | `esc` (HTML), `num`, `cap`, `plural(n, one, many)`, `clock(time)` ("4:32 pm"), `ago(ms)` ("2 min ago"), `span(ms)` ("1 h 12 min"), `bytes(n, binary)`, `metres(m)` ("about 30 m", "12 km"), `day(date)` ("2026-12-20") |
+| `.words` | `esc` (HTML), `num`, `cap`, `plural(n, one, many)`, `clock(time)` ("4:32 pm"), `ago(ms)` ("2 min ago"), `span(ms)` ("1 h 12 min"), `bytes(n, binary)`, `metres(m)` ("about 30 m", "12 km"), `day(date)` ("2026-12-20"); (0.0.36) `brief(text, most)` (its first two sentences, `most` words at most, 20 when left out, cut with an ellipsis: for a text from elsewhere put under something), `count(text)`, `sentences(text)`, `rules` (below) |
+| `.wordsNow()` | (0.0.36) what is drawn now that breaks the rules for words (below): `[{kind: 'title' or 'small', text, why}]` |
 | `.source(key, o)` | one thing it reads: `name` (said in its Sources and in the asking line), `from` (where it comes from), `item` (the "May use" item it needs: `location`, `network`, `bluetooth`, `web`, `crashes`, `sensors`, `files`...), `why` (what it is for, said while PocketGod asks), `every` (ms between reads while seen; 0: only when read), `read()` (a promise of the reading, through `pg`), `took(value)` (called with each reading) |
 | `.start({asks, before, then})` | starts it: its store and what it may use read; `before()`; each source that needs no asking (its item On) read at once; then each in `asks`, in order, one at a time (one turned down before is left for Ask again); `then()` |
 | `.read(key)` | reads one now (asks first if PocketGod must); a promise of whether it was read |
@@ -96,6 +97,26 @@ kit.start({ asks: ['location'] });
 
 A tap on a `[data-kit="again"]` button (in `state`'s body) asks again.
 
+### The rules for words (0.0.36)
+
+The owner's, for PocketGod and every plugin (20 Dec 2026): every title fit for what it heads, and the small text under
+anything one or two sentences at most.
+
+- **A title names what is there**, in a few words: 6 at most (a sheet's one question, ending in ?, 8), never a
+  sentence (no full stop at its end, no colon or semicolon in it). The headline's title is the view's name ("Radios
+  around you", "Apps and servers"), never a count told as a sentence ("27 radios around you: 13 Wi-Fi..."). A row's
+  name over lines of its own (a finding: "Open ports on your address", what it means under it) is a title too: give
+  it the class `title`, so the kit measures it.
+- **Small text under something** (a hint, a note, a caption, a row's second line, the headline's second line): two
+  sentences at most, 20 words at most. What else there is to say goes in the plugin's docs, or a tap away.
+- A source's `why` (said in the asking line) is 12 words at most.
+
+The kit reads each drawing against them (every 2 s at most): what breaks one is said once in the plugin's logs
+(`WARN Words: a title of 9 words (6 at most): "..."`) and listed by `kit.wordsNow()`. A title's own words are read
+without the buttons in it and the time beside it; code, fields and `.mono` are not read. `kit.words.brief(text)` keeps
+a text from elsewhere (an error, a phone's answer) to the rules before it is put under something. PocketGod's own
+screens keep the same rules (`design.md`, Words).
+
 The starter plugin tells its chat where the phone is:
 
 ```js
@@ -109,7 +130,7 @@ kit.context(() => {
 
 | Class | What |
 | --- | --- |
-| `.headline` (`.one`, `.two`) | two sentences at the top: what matters now; (0.0.35) in a short view (under 480 px tall: its chat open under it), the first alone, on one line |
+| `.headline` (`.one`, `.two`) | (0.0.36) at the top: its title (`.one`, a name for what is there: the rules for words) and one short line under it (`.two`); (0.0.35) in a short view (under 480 px tall: its chat open under it), the title alone, on one line |
 | `.tabs` (buttons with `aria-selected`) | a row of tabs |
 | `main.cards`, `.card` (`.note`: a card asking for something) | the parts, as cards |
 | `h2` (with `.when`, `.see`), `h3.part`, `.sum`, `dl`/`dt`/`dd`, `.why`, `.line`, `.wait`, `.no` | a card's heading, its line in large type, its details, its notes |

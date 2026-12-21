@@ -29,7 +29,7 @@ phone's only way in. It works with any model server that speaks OpenAI's API, as
 that keeps chats and runs.
 
 > [!NOTE]
-> PocketGod is young (version 0.0.35): built first for one person's computer and phones, then shared. Expect rough
+> PocketGod is young (version 0.0.36): built first for one person's computer and phones, then shared. Expect rough
 > edges, and say what you find in an issue.
 
 ## ✨ What it does
@@ -40,8 +40,8 @@ that keeps chats and runs.
 - 🪄 **Apps inside PocketGod.** Your agent builds small web apps right inside the app, and you open them in a view of
   their own. [More](#-apps-inside-pocketgod)
 - 📟 **Your phone, for your agents, as far as you let them**: its files and a terminal, where it is, its sensors, the
-  networks, Bluetooth devices and NFC tags around it, a photo you take, a recording, a notification. Off, Ask or On, for
-  each agent. [More](docs/phone-files.md)
+  networks, Bluetooth devices and NFC tags around it, which app talks to which server, a photo you take, a recording, a
+  notification. Off, Ask or On, for each agent. [More](docs/phone-files.md)
 - 🧱 **The fence** (Windows): every agent the phone uses runs sandboxed, able to change one work folder and nothing
   else, proven each time PocketGod starts. [More](docs/fence.md)
 - 🤖 **Its own agent**, for whoever has none. [More](docs/harness.md)
@@ -49,12 +49,14 @@ that keeps chats and runs.
 
 <p align="center"><img src="docs/assets/screens.jpg" width="820" alt="Four screens, each on its own phone: Chats and New chat on an iPhone 18 Pro; the fence's proof, and This phone (Downloads, Apps, PocketGod, Terminal) in Settings, on a Galaxy S26 Ultra"></p>
 
-### 🆕 New in 0.0.35
+### 🆕 New in 0.0.36
 
-- **A chat in every plugin**: your agent's chat rises under the plugin, which stays in sight above it; your agent sees
-  what the plugin shows right then and can do it there for you, while you watch. [More](docs/apps.md)
-- **One base for every plugin** (0.0.34): PocketGod's plugin kit asks for one thing at a time and says what for,
-  remembers a no, reads only while you look, and gives your agents every action. [More](docs/plugin-kit.md)
+- **Which app talks to which server**: your agents and plugins can see the phone's own traffic, live. On an iPhone
+  that is each app's connections; on Android, the names each app looks up. [More](docs/phone-files.md)
+- **Titles name things, and small print stays short**, in PocketGod and in every plugin made on its kit.
+  [More](docs/plugin-kit.md)
+- **A chat in every plugin** (0.0.35): your agent's chat rises under the plugin and sees what it shows.
+  [More](docs/apps.md)
 
 Every version's changes: [CHANGELOG.md](CHANGELOG.md).
 

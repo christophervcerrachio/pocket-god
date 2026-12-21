@@ -152,8 +152,9 @@ Every call returns a promise; a refusal rejects it with an Error whose message s
 | Call | What it does |
 | --- | --- |
 | `pocketgod.app` | `{id, name, version}` |
-| `pocketgod.phone(tool, args)` | Any phone tool agents have, by its name with or without `phone_`: `location`, `sensors`, `network`, `bluetooth` (`{seconds}`), `nfc` (`{why}`), `fetch`, `shell` (`{command}`), `photo` (`{why}`), `record` (`{seconds, why}`), `notify` (`{title, text, after}`), `open` (`{url}` or `{path}`), `crashes` (`{name, app}`), `haptic` (`{kind}`); the file and app tools too (`list_files`, `read_file`, `write_file`, `send_file`, `apps`, `app`, `app_look`, `app_do`, `app_logs`). The answer is data: the phone's own fields (location: `lat`, `lon`, `accuracy`, `altitude`, `speed`, `course`, `at`). |
+| `pocketgod.phone(tool, args)` | Any phone tool agents have, by its name with or without `phone_`: `location`, `sensors`, `network`, `bluetooth` (`{seconds}`), `traffic` (`{seconds}`, 0.0.36), `nfc` (`{why}`), `fetch`, `shell` (`{command}`), `photo` (`{why}`), `record` (`{seconds, why}`), `notify` (`{title, text, after}`), `open` (`{url}` or `{path}`), `crashes` (`{name, app}`), `haptic` (`{kind}`); the file and app tools too (`list_files`, `read_file`, `write_file`, `send_file`, `apps`, `app`, `app_look`, `app_do`, `app_logs`). The answer is data: the phone's own fields (location: `lat`, `lon`, `accuracy`, `altitude`, `speed`, `course`, `at`). |
 | `pocketgod.location()`, `.sensors()`, `.network()`, `.bluetooth(seconds)`, `.nfc(why)`, `.notify(title, text, after)`, `.open(url or {path})`, `.haptic(kind)`, `.crashes({name, app})` | The same, by name. `navigator.geolocation` is PocketGod's location too. |
+| `pocketgod.traffic({seconds})` | (0.0.36) Which apps on the phone talk to which servers: `{how, since, watching, flows}`. An iPhone gives each connection (`how: 'connections'`; a flow: `app`, `id`, `proto`, `address`, `port`, `state`, `rx`, `tx`, `first`, `last`, `open`, `via`); Android each name an app looked up (`how: 'lookups'`; a flow: `app`, `id`, `proto: 'dns'`, `host`, `addresses`, `count`, `first`, `last`). Its item is Connections (`phone-files.md`). |
 | `pocketgod.fetch(url, {method, headers, body, as, save})` | A web request made by the phone itself, with no browser's rules between (any address): `{status, statusText, url, headers, size, text}`; `as: 'base64'` gives `base64` in place of `text`; `save: path` keeps the whole in that file (`saved`: its path). 8 MB in full at most; more is kept in a file. |
 | `pocketgod.shell(command)` | PocketGod's shell (`phone-shell.md`), a session of its own that starts in its own folder (`/Apps/<id>`): `{out, err, code, cwd}`. What ran is in the Terminal's list under the app's name. |
 | `pocketgod.photo(why)`, `pocketgod.record(seconds, why)` | PocketGod's camera or recorder sheet; you take it. Kept in its folder: `{path: 'data/photo-<time>.jpg', size, type, width, height}` (a recording: `seconds`). It shows it as `<img src="data/...">`. |
@@ -177,7 +178,7 @@ each Off, Ask or On for that app. At first each is as it is for agents:
 
 | On | Ask | Never On |
 | --- | --- | --- |
-| Files, Terminal, Sensors and battery, Notifications, Apps | Location, Network and Wi-Fi, Bluetooth, NFC tags, Web requests, Microphone, Opening links and files, Crash reports, Your models | Camera (Off or Ask: you take the photo) |
+| Files, Terminal, Sensors and battery, Notifications, Apps | Location, Network and Wi-Fi, Bluetooth, Connections (0.0.36), NFC tags, Web requests, Microphone, Opening links and files, Crash reports, Your models | Camera (Off or Ask: you take the photo) |
 
 - **Ask** shows the asking sheet ("Tally asks to know where this phone is"), the app's view behind it (0.0.33: in
   sight under the sheet; hidden before), never over it. **Allow**

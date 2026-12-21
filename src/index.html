@@ -50,6 +50,7 @@
   <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.2"/><path d="m7.5 10 2.5 2.2-2.5 2.2M12.5 15h4"/></symbol>
   <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 20.5s-6-5.6-6-10.2a6 6 0 0 1 12 0c0 4.6-6 10.2-6 10.2z"/><circle cx="12" cy="10.3" r="2.2"/></symbol>
   <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M4.5 16.5a8 8 0 1 1 15 0"/><path d="m12 13.5 3.5-4.5"/><circle cx="12" cy="14" r="1.2"/></symbol>
+  <symbol id="i-flows" viewBox="0 0 24 24"><circle cx="6" cy="12" r="2.4"/><circle cx="18" cy="6" r="2.4"/><circle cx="18" cy="18" r="2.4"/><path d="M8.2 11 15.8 7M8.2 13l7.6 4"/></symbol>
   <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c2.4 2.4 3.4 5.2 3.4 8s-1 5.6-3.4 8c-2.4-2.4-3.4-5.2-3.4-8s1-5.6 3.4-8z"/></symbol>
   <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9.2" y="3.8" width="5.6" height="10.4" rx="2.8"/><path d="M6.2 11.5a5.8 5.8 0 0 0 11.6 0M12 17.3v3"/></symbol>
   <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.5 1.5H5z"/><path d="M10.2 20a2 2 0 0 0 3.6 0"/></symbol>
@@ -137,7 +138,7 @@
     <main id="scroll" class="scroll">
       <div id="messages" aria-live="polite"></div>
       <div id="empty" class="empty">
-        <div class="say"><p class="big" id="empty-title">Ask anything.</p><p id="empty-hint"></p></div>
+        <div class="say"><p class="big" id="empty-title">Ask anything</p><p id="empty-hint"></p></div>
       </div>
     </main>
     <button id="jump" class="jump" type="button" hidden aria-label="Go to the newest"><svg aria-hidden="true"><use href="#i-down"/></svg><span>New</span></button>
@@ -196,7 +197,7 @@
       <p class="foot" id="backs-foot"></p>
       <h2 class="section">Colors</h2>
       <div class="group" id="palettes" role="radiogroup" aria-label="Colors"></div>
-      <p class="foot" id="palettes-foot">Each palette is a world of its own: its sky and floor, its ring, what drifts through it, and the colors of everything over it.</p>
+      <p class="foot" id="palettes-foot">Each palette is a world of its own: its sky, its ring and the colors over it.</p>
       <div class="group" id="scene-group" hidden>
         <div class="row status-row"><span class="st-text"><span class="st-name">The 3D scene is off</span><span class="st-line" id="scene-line"></span></span><button id="scene-on" class="pill quiet" type="button">Turn on</button></div>
       </div>
@@ -222,7 +223,7 @@
     <div class="scroll">
       <h1 class="large">Endpoints</h1>
       <div class="group" id="endpoint-list"></div>
-      <p class="foot" id="endpoints-foot">What PocketGod on the computer shares is here already. Add one only if it isn't: a model's server (OpenAI-compatible) or one of your agents (with chats and runs), shared through Tailscale.</p>
+      <p class="foot" id="endpoints-foot">What PocketGod on the computer shares is here already. Add one only if it isn't.</p>
     </div>
   </section>
 
@@ -255,7 +256,7 @@
         <label class="field"><span>Address</span><input id="ep-address" type="url" inputmode="url" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="/agent"></label>
         <label class="field"><span>Key</span><input id="ep-key" type="password" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="If it asks for one"></label>
       </div>
-      <p class="foot" id="ep-help">A path on the computer's address, as Tailscale Serve shares it (like /agent), or a whole https address. The key goes with each request.</p>
+      <p class="foot" id="ep-help">A path, as Tailscale Serve shares it (like /agent), or a whole https address. The key goes with each request.</p>
       <div class="group" id="ep-check-group"><button id="ep-check" class="row link" type="button"><span class="spinner" aria-hidden="true"></span><span class="label">Check it</span></button></div>
       <p id="ep-found" class="foot" role="status"></p>
       <div class="group" id="ep-start-group" hidden><button id="ep-start" class="row link" type="button">Start a model</button></div>
@@ -304,7 +305,7 @@
       <div class="group" id="app-info-model" role="radiogroup" aria-label="The model it asks"></div>
       <h2 class="section">May use</h2>
       <div class="group" id="app-info-levels"></div>
-      <p class="foot">Ask: PocketGod asks you first. Allow lasts while it runs; Always allow makes it On. Its own folder is always its own, and it never sees PocketGod's key or your chats.</p>
+      <p class="foot">Ask means PocketGod asks you first. An app never sees PocketGod's key or your chats.</p>
       <div class="group"><button id="app-remove" class="row danger" type="button">Remove app</button></div>
       <p class="foot" id="app-info-note" role="status"></p>
     </div>

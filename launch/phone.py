@@ -23,7 +23,7 @@ import threading
 import time
 
 TOOLS = ('phone_list_files', 'phone_read_file', 'phone_write_file', 'phone_send_file', 'phone_shell', 'phone_location',
-         'phone_sensors', 'phone_network', 'phone_bluetooth', 'phone_nfc', 'phone_fetch', 'phone_photo', 'phone_record',
+         'phone_sensors', 'phone_network', 'phone_bluetooth', 'phone_traffic', 'phone_nfc', 'phone_fetch', 'phone_photo', 'phone_record',
          'phone_notify', 'phone_open', 'phone_crashes', 'phone_apps', 'phone_app', 'phone_app_look', 'phone_app_do',
          'phone_app_logs')
 LEVELS = ('off', 'ask', 'on')
@@ -36,6 +36,7 @@ ITEMS = {
     'sensors': ('Sensors and battery', 'on', LEVELS),
     'network': ('Network and Wi-Fi', 'ask', LEVELS),
     'bluetooth': ('Bluetooth', 'ask', LEVELS),
+    'traffic': ('Connections', 'ask', LEVELS),         # (0.0.36: which app on the phone talks to which server)
     'nfc': ('NFC tags', 'ask', LEVELS),
     'web': ('Web requests', 'ask', LEVELS),
     'camera': ('Camera', 'ask', ('off', 'ask')),
@@ -47,13 +48,14 @@ ITEMS = {
 }
 TOOL_ITEM = {'phone_list_files': 'files', 'phone_read_file': 'files', 'phone_write_file': 'files',
              'phone_send_file': 'files', 'phone_shell': 'terminal', 'phone_location': 'location',
-             'phone_sensors': 'sensors', 'phone_network': 'network', 'phone_bluetooth': 'bluetooth', 'phone_nfc': 'nfc',
+             'phone_sensors': 'sensors', 'phone_network': 'network', 'phone_bluetooth': 'bluetooth', 'phone_traffic': 'traffic',
+             'phone_nfc': 'nfc',
              'phone_fetch': 'web', 'phone_photo': 'camera', 'phone_record': 'microphone',
              'phone_notify': 'notifications', 'phone_open': 'open', 'phone_crashes': 'crashes', 'phone_apps': 'apps',
              'phone_app': 'apps', 'phone_app_look': 'apps', 'phone_app_do': 'apps', 'phone_app_logs': 'apps'}
 # How long a request may wait for the phone's answer (seconds); one the phone asks the user about first, ASK_WAIT more
 # (the phone waits 60 s for an answer there).
-WAITS = {'phone_shell': 150, 'phone_location': 60, 'phone_sensors': 30, 'phone_network': 40, 'phone_bluetooth': 70,
+WAITS = {'phone_shell': 150, 'phone_location': 60, 'phone_sensors': 30, 'phone_network': 40, 'phone_bluetooth': 70, 'phone_traffic': 80,
          'phone_nfc': 100, 'phone_fetch': 150, 'phone_photo': 300,
          'phone_record': 300, 'phone_notify': 30, 'phone_open': 60, 'phone_crashes': 40, 'phone_apps': 60,
          'phone_app': 120, 'phone_app_look': 120, 'phone_app_do': 120, 'phone_app_logs': 40}
@@ -64,9 +66,9 @@ TOOL_INFO = {
     'phone_shell': (
         "Run a command line in the shell built into PocketGod on the user's phone (the phone, not the computer), "
         "which speaks bash's language: pipes, redirects, && || ;, functions, arrays, case, [[ ]], for ((...)), "
-        '$((...)), here-strings, <(...), jobs (&, wait), traps, set -euo pipefail. 153 commands (help lists them): '
+        '$((...)), here-strings, <(...), jobs (&, wait), traps, set -euo pipefail. 154 commands (help lists them): '
         'ls, cd, cat, grep, sed, awk, find, sort, cut, tr, jq, bc, unzip, tar, sha256sum, base64, curl, dig and the '
-        "rest, and the phone's own: location, sensors, battery, network, ifconfig, wifi, bluetooth, nfc, crashes, notify "
+        "rest, and the phone's own: location, sensors, battery, network, ifconfig, wifi, bluetooth, traffic, nfc, crashes, notify "
         "(each asks as its tool does). Its folders: /Downloads and /Apps (the apps PocketGod houses), the two places it "
         "writes, and /PocketGod, PocketGod's own folder there (read only). It starts in /Downloads and keeps its folder from one call to the "
         'next (its variables and functions too, while PocketGod stays open). rm moves things to PocketGod\'s Trash '
@@ -89,6 +91,14 @@ TOOL_INFO = {
         "The Bluetooth Low Energy devices around the user's phone: each one's name, identifier, signal strength (RSSI), "
         "the services it offers and its maker's data, as heard over seconds (1 to 30; 8 when left out). The phone may "
         'ask the user first.', {'seconds': 'integer?'}),
+    'phone_traffic': (
+        "Which apps on the user's phone talk to which servers, live (0.0.36). On an iPhone, each connection from iOS's "
+        "own list: the app, the server's address and port, TCP or UDP, its state, bytes in and out, when it began; on "
+        "Android, each name an app looks up (a VPN that stays on the phone, which Android asks the user once to allow, "
+        'and which waits while another VPN such as Tailscale is on): the app, the name, the addresses it got, how '
+        'often. The phone watches from the first ask until 10 minutes after the last. seconds: watch that long first '
+        '(0 to 30; 0 when left out); app: only those whose name holds it. The phone may ask the user first.',
+        {'seconds': 'integer?', 'app': 'string?'}),
     'phone_nfc': (
         "Read an NFC tag with the user's phone: the phone shows why (one line: an iPhone in its own sheet, Android in a "
         'note) and the user holds a tag to it within a minute; its records (text, links, data) come back. The same on an '
@@ -132,7 +142,7 @@ TOOL_INFO = {
         'emoji or two letters, "color", "entry": "index.html", "about"}), index.html and the rest (HTML, CSS, '
         'JavaScript, pictures), all paths relative. In its pages window.pocketgod is there before its own scripts, with '
         'all PocketGod has (each use asked first unless the user lets that app): pocketgod.phone(tool, args) takes '
-        'every phone tool you have, by its name (location, sensors, network, bluetooth, nfc, fetch, shell, photo, '
+        'every phone tool you have, by its name (location, sensors, network, bluetooth, traffic, nfc, fetch, shell, photo, '
         'record, notify, open, crashes), its answer as data; pocketgod.fetch(url, {method, headers, body}) is a web '
         'request made by the phone; pocketgod.shell(command) runs PocketGod\'s shell; pocketgod.files.read / write / '
         'append / list / stat / mkdir / move / copy / remove (a path in its own folder, or /Downloads, /Apps/<id>/..., '

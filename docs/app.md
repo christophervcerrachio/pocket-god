@@ -198,6 +198,26 @@ own notice, and with no crash or memory report on the phone. Nothing the page us
   file went in the message as `[File: <name>]` and its text in a fenced block. 0.0.17: any kind, size and number
   (below, "What goes with a message").
 
+## In 0.0.36
+
+What the owner asked on 20 Dec: at 22:07, to go on with the phone's own traffic (which app talks to which server, the
+native work on both phones), and at 22:18 to have it in the next build; at 22:14, titles that name things and small
+text of one or two sentences, across PocketGod and every plugin.
+
+- **Which app talks to which server** (`phone-files.md`: the `traffic` op; `phone_traffic` for agents,
+  `pocketgod.traffic` for plugins, `traffic` in the shell; the item Connections, Ask at first): an iPhone reads iOS's
+  own list of every connection (`ios/app.c`: NetworkStatistics, `traffic`, `trafficDone`, `trafficIdle`; the
+  entitlement `com.apple.private.network.statistics` in `ios/trollstore-build.entitlements`), each app with its
+  servers, ports, states and bytes; Android watches the names each app looks up through a VPN that stays on the phone
+  (`android/java/app/pocketgod/Lookups.java`, `Phone.traffic`; Android asks once, and it waits while another VPN is
+  on). Watched from the first ask to 10 minutes after the last. Neither yet run on a phone.
+- **The rules for words** (`design.md`, Words; `plugin-kit.md`, The rules for words): every title names what is there
+  in a few words, never a sentence; no small text past two sentences or 20 words. Seven of PocketGod's broke them
+  (`src/index.html`, `src/app.js`, `src/apps.js`: "Ask anything.", "Tally: logs", the Apps, May use, Endpoints and
+  This phone footers, the fence's lead...), and are rewritten. The kit says in a plugin's logs what breaks a rule
+  (`kit.wordsNow()`), keeps texts from elsewhere short (`kit.words.brief`), and asks in one sentence; its headline is a
+  title and a short line. A row's name over lines of its own is a title too (class `title`: a plugin's findings, say).
+
 ## In 0.0.35
 
 What the owner asked on 20 Dec at 20:48: a chat built into every plugin, its agent told where it is. `apps.md`, A chat

@@ -267,6 +267,10 @@ public class PocketGod extends Activity {
 
   @Override
   protected void onActivityResult(int request, int result, Intent data) {
+    if (request == Phone.ASK_VPN) {                        // (0.0.36: Android's VPN question, for traffic)
+      if (phone != null) phone.vpnAnswered(result == RESULT_OK);
+      return;
+    }
     if (request == CHOOSE) {
       ValueCallback<Uri[]> c = choosing;
       choosing = null;

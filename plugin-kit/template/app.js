@@ -12,10 +12,11 @@
     why: 'where you are, shown here', read: () => pg.location(),
   });
 
-  // its parts: each drawn from what was read, again whenever it changes
+  // its parts: each drawn from what was read, again whenever it changes. The headline's title names what is there
+  // (a few words, never a sentence); the line under it is short (the rules for words: docs/plugin-kit.md)
   kit.part('#headline', () => {
     const p = kit.value('location');
-    return `<span class="one">${p ? `${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}` : 'Where the phone is'}</span>`;
+    return `<span class="one">Where you are</span><span class="two">${p ? `${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}, within ${esc(kit.words.metres(p.accuracy))}` : 'Reading the phone\u2026'}</span>`;
   });
   kit.part('#c-where', () => {
     const p = kit.value('location');
