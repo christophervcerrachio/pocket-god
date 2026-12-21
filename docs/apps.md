@@ -59,6 +59,14 @@ HTML page before the app's own scripts. Its address is its own, so its storage, 
 never sees PocketGod's page or key. It reaches PocketGod, and through it everything else, only through
 `window.pocketgod`.
 
+**Its address on the iPhone** (0.0.40): `pgapp://<id>/` and its entry, the entry alone percent-encoded. From 0.0.30 to
+0.0.39 the whole address was encoded, its colon too (`pgapp%3A//<id>/index.html`, as an iPhone 12 on iOS 16.6.1
+logged it), so it had no scheme: PocketGod's own check of where a plugin's view may go took it for an address that
+wasn't the plugin's own and turned it away, and no plugin's page ever loaded on an iPhone, with nothing failing. Now
+the phone's app checks the address it made before its view is told to open it (pgapp, the plugin's id; on Android,
+`https`, `<id>.app.pocketgod.invalid`), and an address that isn't its own, or its own page turned away before its start
+is under way, fails the start at once, its screen saying so: "Tally couldn't open: its page was turned away (...)".
+
 - **Apps** (the grid button beside the gear on the chats screen) lists them: icon, name, version, and "Running" for
   those loaded.
 - A tap opens one: its view is shown below PocketGod's bar, the bar holding back, its name, Reload and its page (the
@@ -87,7 +95,10 @@ never sees PocketGod's page or key. It reaches PocketGod, and through it everyth
   pgapp://tally/index.html, its web process 2187 (PocketGod's page's: 2041)`, then WebKit's own lines of the last 6
   seconds, each as `(WebKit) <category>: <message>` (read from the phone's log of PocketGod's own process, `OSLogStore`;
   no entitlement asked); on Android, its state and its process the same way, then the WebView's own lines of that
-  process, each as `(WebView) ...` (`logcat`, which an app may read for its own processes). A start that stalls in all
+  process, each as `(WebView) ...` (`logcat`, which an app may read for its own processes). Both are read on a thread
+  of their own and come into its log a moment later, while the next way is tried (0.0.40: on an iPhone, reading them
+  held PocketGod's screen for 13 s, so the page gave up before the next way began); an iPhone's leave out those about
+  PocketGod's own page's process, which its own calls into the page fill many times a second. A start that stalls in all
   three ways ends as in 0.0.38, 23 seconds after it began (4, 4, then 15): its screen says how far it got, and how long
   it was given ("Tally didn't start in 23 seconds: its view never asked for its page."). The iPhone also says two finer steps, so that the
   reason can be exact: `allowed` (its page let through, the first thing WebKit asks) and `asking` (its view asking for

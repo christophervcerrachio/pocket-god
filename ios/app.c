@@ -3142,9 +3142,18 @@ static void appLoadWay(id self, id ident, id entry, id script, int way) {
   release(edge);
   MSG(void, id, id)(appViews_, sel("setObject:forKey:"), view, ident);
   release(view);
-  id address = join(join(join(string("pgapp://"), ident), string("/")), entry ? entry : string("index.html"));
-  id url = MSG(id, id)(class("NSURL"), sel("URLWithString:"), MSG(id, id)(address, sel("stringByAddingPercentEncodingWithAllowedCharacters:"), MSG(id)(class("NSCharacterSet"), sel("URLPathAllowedCharacterSet"))));
+  /* (0.0.40) Its address, its entry alone percent-encoded. 0.0.30 to 0.0.39 encoded the whole address, its colon too
+     ("pgapp%3A//<id>/index.html", as an iPhone 12 on iOS 16.6.1 logged it), so it had no scheme: appDecide took it
+     for an address that wasn't its own and turned it away, and its page never loaded, with nothing failing. */
+  id path = MSG(id, id)(entry ? entry : string("index.html"), sel("stringByAddingPercentEncodingWithAllowedCharacters:"), MSG(id)(class("NSCharacterSet"), sel("URLPathAllowedCharacterSet")));
+  id address = path ? join(join(join(string("pgapp://"), ident), string("/")), path) : 0;
+  id url = address ? MSG(id, id)(class("NSURL"), sel("URLWithString:"), address) : 0;
   if (!url) { appSay(ident, "failed", "text", string("Its entry isn't a name a page can have."), 0, 0); goto done; }
+  /* (0.0.40) An address that isn't its own (pgapp, its id) fails its start at once, saying so, never silently. */
+  if (!is(MSG(id)(url, sel("scheme")), "pgapp") || !MSG(bool, id)(ident, sel("isEqualToString:"), MSG(id)(url, sel("host")))) {
+    appSay(ident, "failed", "text", join(join(string("its address came out wrong ("), MSG(id)(url, sel("absoluteString"))), string(")")), 0, 0);
+    goto done;
+  }
   if (way < APP_WAYS) {
     MSG(id, id)(view, sel("loadRequest:"), MSG(id, id)(class("NSURLRequest"), sel("requestWithURL:"), url));
     appStep(view, ident, "made", string(way == 1 ? "its view made, in a process of its own" : "its view made, in the pool of PocketGod's page"));
@@ -3174,14 +3183,14 @@ done:
 }
 /* (0.0.39) 4 s after a way was tried: still not under way, what its view and WebKit say goes into its log, and it is
    tried the next way (the third: its log, and the page's own 15 s, say the rest). */
-static void appProbe(id ident, id view, int way);
+static void appProbe(id self, id ident, id view, int way);
 static void appStall(id self, SEL cmd, id pair) {
   (void)cmd;
   id ident = MSG(id, unsigned long)(pair, sel("objectAtIndex:"), 0);
   int way = MSG(int)(MSG(id, unsigned long)(pair, sel("objectAtIndex:"), 1), sel("intValue"));
   id view = appViewOf(ident);
   if (!view || appWayOf(ident) != way || appUnderWay(ident)) return;     /* (let go, tried again since, or under way) */
-  appProbe(ident, view, way);
+  appProbe(self, ident, view, way);
   if (way >= APP_WAYS) return;
   appSay(ident, "note", "text", string(way == 1
       ? "(PocketGod) Its page didn't start loading in 4 seconds: tried again, in the pool of web processes of PocketGod's page."
@@ -3374,8 +3383,10 @@ static void appLine(id ident, const char *level, id text) {
   if (ident && text) appSay(ident, "line", "level", string(level), "text", text);
 }
 /* (0.0.39) WebKit's own lines in this app's process, the last `seconds` of them (OSLog's store of the current process,
-   iOS 15 and on, no entitlement asked), `most` at most, the newest last: "<category>: <message>". */
-static id webkitLines(double seconds, unsigned long most) {
+   iOS 15 and on, no entitlement asked), `most` at most, the newest last: "<category>: <message>". (0.0.40) Not those
+   about PocketGod's own page's web process (pagePid: its activity for each call into the page, many a second, filled
+   all 60 on an iPhone), and never on the main thread: reading the store took 13 s there (appEngineLines). */
+static id webkitLines(double seconds, unsigned long most, int pagePid) {
   id out = MSG(id)(class("NSMutableArray"), sel("array"));
   if (!framework("/System/Library/Frameworks/OSLog.framework/OSLog")) return out;
   id store = class("OSLogStore");
@@ -3387,9 +3398,12 @@ static id webkitLines(double seconds, unsigned long most) {
   id position = MSG(id, id)(store, sel("positionWithDate:"), since);
   id which = MSG(id, id, id)(class("NSPredicate"), sel("predicateWithFormat:argumentArray:"), string("subsystem BEGINSWITH 'com.apple.WebKit'"), (id)0);
   id entries = MSG(id, unsigned long, id, id, id *)(store, sel("entriesEnumeratorWithOptions:position:predicate:error:"), 0, position, which, &error);
+  id pageTag = pagePid ? join(string("[PID="), numberText(pagePid, 0)) : 0;
+  id pageOne = pageTag ? join(pageTag, string("]")) : 0, pageMore = pageTag ? join(pageTag, string(",")) : 0;
   for (id e; entries && (e = MSG(id)(entries, sel("nextObject"))); ) {
     id message = MSG(id)(e, sel("composedMessage"));
     if (!message) continue;
+    if (pageTag && (MSG(bool, id)(message, sel("containsString:"), pageOne) || MSG(bool, id)(message, sel("containsString:"), pageMore))) continue;
     id category = MSG(bool, SEL)(e, sel("respondsToSelector:"), sel("category")) ? MSG(id)(e, sel("category")) : 0;
     id line = category ? join(join(category, string(": ")), message) : message;
     if (MSG(unsigned long)(line, sel("length")) > 400) line = MSG(id, unsigned long)(line, sel("substringToIndex:"), 400);
@@ -3399,8 +3413,10 @@ static id webkitLines(double seconds, unsigned long most) {
   return out;
 }
 /* (0.0.39) What an app's view is doing (loading, how far, at what address, its web process and the page's), and what
-   WebKit said in the last 6 seconds: to its log, when its start isn't under way 4 s after a way was tried. */
-static void appProbe(id ident, id view, int way) {
+   WebKit said in the last 6 seconds: to its log, when its start isn't under way 4 s after a way was tried. (0.0.40)
+   Its state at once; WebKit's lines from a thread of their own, to its log when read (appEngineLines, appEngineSaid),
+   while the next way is tried. */
+static void appProbe(id self, id ident, id view, int way) {
   bool loading = MSG(bool)(view, sel("isLoading"));
   double progress = MSG(double)(view, sel("estimatedProgress"));
   id url = MSG(id)(view, sel("URL"));
@@ -3413,7 +3429,25 @@ static void appProbe(id ident, id view, int way) {
   said = join(join(said, string(", its web process ")), pid ? numberText(pid, 0) : string("none yet"));
   said = join(join(join(said, string(" (PocketGod's page's: ")), pagePid ? numberText(pagePid, 0) : string("none")), string(")"));
   appLine(ident, "warn", join(string("(PocketGod) "), said));
-  id lines = webkitLines(6.0, 60);
+  id ask[2] = {ident, count(pagePid)};
+  MSG(void, SEL, id)(self, sel("performSelectorInBackground:withObject:"), sel("appEngineLines:"),
+                     MSG(id, id *, unsigned long)(class("NSArray"), sel("arrayWithObjects:count:"), ask, 2));
+}
+/* (0.0.40) On a thread of its own (performSelectorInBackground): WebKit's lines of the last 6 seconds, then back to the
+   main thread with them (appEngineSaid). Its own pool for what it makes, as a thread of its own has none. */
+static void appEngineLines(id self, SEL cmd, id ask) {
+  (void)cmd;
+  id pool = MSG(id)(MSG(id)(class("NSAutoreleasePool"), sel("alloc")), sel("init"));
+  id ident = MSG(id, unsigned long)(ask, sel("objectAtIndex:"), 0);
+  int pagePid = MSG(int)(MSG(id, unsigned long)(ask, sel("objectAtIndex:"), 1), sel("intValue"));
+  id said[2] = {ident, webkitLines(6.0, 60, pagePid)};
+  MSG(void, SEL, id, bool)(self, sel("performSelectorOnMainThread:withObject:waitUntilDone:"), sel("appEngineSaid:"),
+                           MSG(id, id *, unsigned long)(class("NSArray"), sel("arrayWithObjects:count:"), said, 2), false);
+  MSG(void)(pool, sel("drain"));
+}
+static void appEngineSaid(id self, SEL cmd, id said) {
+  (void)self, (void)cmd;
+  id ident = MSG(id, unsigned long)(said, sel("objectAtIndex:"), 0), lines = MSG(id, unsigned long)(said, sel("objectAtIndex:"), 1);
   unsigned long n = MSG(unsigned long)(lines, sel("count"));
   if (!n) appLine(ident, "info", string("(PocketGod) WebKit said nothing in those 6 seconds (or its lines couldn't be read)."));
   for (unsigned long i = 0; i < n; i++)
@@ -3453,6 +3487,9 @@ static bool appDecide(id webView, id action, struct block *decided) {
   /* (0.0.39) Its own page, in its own frame: let through (a step of its start); anything else sent out: said in its log. */
   if (own && (!target || MSG(bool)(target, sel("isMainFrame")))) appStep(webView, ident, "allowed", join(string("its page let through: "), MSG(id)(url, sel("absoluteString"))));
   if (!here) appLine(ident, "info", join(string("(PocketGod) not for its view, so sent to the phone's own app for it: "), url ? MSG(id)(url, sel("absoluteString")) : string("an address it couldn't read")));
+  /* (0.0.40) Its own page turned away before its start is under way: the start can't go on, so it fails at once. */
+  if (!here && (!target || MSG(bool)(target, sel("isMainFrame"))) && !appUnderWay(ident))
+    appSay(ident, "failed", "text", join(join(string("its page was turned away ("), url ? MSG(id)(url, sel("absoluteString")) : string("no address")), string(")")), 0, 0);
   if (!here && url) MSG(void, id, id, id)(MSG(id)(class("UIApplication"), sel("sharedApplication")), sel("openURL:options:completionHandler:"), url, MSG(id)(class("NSDictionary"), sel("dictionary")), (id)0);
   DECIDE(decided, here ? 1 : 0);
   return true;
@@ -3599,6 +3636,8 @@ int main(int argc, char *argv[]) {
   /* (0.0.30) The apps PocketGod houses: their files, from their own folders; their alerts, in the page's sheet. */
   class_addMethod(scene, sel("webView:startURLSchemeTask:"), (IMP)appTask, "v@:@@");
   class_addMethod(scene, sel("appStall:"), (IMP)appStall, "v@:@");                                  /* (0.0.39) */
+  class_addMethod(scene, sel("appEngineLines:"), (IMP)appEngineLines, "v@:@");                      /* (0.0.40) */
+  class_addMethod(scene, sel("appEngineSaid:"), (IMP)appEngineSaid, "v@:@");
   class_addMethod(scene, sel("webView:stopURLSchemeTask:"), (IMP)appTaskStop, "v@:@@");
   class_addMethod(scene, sel("webView:runJavaScriptAlertPanelWithMessage:initiatedByFrame:completionHandler:"), (IMP)jsAlert, "v@:@@@@?");
   class_addMethod(scene, sel("webView:runJavaScriptConfirmPanelWithMessage:initiatedByFrame:completionHandler:"), (IMP)jsConfirm, "v@:@@@@?");

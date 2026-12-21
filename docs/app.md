@@ -198,6 +198,22 @@ own notice, and with no crash or memory report on the phone. Nothing the page us
   file went in the message as `[File: <name>]` and its text in a fenced block. 0.0.17: any kind, size and number
   (below, "What goes with a message").
 
+## In 0.0.40
+
+0.0.39 on the owner's iPhone said why a plugin of his never opened there: the address PocketGod gave its view read
+`pgapp%3A//<id>/index.html`, and PocketGod's own check sent it away as not the plugin's own.
+
+- **A plugin's page opens on an iPhone** (`apps.md`, Its address on the iPhone): `appLoadWay` percent-encodes the
+  entry alone. From 0.0.30 it encoded the whole address, its colon too, so the address had no scheme, `appDecide` took
+  it for one that wasn't the plugin's own and cancelled it, and nothing loaded, with nothing failing: no plugin's page
+  had ever loaded on an iPhone. Both phones' apps now check the address they make before the view is told to open it,
+  and the iPhone's fails a start at once, saying so, when its own page is turned away before the start is under way.
+- **WebKit's lines read on a thread of their own** (`appEngineLines`, `appEngineSaid`): on the iPhone, reading the
+  phone's log for them held PocketGod's screen for 13 s, so the page gave up on the start before its next way could
+  begin. They come into the plugin's log a moment later now, without those about PocketGod's own page's process (its
+  own calls into the page, many a second, had filled all 60).
+- Not run on a phone yet.
+
 ## In 0.0.39
 
 0.0.38 on the owner's iPhone: a plugin's start said its view was made, in a process of its own, and nothing more until
@@ -217,8 +233,9 @@ gone after PocketGod was installed again on the phone, and the computer didn't p
   install it was never on, and looks at once for an install it hasn't seen (`launch/serve.py`: `seed_plugins`). One
   deleted on an install stays deleted there.
 - What 0.0.38 showed on a phone: the steps and the logs on the computer work on an iPhone (its first page's log, and
-  the plugin's, reached the computer), and the launch picture's cold start; Android's part has not run on a phone yet,
-  nor has 0.0.39's.
+  the plugin's, reached the computer), and the launch picture's cold start; Android's part has not run on a phone yet.
+- What 0.0.39 showed on an iPhone: the plugin put again by default on PocketGod installed again; the watch caught the
+  stall and probed its view; the probe's address line found the cause (In 0.0.40).
 
 ## In 0.0.38
 

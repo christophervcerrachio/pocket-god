@@ -29,7 +29,7 @@ phone's only way in. It works with any model server that speaks OpenAI's API, as
 that keeps chats and runs.
 
 > [!NOTE]
-> PocketGod is young (version 0.0.39): built first for one person's computer and phones, then shared. Expect rough
+> PocketGod is young (version 0.0.40): built first for one person's computer and phones, then shared. Expect rough
 > edges, and say what you find in an issue.
 
 ## ✨ What it does
@@ -49,13 +49,13 @@ that keeps chats and runs.
 
 <p align="center"><img src="docs/assets/screens.jpg" width="820" alt="Four screens, each on its own phone: Chats and New chat on an iPhone 18 Pro; the fence's proof, and This phone (Downloads, Apps, PocketGod, Terminal) in Settings, on a Galaxy S26 Ultra"></p>
 
-### 🆕 New in 0.0.39
+### 🆕 New in 0.0.40
 
-- **A plugin that stalls is tried again**: two more ways, its screen saying so, and what the phone saw in its logs.
+- **Plugins open on an iPhone**: the address PocketGod gave a plugin's page there was mangled, so none ever opened.
   [More](docs/apps.md)
-- **Default plugins come back after a reinstall**: one you deleted still stays deleted. [More](docs/apps.md)
-- **A plugin that doesn't start says why** (0.0.38): its screen stays, saying how far its start got, and its logs reach
-  your computer too. [More](docs/apps.md)
+- **A plugin that stalls is tried again** (0.0.39): two more ways, its screen saying so, and what the phone saw in its
+  logs. [More](docs/apps.md)
+- **Default plugins come back after a reinstall** (0.0.39): one you deleted still stays deleted. [More](docs/apps.md)
 
 Every version's changes: [CHANGELOG.md](CHANGELOG.md).
 

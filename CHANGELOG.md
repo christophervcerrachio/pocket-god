@@ -2,6 +2,14 @@
 
 Each version: what changed for you. Installing and updating: the [README](README.md).
 
+## 0.0.40
+
+- **Plugins open on an iPhone.** PocketGod mangled the address it gave a plugin's page on an iPhone, then turned the
+  page away as if it belonged to someone else, so no plugin ever opened there. Now the address is right, and a start
+  that goes wrong this way says so at once. [More](docs/apps.md)
+- **No freeze when a start stalls.** Reading the phone's own log for a stalled plugin happens in the background now.
+  Before, it froze PocketGod's screen for several seconds. [More](docs/apps.md)
+
 ## 0.0.39
 
 - **A plugin that stalls is tried again.** If a plugin's page hasn't started loading 4 seconds after it is opened,

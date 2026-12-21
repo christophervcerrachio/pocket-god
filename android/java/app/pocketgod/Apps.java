@@ -230,6 +230,13 @@ final class Apps {
     if (!idOk(id)) return;
     letGo(id);
     moving.remove(id);
+    /* (0.0.40) An address that isn't its own fails its start at once, saying so, as an iPhone's does (ios/app.c). */
+    String at = address(id, entry);
+    Uri u = Uri.parse(at);
+    if (!"https".equals(u.getScheme()) || !(id + HOST).equals(u.getHost())) {
+      event(id, "failed", "text", "its address came out wrong (" + at + ")", null, null);
+      return;
+    }
     if (views.size() >= MOST) {
       event(id, "failed", "text", "Too many apps are running at once: unload one first.", null, null);
       return;
