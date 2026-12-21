@@ -5311,12 +5311,25 @@ let phoneWorking = false;
 let phoneDoing = null;                              // (0.0.28: the agents' request being done here now: {tool, agent, at})
 /* While the app is open and PocketGod on the computer takes the key: ask its door for the agents' next request for
    this phone (it waits up to 25 s for one), do it, answer. */
+/* (0.0.39) This install of PocketGod on this phone, by an id it makes for itself the first time it starts (kept with
+   its settings: installed again, or its data cleared, it makes another). PocketGod on the computer is told it as the
+   phone asks for work, so that the plugins it puts on the phone by default go to a new install again, while one
+   deleted on this install stays deleted (launch/phone.py, seed). */
+const INSTALL = (() => {
+  let v = String(store.get('install', '') || '');
+  if (!/^[0-9a-f]{16}$/.test(v)) {
+    v = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('');
+    store.set('install', v);
+  }
+  return v;
+})();
+
 async function phoneWork() {
   if (phoneWorking || SETUP || !native) return;
   phoneWorking = true;
   try {
     while (helper.state === 'ok' && document.visibilityState === 'visible') {
-      const r = await call(null, 'GET', '/phone/next', undefined, 35000);
+      const r = await call(null, 'GET', `/phone/next?install=${INSTALL}`, undefined, 35000);
       if (!r.ok || !r.data) { await new Promise((ok) => setTimeout(ok, 4000)); continue; }
       if (r.data.none || !r.data.id) continue;
       let a;

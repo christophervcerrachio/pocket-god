@@ -35,7 +35,7 @@ never read: `fence.md`), `phone.py` (the phone's files: `phone-files.md`), `setu
 | `GET /agents` (0.0.18) | What the phone may change of each agent (below, What each agent may do): `{"agents": [{"id", "name", "own", "now", "settings": [{"id", "kind", "name", "about", "value", "default", "changed", and "picks" or "switches"}]}]}`, its own agent first (`id` `harness`). `now`: `in_use`; `waiting`, a fenced agent the phone changed, until it is idle; `next_start`, one not running; `next_answer`, its own agent |
 | `POST /agents/<id> {"setting", "value"}`, or `{"reset": true}` (0.0.18) | One change, kept in `agents.json` (below), or all of that agent's taken away: `{"agent": ...}` as `GET /agents` lists it. A value it can't take: `400 bad_value`, nothing kept; no such agent or setting: `404`. The window says each change |
 | `POST /phone/logs {"lines": [{"source", "day", "text"}]}` (0.0.38) | The phone's logs, kept in its logs folder (below, The phone's logs): each line put at the end of `phone/<source>/<day>.log`. `source` is `pocketgod` (PocketGod's own lines) or `app-<id>` (a plugin's log); `day` is `yyyy-mm-dd`; a line with any other is kept nowhere. 400 lines a time at most (more: `400 bad_logs`); answered `{"kept": n}`. A PocketGod older than 0.0.38 answers 404, and the phone sends it no more |
-| `GET /phone/next`, `POST /phone/answer {"id", "ok", "text"}` | The phone takes the agents' requests for it, one at a time (held 25 s when there is none), and answers (`phone-files.md`); since 0.0.25 each carries who asks (`agent`, `agent_id`) and its levels there (`level`, `levels`) |
+| `GET /phone/next`, `POST /phone/answer {"id", "ok", "text"}` | The phone takes the agents' requests for it, one at a time (held 25 s when there is none), and answers (`phone-files.md`); since 0.0.25 each carries who asks (`agent`, `agent_id`) and its levels there (`level`, `levels`); since 0.0.39 the phone asks as `/phone/next?install=<16 hex digits>`, its install of PocketGod, and the plugins this install puts on the phone by default are looked at once for an install not seen in this run (`apps.md`) |
 | `POST /phone-tools/call {"tool", "args"}` | (a tools key, `X-PocketGod-Tools-Key`, not the phone's: since 0.0.25 one for each agent in the fence, so the key says which agent asks) agents in the fence ask for the phone's files, its shell and the phone itself, as far as each may (`phone-files.md`): the phone's answer comes back; one it may not use is refused here (`403`, its words saying where to change it) |
 
 `/status` also has `fence` (whether it holds, what its proof found, the paths outside the work folder the agents'
@@ -72,8 +72,9 @@ says "no model is running", not "isn't answering".
 - `fence-admin.cmd`, `fence-admin.done` (0.0.10): what only an administrator may do for the fence, written when
   Windows refused PocketGod, and the mark it leaves when run (`fence.md`).
 - `plugins.json` (0.0.34, only if you make it): the plugins this install puts on the phone by default, each a folder
-  on this computer; `plugins-put.json`, beside it, what was put, so one deleted on the phone stays deleted
-  (`apps.md`, Plugins an install puts on the phone by default). PocketGod makes neither list itself.
+  on this computer; `plugins-put.json`, beside it, what was put, so one deleted on the phone stays deleted, and
+  (0.0.39) on which installs of PocketGod on the phone, so that one installed again gets them again (`apps.md`,
+  Plugins an install puts on the phone by default). PocketGod makes neither list itself.
 
 None of it is in a build, so a new one, its setup and its `play.cmd` take it as it is: the chats of PocketGod's own
 agent go on from one version to the next. A fenced agent keeps its own chats in its home in the work folder, which

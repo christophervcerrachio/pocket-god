@@ -50,9 +50,13 @@ import java.io.InputStream;
 import java.io.FileInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.Charset;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.Locale;
 import java.util.Map;
 
@@ -129,6 +133,11 @@ final class Apps {
     void snap();
     /* PocketGod went away (true) or came back. */
     void away(boolean away);
+    /* (0.0.39) Its start not under way 4 s after its view was made: what it is doing, for its log; its process's id
+       (0 if not known); and the next way to start it (false: none left). */
+    String state();
+    int pid();
+    boolean again();
   }
 
   /* One of the page's requests (on the screen's thread). */
@@ -220,6 +229,7 @@ final class Apps {
   void load(final String id, String entry, String script) {
     if (!idOk(id)) return;
     letGo(id);
+    moving.remove(id);
     if (views.size() >= MOST) {
       event(id, "failed", "text", "Too many apps are running at once: unload one first.", null, null);
       return;
@@ -438,7 +448,66 @@ final class Apps {
      start that never ends says how far it got (made, served, begun, loaded; the page's own: ran). The same words as on
      an iPhone (ios/app.c, appStep). */
   void step(String id, String step, String text) {
+    if ("served".equals(step) || "begun".equals(step) || "loaded".equals(step)) moving.add(id);
     event(id, "step", "step", step, "text", text);
+  }
+
+  /* (0.0.39) An app's start, watched, as an iPhone watches it (ios/app.c, appStall): its page served, begun or loaded
+     puts it under way (moving: cleared as each way begins, so a step heard before its view is shown still counts); 4 s
+     after its view is made, if it isn't, what its view and the WebView say goes into its log (stall) and it is started
+     the next way: in its own process, then in PocketGod's, then with its page given to its view directly. */
+  final Set<String> moving = new HashSet<String>();
+
+  void watch(final String id, final Housed v) {
+    main.postDelayed(new Runnable() {
+      public void run() {
+        stall(id, v);
+      }
+    }, 4000);
+  }
+
+  void stall(final String id, Housed v) {
+    if (views.get(id) != v || moving.contains(id)) return;
+    final int pid = v.pid() > 0 ? v.pid() : android.os.Process.myPid();
+    line(id, "warn", "(PocketGod) after 4 s: " + v.state() + ", its process " + (v.pid() > 0 ? String.valueOf(v.pid()) : "not known")
+        + " (PocketGod's: " + android.os.Process.myPid() + ")");
+    new Thread(new Runnable() {
+      public void run() {
+        final List<String> lines = webViewLines(pid, 60);
+        main.post(new Runnable() {
+          public void run() {
+            if (lines.isEmpty()) line(id, "info", "(PocketGod) The WebView said nothing in its log (or its lines couldn't be read).");
+            for (String l : lines) line(id, "info", "(WebView) " + l);
+          }
+        });
+      }
+    }).start();
+    v.again();
+  }
+
+  /* (0.0.39) A line for its log alone: pgAppEvent({id, kind: line, level, text}). */
+  void line(String id, String level, String text) {
+    event(id, "line", "level", level, "text", text);
+  }
+
+  /* (0.0.39) The WebView's own lines in a process of this app (Android lets an app read its own, logcat --pid), the
+     last `most` of them, newest last. */
+  static List<String> webViewLines(int pid, int most) {
+    List<String> out = new ArrayList<String>();
+    try {
+      java.lang.Process p = new ProcessBuilder("logcat", "-d", "-v", "time", "-t", "600", "--pid=" + pid).redirectErrorStream(true).start();
+      BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), UTF8));
+      for (String l = r.readLine(); l != null; l = r.readLine()) {
+        if (!(l.contains("chromium") || l.contains("cr_") || l.contains("WebView") || l.contains("AwContents"))) continue;
+        out.add(l.length() > 400 ? l.substring(0, 400) : l);
+        if (out.size() > most) out.remove(0);
+      }
+      r.close();
+      p.destroy();
+    } catch (Exception e) {
+      out.clear();
+    }
+    return out;
   }
 
   static String servedText(String path, int bytes, boolean page, boolean withPart) {
@@ -466,6 +535,16 @@ final class Apps {
       return respond(200, "OK", kind, data);
     } catch (Exception e) {
       return respond(500, "Error", "text/plain", ("It couldn't be read: " + e.getMessage()).getBytes(UTF8));
+    }
+  }
+
+  /* (0.0.39) Its page's bytes from its folder (its entry), or null. */
+  static byte[] pageOf(Context c, String id, String entry) {
+    try {
+      File f = fileFor(new File(new File(Files.folder(c), Files.APPS), id), entry == null ? "" : entry);
+      return f != null && f.isFile() ? readAll(f) : null;
+    } catch (IOException e) {
+      return null;
     }
   }
 
@@ -554,11 +633,13 @@ final class Apps {
   /* -- An app run here, in PocketGod's process (below Android 13, or when its own can't start) --------------------- */
 
   final class Local implements Housed {
-    final String id, script;
+    final String id, entry, script;
     final WebView web;
+    boolean direct;                                  // (0.0.39: its page given to it directly, the last way)
 
     Local(String id, String entry, String script) {
       this.id = id;
+      this.entry = entry;
       this.script = script;
       web = new WebView(app);
       setUp(web);
@@ -569,6 +650,36 @@ final class Apps {
       root.addView(web, 0, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
       web.loadUrl(address(id, entry));
       step(id, "made", "its view made, in PocketGod's own process");
+      watch(id, this);
+    }
+
+    public String state() {
+      String at = web.getUrl();
+      return "loading " + web.getProgress() + "% done, at " + (at == null ? "no address yet" : at);
+    }
+
+    public int pid() {
+      return android.os.Process.myPid();
+    }
+
+    /* Its page given to its view directly (as an iPhone's third way), its own files still asked for at its address. */
+    public boolean again() {
+      if (direct || !mine()) return false;
+      direct = true;
+      byte[] page = pageOf(app, id, entry);
+      if (page == null) {
+        event(id, "missing", "path", named(entry), "main", true);
+        return false;
+      }
+      byte[] data = script != null && !script.isEmpty() ? withScript(page, script) : page;
+      event(id, "note", "text", "(PocketGod) Its page didn't start loading in 4 seconds: tried again, its page given to its view directly.", null, null);
+      web.stopLoading();
+      moving.remove(id);
+      web.loadDataWithBaseURL(address(id, entry), new String(data, UTF8), "text/html", "utf-8", null);
+      line(id, "info", "(PocketGod) its page given to its view: " + named(entry) + ", " + data.length + " bytes"
+          + (script != null && !script.isEmpty() ? ", PocketGod's script in it" : ", without PocketGod's script"));
+      watch(id, this);
+      return true;
     }
 
     boolean mine() {
@@ -773,6 +884,7 @@ final class Apps {
   final class Remote implements Housed, ServiceConnection, IBinder.DeathRecipient {
     final String id, entry, script;
     final int slot;
+    int pid;                                         // (0.0.39: its process, once it has shown its view)
     final SurfaceView surface;
     final Messenger from = new Messenger(new Handler(Looper.getMainLooper()) {
       @Override
@@ -913,11 +1025,19 @@ final class Apps {
 
     /* It can't run apart on this phone: here instead, and every app after it. */
     void instead(String why) {
+      instead(why, true);
+    }
+
+    /* forGood: every app from now on in PocketGod's process (its own process didn't start); (0.0.39) else this one alone,
+       this time (its page not asked for in 4 s). */
+    void instead(String why, boolean forGood) {
       if (!mine()) return;
-      apart = false;
-      event(id, "note", "text", "(PocketGod) Its own process didn't work on this phone (" + why + "): it runs inside PocketGod's.", null, null);
+      if (forGood) apart = false;
+      event(id, "note", "text", forGood ? "(PocketGod) Its own process didn't work on this phone (" + why + "): it runs inside PocketGod's."
+          : "(PocketGod) Tried again in PocketGod's own process: " + why + ".", null, null);
       String e = entry, s = script;
       letGo(id);
+      moving.remove(id);
       views.put(id, new Local(id, e, s));
     }
 
@@ -956,7 +1076,9 @@ final class Apps {
             return;
           }
           packed = true;
+          pid = b.getInt("pid");
           step(id, "made", "its view made, in a process of its own (" + b.getInt("pid") + ")");
+          watch(id, this);
           return;
         case AppHost.SAID:
           said(id, b.getString("said", ""));
@@ -1073,6 +1195,21 @@ final class Apps {
 
     public void reload() {
       send(AppHost.RELOAD, null);
+    }
+
+    public String state() {
+      return packed ? "its view shown, in its own process" : "its view not shown yet";
+    }
+
+    public int pid() {
+      return pid;
+    }
+
+    /* (0.0.39) The next way: in PocketGod's own process (as when its process doesn't start). */
+    public boolean again() {
+      if (!mine()) return false;
+      instead("its page didn't start loading in 4 seconds", false);
+      return true;
     }
 
     public void end() {

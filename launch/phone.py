@@ -309,16 +309,20 @@ SEED_WHO = {'id': 'pocketgod', 'name': 'PocketGod'}
 SEED_LEVELS = {'files': 'on', 'apps': 'on'}
 
 
-def seed(call, folder, now=None):
+def seed(call, folder, now=None, install_id=None):
     """[(id, ok, text)]: (0.0.34) the plugins this install puts on the phone by default. PocketGod's own folder on this
     computer (where its keys and settings are) may hold plugins.json, {"plugins": [{"id": "<id>", "from": "<a plugin's
     folder on this computer>"}]}. Each one listed is put on the phone as phone_app_install puts one (the kit with it):
     once, and again whenever its folder has another version while it is still on the phone (its data/ and logs/ kept).
     One the phone had already, put there some other way, is left as it is, then and after ("there": true); one
-    deleted on the phone stays deleted. plugins-put.json, beside it, keeps what was put ({id: {version, at}}; "left":
-    a version passed over, as it was deleted). The phone is asked only when a listed folder has a version not yet seen. Nothing names any plugin but
-    that file: a PocketGod without one puts nothing. call(tool, args): the phone's tools, as PocketGod itself
-    (SEED_WHO)."""
+    deleted on the phone stays deleted. plugins-put.json, beside it, keeps what was put ({id: {version, at, installs}};
+    "left": a version passed over, as it was deleted). The phone is asked only when a listed folder has a version not
+    yet seen, or (0.0.39) when it is an install of PocketGod not yet seen: install_id, the id the phone's PocketGod made
+    for itself when it was installed (it asks for work with it), kept in "installs". A plugin missing from an install
+    it was put on was deleted there, and stays deleted; missing from an install it was never put on (PocketGod
+    installed again, its folder gone with it), it is put there. A phone that gives no install (install_id None) is
+    treated as before. Nothing names any plugin but that file: a PocketGod without one puts nothing. call(tool, args):
+    the phone's tools, as PocketGod itself (SEED_WHO)."""
     try:
         plan = json.load(open(os.path.join(folder, SEED_FILE), encoding='utf-8-sig')).get('plugins') or []
     except (OSError, ValueError, AttributeError):
@@ -341,23 +345,33 @@ def seed(call, folder, now=None):
         except (OSError, ValueError, AttributeError):
             ver = ''
         rec = put.get(ident) if isinstance(put.get(ident), dict) else None
-        if rec is not None and (rec.get('there') or ver in (rec.get('version'), rec.get('left'))):
+        seen = [x for x in rec.get('installs') or [] if isinstance(x, str)] if rec is not None else []
+        mine = rec is not None and (install_id is None or install_id in seen)   # (on this install of PocketGod before)
+        if mine and (rec.get('there') or ver in (rec.get('version'), rec.get('left'))):
             continue                                # (put already, and nothing new in its folder; or never ours)
         if there is None:
             ok, text = call('phone_list_files', {'path': 'Apps'})
             if not ok:
                 return out                          # (the phone not reachable: tried again later)
             there = {line[:-1] for line in text.splitlines() if line.endswith('/')}
-        if rec is None and ident in there:          # (on the phone already, put there some other way: left as it is)
-            put[ident] = {'version': ver, 'at': when, 'there': True}
-        elif rec is not None and ident not in there:
+        known = seen + ([install_id] if install_id and install_id not in seen else [])
+        update = False
+        if ident in there and rec is None:          # (on the phone already, put there some other way: left as it is)
+            put[ident] = dict({'version': ver, 'at': when, 'there': True}, **({'installs': known} if install_id else {}))
+        elif ident in there:                        # (on this install: known; and another version put if it has one)
+            if install_id:
+                rec['installs'] = known
+            update = not rec.get('there') and ver != rec.get('version')
+        elif mine:
             rec['left'] = ver                       # (deleted on the phone: it stays deleted)
-        else:                                       # (new here, or another version of one still on the phone)
+        else:
+            update = True                           # (new here, or an install of PocketGod it was never put on)
+        if update:
             ok, text = install(call, src, ident)
             out.append((ident, ok, text))
             if not ok:
                 continue
-            put[ident] = {'version': ver, 'at': when}
+            put[ident] = dict({'version': ver, 'at': when}, **({'installs': known} if known else {}))
         try:
             with open(os.path.join(folder, SEED_PUT), 'w', encoding='utf-8') as f:
                 json.dump(put, f, indent=1)

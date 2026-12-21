@@ -198,6 +198,28 @@ own notice, and with no crash or memory report on the phone. Nothing the page us
   file went in the message as `[File: <name>]` and its text in a fenced block. 0.0.17: any kind, size and number
   (below, "What goes with a message").
 
+## In 0.0.39
+
+0.0.38 on the owner's iPhone: a plugin's start said its view was made, in a process of its own, and nothing more until
+the 15 seconds ran out: no other step, no failure, no crash. And a plugin his install puts on the phone by default was
+gone after PocketGod was installed again on the phone, and the computer didn't put it back.
+
+- **A start that stalls is tried again, and says what the phone saw** (`apps.md`, A start that stalls): 4 s after a
+  plugin's view is made, a start whose page is neither served nor begun is tried another way, three in all, the same
+  on both phones (`ios/app.c`: `appStall`, `appLoadWay`, `appProbe`; `Apps.java`: `watch`, `stall`, each
+  `Housed`'s `again`). Before each, its logs get what its view was doing and the phone's web engine's own lines of
+  those seconds (an iPhone's from `OSLogStore`, Android's from `logcat`); its screen says "Opening it
+  another way...". The iPhone says two finer steps (`allowed`, `asking`), so a start that never ends names the very
+  place it stopped. A link out of a plugin still goes to the phone's own app for it, and now says so in its logs.
+- **The plugins put by default come back to a new install** (`apps.md`, Plugins an install puts on the phone by
+  default; `pc-side.md`): PocketGod's page makes an id for its install the first time it starts and asks for work
+  with it; the computer keeps the installs each plugin was put on (`launch/phone.py`: `seed`), puts a plugin on an
+  install it was never on, and looks at once for an install it hasn't seen (`launch/serve.py`: `seed_plugins`). One
+  deleted on an install stays deleted there.
+- What 0.0.38 showed on a phone: the steps and the logs on the computer work on an iPhone (its first page's log, and
+  the plugin's, reached the computer), and the launch picture's cold start; Android's part has not run on a phone yet,
+  nor has 0.0.39's.
+
 ## In 0.0.38
 
 What the owner asked on 21 Dec, after a plugin of his showed Opening... on his iPhone and went back to the Apps list

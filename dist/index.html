@@ -2140,7 +2140,7 @@ body.sheet-up .screen *, body.sheet-up .screen *::before, body.sheet-up .screen 
       <p class="foot" id="phone-files-foot"></p>
       <h2 class="section">About</h2>
       <div class="group">
-        <div class="row"><span>PocketGod</span><span id="version" class="value">0.0.38</span></div>
+        <div class="row"><span>PocketGod</span><span id="version" class="value">0.0.39</span></div>
         <div class="row"><span>On the computer</span><span id="desk-version" class="value">-</span></div>
         <div class="row" id="built-row" hidden><span>Built for</span><span id="built-for" class="value"></span></div>
       </div>
@@ -14779,12 +14779,25 @@ let phoneWorking = false;
 let phoneDoing = null;                              // (0.0.28: the agents' request being done here now: {tool, agent, at})
 /* While the app is open and PocketGod on the computer takes the key: ask its door for the agents' next request for
    this phone (it waits up to 25 s for one), do it, answer. */
+/* (0.0.39) This install of PocketGod on this phone, by an id it makes for itself the first time it starts (kept with
+   its settings: installed again, or its data cleared, it makes another). PocketGod on the computer is told it as the
+   phone asks for work, so that the plugins it puts on the phone by default go to a new install again, while one
+   deleted on this install stays deleted (launch/phone.py, seed). */
+const INSTALL = (() => {
+  let v = String(store.get('install', '') || '');
+  if (!/^[0-9a-f]{16}$/.test(v)) {
+    v = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('');
+    store.set('install', v);
+  }
+  return v;
+})();
+
 async function phoneWork() {
   if (phoneWorking || SETUP || !native) return;
   phoneWorking = true;
   try {
     while (helper.state === 'ok' && document.visibilityState === 'visible') {
-      const r = await call(null, 'GET', '/phone/next', undefined, 35000);
+      const r = await call(null, 'GET', `/phone/next?install=${INSTALL}`, undefined, 35000);
       if (!r.ok || !r.data) { await new Promise((ok) => setTimeout(ok, 4000)); continue; }
       if (r.data.none || !r.data.id) continue;
       let a;
@@ -15736,7 +15749,7 @@ async function appLoad(id) {
   const app = await appRead(id);
   const there = await phoneFiles('stat', { path: `Apps/${id}/${app.entry}` });
   if (!there.ok) return { ok: false, text: `${app.name} has no ${app.entry} in its folder (Apps/${id}/): there is nothing to open.` };
-  const w = { app, ready: false, failed: '', waiters: [], steps: [], served: null };
+  const w = { app, ready: false, failed: '', waiters: [], steps: [], served: null, at: Date.now() };
   appsNow.loaded.set(id, w);
   appsNow.actions[id] = [];
   const script = `window.__PG_APP=${JSON.stringify({ id, name: app.name, version: app.version }).replace(/</g, '\\u003c')};\n${APP_BRIDGE}`;
@@ -15748,7 +15761,8 @@ async function appLoad(id) {
   const ok = await new Promise((resolve) => { w.waiters.push(resolve); w.late = () => resolve(false); w.timer = setTimeout(w.late, 15000); });
   clearTimeout(w.timer);
   if (!ok) {
-    const text = w.failed || `${app.name} didn't start in 15 seconds: ${stuckAt(w)}.`;
+    const secs = Math.round((Date.now() - w.at) / 1000);          // (0.0.39: 15, or more if it was tried again)
+    const text = w.failed || `${app.name} didn't start in ${secs} seconds: ${stuckAt(w)}.`;
     appLog(id, 'error', `(PocketGod) didn't start: ${text}`);                     // (0.0.38: said in its logs too)
     appUnload(id, true, true);                                    // (0.0.38: its screen stays, saying why)
     return { ok: false, text, again: true };
@@ -15757,9 +15771,10 @@ async function appLoad(id) {
   drawAppsIfShown();
   return { ok: true, app };
 }
-/* (0.0.38) How far an app's start has got, as its view says (pgAppEvent step: made, served, begun, loaded) and as its
-   page does (ran): each in its logs, and the furthest named if it never starts. */
-const STEP_ORDER = ['made', 'served', 'begun', 'loaded', 'ran'];
+/* (0.0.38) How far an app's start has got, as its view says (pgAppEvent step: made, served, begun, loaded; 0.0.39, an
+   iPhone's too: allowed, its page let through, and asking, its page asked for) and as its page does (ran): each in its
+   logs, and the furthest named if it never starts. */
+const STEP_ORDER = ['made', 'allowed', 'asking', 'served', 'begun', 'loaded', 'ran'];
 function appStep(id, step, text) {
   const w = appsNow.loaded.get(id);
   if (!STEP_ORDER.includes(step)) return;
@@ -15775,6 +15790,8 @@ function stuckAt(w) {
   if (has('loaded')) return 'its page loaded, but PocketGod\'s script never ran in it';
   if (has('begun')) return 'its page began loading, but never finished';
   if (has('served')) return 'its page was served, but never began loading';
+  if (has('asking')) return 'its view asked for its page, but it was never served';
+  if (has('allowed')) return 'its page was let through, but its view never asked for it';
   if (has('made')) return 'its view never asked for its page';
   return 'its page never ran PocketGod\'s script';
 }
@@ -16785,14 +16802,19 @@ window.pgAppEvent = (e) => {
     if (appsNow.shown === id && topScreen() === 'appview') { appHide(); slotNote('It stopped. Reload starts it again.', true); }
   } else if (e.kind === 'look') {                     // (0.0.37: its picture, for its slot)
     appLooked(id, e.src);
+  } else if (e.kind === 'line') {                     // (0.0.39: a line for its log alone: its view's state, the engine's own)
+    appLog(id, ['info', 'warn', 'error'].includes(e.level) ? e.level : 'info', String(e.text || '').slice(0, 2000));
   } else if (e.kind === 'step') {                     // (0.0.38: how far its start has got)
     appStep(id, String(e.step || ''), String(e.text || ''));
   } else if (e.kind === 'dialog') {
     appDialog(e);
-  } else if (e.kind === 'note') {                     // (0.0.31: Android, its own process didn't work: it runs in PocketGod's)
+  } else if (e.kind === 'note') {                     // (0.0.31: Android, its own process didn't work: it runs in PocketGod's; 0.0.39: either phone, its start tried again another way)
     appLog(id, 'warn', String(e.text || '').slice(0, 500));
     const w = appsNow.loaded.get(id);
-    if (w && !w.ready && w.late) { clearTimeout(w.timer); w.timer = setTimeout(w.late, 15000); }   // (started again: its full time again)
+    if (w && !w.ready && w.late) {
+      clearTimeout(w.timer); w.timer = setTimeout(w.late, 15000);                    // (started again: its full time again)
+      if (appsNow.shown === id && !$('app-slot-note').hidden) slotNote('Opening it another way\u2026', false);
+    }
   }
 };
 toApps('reset');                                     // (a page opened afresh: no view of an app left from before it)

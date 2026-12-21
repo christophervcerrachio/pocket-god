@@ -2,6 +2,14 @@
 
 Each version: what changed for you. Installing and updating: the [README](README.md).
 
+## 0.0.39
+
+- **A plugin that stalls is tried again.** If a plugin's page hasn't started loading 4 seconds after it is opened,
+  PocketGod tries again another way, three in all, and its screen says so. What the phone saw goes into the plugin's
+  logs, the phone's web engine's own messages included. [More](docs/apps.md)
+- **Default plugins come back after a reinstall.** The plugins your install puts on the phone by default are put on
+  again when PocketGod is installed again on the phone. One you delete still stays deleted. [More](docs/apps.md)
+
 ## 0.0.38
 
 - **A plugin that doesn't start says why.** Its screen stays, saying how far its start got, with Try again and its

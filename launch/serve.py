@@ -163,6 +163,7 @@ class Desk:
         self.told = set()
         self.phone = Phone()
         self.seed_tried = 0.0                # (0.0.34: when the plugins this install puts on the phone were last looked at)
+        self.seed_install = None             # (0.0.39: the install of PocketGod on the phone they were looked at for)
         self.seeding = threading.Lock()
         self.tools_keys = {}                 # fenced agent id -> the key for its phone tools (0.0.25: one each, so the
                                              # door knows who asks; made at each start, kept here)
@@ -220,20 +221,25 @@ class Desk:
         """The key a fenced agent's phone tools give the door: its own, so the door knows which agent asks."""
         return self.tools_keys.setdefault(ident, secrets.token_hex(24))
 
-    def seed_plugins(self):
+    def seed_plugins(self, install=None):
         """(0.0.34) The plugins this install puts on the phone by default (plugins.json in its own folder: phone.py's
-        seed), looked at when the phone asks for work, at most every 5 minutes, out of the phone's way."""
-        if time.time() - self.seed_tried < 300 or not os.path.isfile(os.path.join(self.folder, phonefiles.SEED_FILE)):
+        seed), looked at when the phone asks for work, at most every 5 minutes, out of the phone's way; (0.0.39) at
+        once when the phone asking is an install of PocketGod not seen before (install: the id it made for itself)."""
+        fresh = install is not None and install != self.seed_install
+        if (not fresh and time.time() - self.seed_tried < 300) or not os.path.isfile(os.path.join(self.folder, phonefiles.SEED_FILE)):
             return
         self.seed_tried = time.time()
+        self.seed_install = install or self.seed_install
 
         def go():
             if not self.seeding.acquire(blocking=False):
-                return                          # (still putting them there from the last look)
+                if fresh:                       # (still putting them there from the last look: this install looked
+                    self.seed_install, self.seed_tried = None, 0     # at again at its next ask)
+                return
             try:
                 time.sleep(1)                   # (the phone's poll first: it is open once it asks)
                 for ident, ok, text in phonefiles.seed(lambda tool, args: self.phone.call(
-                        tool, args, who=phonefiles.SEED_WHO, levels=phonefiles.SEED_LEVELS), self.folder):
+                        tool, args, who=phonefiles.SEED_WHO, levels=phonefiles.SEED_LEVELS), self.folder, install_id=install):
                     say(f'Put on the phone by default: {ident}: {"done" if ok else (text.splitlines() or [""])[0]}')
             finally:
                 self.seeding.release()
@@ -564,7 +570,8 @@ class Desk:
         if m:
             return self.pass_on(h, method, m.group(1), m.group(2) or '/', query, body)
         if path == '/phone/next' and method == 'GET':
-            self.seed_plugins()
+            install = (urllib.parse.parse_qs(query).get('install') or [''])[0]
+            self.seed_plugins(install if re.match(r'^[0-9a-f]{16}$', install) else None)
             req = self.phone.next(25)
             return h.send_json(200, req) if req else h.send_json(200, {'none': True})
         if path == '/phone/logs' and method == 'POST':

@@ -71,6 +71,29 @@ never sees PocketGod's page or key. It reaches PocketGod, and through it everyth
   begun; loaded) and the page adds its own (`ran`: PocketGod's script ran in it). A start that never ends says the
   furthest of them: "Tally didn't start in 15 seconds: its page loaded, but PocketGod's script never ran in it." Each
   step is a `(PocketGod)` line in its logs, and so is the reason.
+- **A start that stalls** (0.0.39): the phone's app watches each start. Its start is under way once its page is served
+  to its view, or has begun loading there. If neither has happened 4 seconds after its view was made, the start has
+  stalled: what its view is doing goes into its logs, with what the phone's web engine said in those seconds, and the
+  start is tried again another way, with a line saying so. "Opening..." becomes "Opening it another
+  way...", and the 15 seconds start again. There are three ways:
+
+  | Way | iPhone | Android |
+  | --- | --- | --- |
+  | 1 | Its view in a pool of web processes of its own, its page asked for at `pgapp://<id>/` (as before 0.0.39) | Its view in a process of its own (Android 13 and newer; older ones start at way 2) |
+  | 2 | Its view in the pool of PocketGod's page, its page asked for the same way | Its view in PocketGod's process, for this start alone (other apps keep their own) |
+  | 3 | The same pool, its page given to its view directly, PocketGod's script in it, with `pgapp://<id>/` as its address (its other files are still asked for there) | Its page given to its view directly the same way (`loadDataWithBaseURL`) |
+
+  What goes into its logs when a way stalls: on the iPhone, `(PocketGod) after 4 s, way 1: loading, 10% done, at
+  pgapp://tally/index.html, its web process 2187 (PocketGod's page's: 2041)`, then WebKit's own lines of the last 6
+  seconds, each as `(WebKit) <category>: <message>` (read from the phone's log of PocketGod's own process, `OSLogStore`;
+  no entitlement asked); on Android, its state and its process the same way, then the WebView's own lines of that
+  process, each as `(WebView) ...` (`logcat`, which an app may read for its own processes). A start that stalls in all
+  three ways ends as in 0.0.38, 23 seconds after it began (4, 4, then 15): its screen says how far it got, and how long
+  it was given ("Tally didn't start in 23 seconds: its view never asked for its page."). The iPhone also says two finer steps, so that the
+  reason can be exact: `allowed` (its page let through, the first thing WebKit asks) and `asking` (its view asking for
+  its page): "Tally didn't start in 15 seconds: its page was let through, but its view never asked for it." (On one
+  iPhone an app's view was made, and nothing at all happened after it: no step, no failure, no crash. This is how the
+  next such start says why, and may still start.)
 - **Reload**, and a new version put in while it runs (`phone_app` install) (0.0.38): its screen stays, and it starts
   again there; if it doesn't, its screen says why, with Try again. (Before 0.0.38 both went back to the Apps list.)
 - **Its page**: what it is, its logs (and its last error), Open or Reload, Unload, the model it asks ("Thinks with"),
@@ -124,6 +147,11 @@ web views share one renderer: a crash of an app's page takes PocketGod's page wi
 own process can't start (no answer in 8 seconds, a failure it reports, or touches over it coming to PocketGod's window
 instead of to it), it runs in PocketGod's process instead, with a line in its logs saying so, and so does every app
 after it until PocketGod starts again.
+
+(0.0.39) A start that stalls is tried again in other ways (above, A start that stalls): on the iPhone, its view's next
+pool is the one PocketGod's page uses (its page still in a process of its own, as WebKit gives each view one; shared
+are the pool's prewarmed process and its caches), and on Android, the next way runs it in PocketGod's process for that
+start alone; a start after it begins with the first way again.
 
 (0.0.30 looked for an app's files on Android one folder off, so `index.html` was never found and no app opened there;
 0.0.31's `Apps.fileFor` is run on a computer by the project's checks.)
@@ -216,6 +244,9 @@ problem on the computer reads what the phone saw, even after the app is gone fro
 while the computer can't be reached (4,000 at most, the oldest going first); a computer whose PocketGod is older answers
 404, and is sent no more. The logs sheet says where the copy is. Nothing else about an app is kept anywhere.
 
+**When its start stalls** (0.0.39): what its view was doing and what the phone's web engine said (above, A start that
+stalls) are lines of its logs too, so they reach the computer with the rest.
+
 ## Agents and apps
 
 | Tool | What it does |
@@ -306,14 +337,25 @@ on that computer:
   Each plugin not put yet is put on the phone as `phone_app_install` puts one, the kit with it, by PocketGod itself
   (none of your agents, so nothing is asked on the phone). One already on the phone under that id, put there some
   other way, is left as it is, then and after.
+- **Each install of PocketGod on the phone** (0.0.39): the first time it starts, PocketGod's page makes an id for
+  itself, 16 hex digits kept with its settings (`pg.install` in its page's storage), and asks for work with it:
+  `/phone/next?install=3f9c0a51b2e4d687`. Installed again (or its data cleared), PocketGod starts with nothing kept,
+  so it makes a new one; updated in place, it keeps its storage and its id. The computer looks at the list at once for an id it hasn't seen
+  in this run, without waiting out the 5 minutes.
 - What was put is kept beside the list, in `plugins-put.json`: `{"beacon": {"version": "2.0.0", "at": "2026-12-20
-  20:17"}}`. A plugin deleted on the phone stays deleted: it is in that file, so it is never put back. To have it
-  again, take its line out of `plugins-put.json`, or have one of your agents put it there (`phone_app_install`).
+  20:17", "installs": ["3f9c0a51b2e4d687"]}}`, `installs` being the installs of PocketGod it has been on. A plugin
+  deleted on the phone stays deleted on that install: it is never put back there. Missing on an install it was never
+  on, it is put there: PocketGod installed again gets its plugins again, its folder having gone with the old install
+  (before 0.0.39 such a plugin was taken for deleted, and never put back). Present on an install it was never on (kept
+  through an update from 0.0.38, which had no install ids), it is only noted. A record from before 0.0.39 (no
+  `installs`) counts as for no install. A phone that sends no id (a PocketGod older than 0.0.39) is answered as before.
+  To have a deleted plugin again, take its line out of `plugins-put.json`, or have one of your agents put it there
+  (`phone_app_install`).
 - When a listed folder holds another version (its `app.json` `version`) and the plugin is still on the phone, the new
   one is put in place of it, as above (its `data/` and `logs/` kept, the old files to PocketGod's Trash). Deleted on
   the phone, a new version is passed over too (`"left": "<version>"`).
-- The phone is asked anything only when a listed folder has a version not yet seen there; with nothing new, the list
-  costs one read of two small files.
+- The phone is asked anything only when a listed folder has a version not yet seen there, or the install asking is
+  not yet in its `installs`; with nothing new, the list costs one read of two small files.
 - With no `plugins.json` nothing is sent: a PocketGod as it is built puts nothing on the phone. The computer's window
   says each one put: `Put on the phone by default: beacon: done`.
 
@@ -336,10 +378,15 @@ The page (`src/apps.js`) sends `{apps: {op, ...}}`:
 The app's view sends `{req, op, args}` (its message handler `pgapp` on the iPhone, `PocketGodApp.post` on Android); the
 phone's app hands it to the page as `pgApp(id, json)`. What happens to a view comes as `pgAppEvent({id, kind})`:
 `missing {path, main}`, `failed {text}`, `gone` (its process ended), `dialog {dialog, type, text, value}`, `note {text}`
-(0.0.31, Android: a line for its logs, as when its own process didn't work), `look {src}` (0.0.37: its picture, a JPEG
-data URL), `step {step, text}` (0.0.38: its start, step by step, in the same words on both phones: `made` "its view
-made, in a process of its own", `served` "its page served: index.html, 41570 bytes, PocketGod's script in it", `begun`
-"its page began loading", `loaded` "its page loaded"; Android's view in PocketGod's own process says so). A picker is
+(0.0.31, Android: a line for its logs, as when its own process didn't work; 0.0.39, both phones: its start tried again
+another way, which also gives it its 15 seconds again and puts "Opening it another way..." on its screen),
+`look {src}` (0.0.37: its picture, a JPEG data URL), `step {step, text}` (0.0.38: its start, step by step, in the same
+words on both phones: `made` "its view made, in a process of its own", `served` "its page served: index.html, 41570
+bytes, PocketGod's script in it", `begun` "its page began loading", `loaded` "its page loaded"; Android's view in
+PocketGod's own process says so; 0.0.39: the way in `made`, "its view made, in the pool of PocketGod's page", and the
+iPhone's `allowed` "its page let through: pgapp://tally/index.html" and `asking` "its view asked for its page"),
+`line {level, text}` (0.0.39: a line for its logs alone, `info`, `warn` or `error`: what its view and the web engine
+said when its start stalled). A picker is
 one of its requests, `pick {kind, ...}` (above), answered by the page. A picture of an app: the files op
 `applook {app, path}` writes a PNG and answers `{path, width, height, size}`.
 
