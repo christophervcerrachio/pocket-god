@@ -2,6 +2,12 @@
 
 Each version: what changed for you. Installing and updating: the [README](README.md).
 
+## 0.0.35
+
+- **A chat in every plugin.** A plugin's bar has a chat button: your agent's chat rises under the plugin, which stays
+  in sight above it. Your agent sees what the plugin shows right then (its screen, what is open, what it can do) and
+  can do it there for you, while you watch. Each plugin keeps its chat. [More](docs/apps.md)
+
 ## 0.0.34
 
 - **A plugin you delete is gone.** Delete a plugin's folder in the phone's Files app and PocketGod lets it go: its

@@ -198,6 +198,25 @@ own notice, and with no crash or memory report on the phone. Nothing the page us
   file went in the message as `[File: <name>]` and its text in a fenced block. 0.0.17: any kind, size and number
   (below, "What goes with a message").
 
+## In 0.0.35
+
+What the owner asked on 20 Dec at 20:48: a chat built into every plugin, its agent told where it is. `apps.md`, A chat
+in every plugin, says all of it.
+
+- **A chat in every plugin** (`src/apps.js`: `openAppChat`, `appSituation`, `appChatDocked`, `chatDock`, `dockedRect`;
+  `src/app.js`: `openChat`'s `app`, `push`, `send`, `wire`, `userText`; `src/index.html`: the chat button, `#i-chat`,
+  `.dock-grab`; `src/style.css`: `#chat.in-app`): a chat button in every plugin's bar opens PocketGod's own chat as a
+  sheet docked under the plugin, the plugin in sight above it and not told it is hidden; up to the plugin's bar while
+  typing; the keyboard down once a message goes; Close puts it down. Kept for each plugin (`appChats`), with whichever
+  agent and model was last chosen for a new chat the first time.
+- **Its agent told where it is** (`appSituation`; `src/app-bridge.js`: `situation`, `pocketgod.context`): before the
+  words of each message, a `<pocketgod-plugin>` block with the plugin, what is in sight of its screen, what it says is
+  open, its actions and how to run them, and its last lines of logs; never shown (`userText`), "In" and the plugin's name over
+  each such message read outside the plugin. A model on its own and PocketGod's own agent read it with the newest message
+  only (`dropSituation`; `launch/harness.py`, `history`).
+- **The kit** (`plugin-kit/pocketgod-kit.js`, 0.0.35): `kit.context(fn)`, and how each source stands, told to the
+  plugin's chat; the starter plugin shows it; a short view gets a one-line headline (`pocketgod-kit.css`).
+
 ## In 0.0.34
 
 What the owner asked on 20 Dec at 18:37 (an app of his made a plugin, saved as PocketGod saves plugins; a plugin

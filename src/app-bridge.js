@@ -50,6 +50,9 @@
  *                                      both phones; as Sensors and battery allows (On at first)
  *   pocketgod.off(event, fn)           that one no longer called (the last for 'motion': PocketGod stops reading it)
  *   pocketgod.motion(fn)               on('motion', fn), and a promise: true once it comes, refused if it may not
+ *   pocketgod.context(fn)              (0.0.35) what it would tell its chat's agent about what is open now: fn()
+ *                                      gives a value (or a promise of one), read each time a message is sent from its
+ *                                      chat, at most 2 s; JSON-able, kept short (about 1,500 characters are sent)
  *   pocketgod.log(...)  pocketgod.close()
  *
  * What it says goes to its logs (logs/<yyyy-mm-dd>.log in its folder): console.log, info, warn, error and debug, each
@@ -61,7 +64,9 @@
  * events, as the phone's own picker would put it (showPicker() opens it too).
  *
  * For agents on the computer (phone_app_look, phone_app_do), PocketGod asks it through __pg.drive: what is on its
- * screen now, as numbered lines (look); taps, typing, keys, scrolling, waiting, an action, JavaScript (do).
+ * screen now, as numbered lines (look); taps, typing, keys, scrolling, waiting, an action, JavaScript (do). For a
+ * message sent from its chat (0.0.35), what is in sight of its screen, what it says is open (context) and its actions
+ * (situation).
  */
 (function () {
   'use strict';
@@ -133,6 +138,7 @@
   /* ---- what PocketGod sends it */
   const handlers = {};
   const actions = new Map();
+  let contextFn = null;                              // (0.0.35: pocketgod.context)
   let motionAsked = null;
   const asData = (v) => { try { return v === undefined ? null : JSON.parse(JSON.stringify(v)); } catch (e) { return shown(v); } };
   let refs = [];
@@ -149,6 +155,11 @@
     event(name, data) { for (const f of handlers[name] || []) { try { f(data); } catch (e) { line('error', shown(e)); } } },
     drive(req, d) {
       d = d || {};
+      if (d.situation) {                             // (0.0.35: a message sent from its chat)
+        situation().then((v) => send({ op: 'driven', args: { req, ok: true, value: v } }),
+          (e) => send({ op: 'driven', args: { req, ok: false, text: e && e.message ? e.message : String(e) } }));
+        return;
+      }
       if (d.call !== undefined) {                    // (an action, its answer as data: pocketgod.apps.call)
         Promise.resolve().then(() => {
           const x = actions.get(String(d.call));
@@ -212,6 +223,25 @@
     let t = '';
     for (const n of e.childNodes) if (n.nodeType === 3) t += n.nodeValue;
     return clean(t, 160);
+  }
+  /* (0.0.35) For a message from its chat: the lines of its screen in sight now (a look's, numbered as one), how many
+     more there are above and below, what it says is open (pocketgod.context, at most 2 s), and its actions. */
+  async function situation() {
+    const all = look().split('\n\n');
+    const lines = (all.slice(1).join('\n\n') || '').split('\n');
+    const seen = lines.filter((l) => !/ \((?:above|below): scroll (?:up|down)\)$/.test(l));
+    const out = { head: all[0].split('\n')[0], seen: seen.join('\n'), above: lines.filter((l) => / \(above: scroll up\)$/.test(l)).length,
+      below: lines.filter((l) => / \(below: scroll down\)$/.test(l)).length, context: null,
+      actions: Array.from(actions, ([n, a]) => ({ name: n, about: a.about })) };
+    if (contextFn) {
+      try {
+        const v = await Promise.race([Promise.resolve().then(() => contextFn()), new Promise((go) => setTimeout(() => go(undefined), 2000))]);
+        out.context = asData(v === undefined ? null : v);
+      } catch (e) {
+        out.context = { error: e && e.message ? e.message : String(e) };
+      }
+    }
+    return out;
   }
   function look() {
     refs = [];
@@ -571,6 +601,7 @@
       window.pocketgod.on('motion', fn);
       return motionAsked || Promise.resolve(true);
     },
+    context(fn) { contextFn = typeof fn === 'function' ? fn : null; },
     log: function () { console.log.apply(console, arguments); },
     close: () => ask('close'),
   });

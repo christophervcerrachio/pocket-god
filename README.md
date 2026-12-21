@@ -29,7 +29,7 @@ phone's only way in. It works with any model server that speaks OpenAI's API, as
 that keeps chats and runs.
 
 > [!NOTE]
-> PocketGod is young (version 0.0.34): built first for one person's computer and phones, then shared. Expect rough
+> PocketGod is young (version 0.0.35): built first for one person's computer and phones, then shared. Expect rough
 > edges, and say what you find in an issue.
 
 ## ✨ What it does
@@ -49,15 +49,12 @@ that keeps chats and runs.
 
 <p align="center"><img src="docs/assets/screens.jpg" width="820" alt="Four screens, each on its own phone: Chats and New chat on an iPhone 18 Pro; the fence's proof, and This phone (Downloads, Apps, PocketGod, Terminal) in Settings, on a Galaxy S26 Ultra"></p>
 
-### 🆕 New in 0.0.34
+### 🆕 New in 0.0.35
 
-- **One base for every plugin**: PocketGod's plugin kit asks for one thing at a time and says what for, remembers a
-  no, reads only while you look, and gives your agents every action; a plugin sent from your computer always gets the
-  kit of your PocketGod. [More](docs/plugin-kit.md)
-- **A plugin you delete is gone** from PocketGod at once.
-- **Plugins feel the phone move**: its gravity and turning, live, on both phones.
-- **Your own plugins, on your phone**: a list on your computer names plugins of yours that PocketGod puts on your phone
-  and keeps up to date; delete one and it stays deleted. PocketGod comes with none. [More](docs/apps.md)
+- **A chat in every plugin**: your agent's chat rises under the plugin, which stays in sight above it; your agent sees
+  what the plugin shows right then and can do it there for you, while you watch. [More](docs/apps.md)
+- **One base for every plugin** (0.0.34): PocketGod's plugin kit asks for one thing at a time and says what for,
+  remembers a no, reads only while you look, and gives your agents every action. [More](docs/plugin-kit.md)
 
 Every version's changes: [CHANGELOG.md](CHANGELOG.md).
 

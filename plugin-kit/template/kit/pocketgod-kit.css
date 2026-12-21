@@ -23,6 +23,12 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .headline { margin: 0; padding: 14px 18px 10px; min-height: 64px; }
 .headline .one { display: block; font-size: 18.5px; line-height: 1.25; font-weight: 600; letter-spacing: -0.01em; }
 .headline .two { display: block; margin-top: 4px; color: var(--muted); font-size: 14.5px; }
+/* (0.0.35) A short view (its chat open under it): the headline in one line, the rest of the view for what it shows. */
+@media (max-height: 480px) {
+  .headline { padding: 8px 14px 6px; min-height: 0; }
+  .headline .one { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .headline .two { display: none; }
+}
 
 /* ---- tabs */
 .tabs { display: flex; gap: 4px; margin: 10px 10px 0; padding: 4px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); }

@@ -90,16 +90,26 @@ kit.start({ asks: ['location'] });
 | `.redraw()`, `.after(fn)` | draw again (once a frame at most); `fn` after each drawing (a canvas of its own) |
 | `.seen`, `.onSeen(fn)` | whether it is seen; `fn(seen)` when that changes |
 | `.action(name, about, fn)` | an action for agents: `fn(args)` gives data, or a promise of it, in under 30 s (agents' wait: a long job starts in one action and is read in another) |
+| `.context(fn)` | (0.0.35) what the plugin's chat tells its agent is open, with each message from it: `fn()` gives a short object (or a promise of one), read then; the kit puts with it how each source stands (`sources`: "read 2 min ago", "turned down (no)"). Through `pocketgod.context` (`apps.md`, A chat in every plugin) |
 | `.keep(key, value)`, `.kept(key)` | its store (`data/store.json`), cached |
 | `.file` | `read`, `readJSON`, `write`, `writeJSON`, `log(dir, value)` (a line in `data/<dir>/<yyyy-mm-dd>.jsonl`), `remove` (to PocketGod's Trash), `list`: its own folder's paths, or `/Downloads/...` |
 
 A tap on a `[data-kit="again"]` button (in `state`'s body) asks again.
 
+The starter plugin tells its chat where the phone is:
+
+```js
+kit.context(() => {
+  const p = kit.value('location');
+  return { where: p ? `${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}, within ${kit.words.metres(p.accuracy)}` : 'not known yet' };
+});
+```
+
 ## The kit's look: pocketgod-kit.css
 
 | Class | What |
 | --- | --- |
-| `.headline` (`.one`, `.two`) | two sentences at the top: what matters now |
+| `.headline` (`.one`, `.two`) | two sentences at the top: what matters now; (0.0.35) in a short view (under 480 px tall: its chat open under it), the first alone, on one line |
 | `.tabs` (buttons with `aria-selected`) | a row of tabs |
 | `main.cards`, `.card` (`.note`: a card asking for something) | the parts, as cards |
 | `h2` (with `.when`, `.see`), `h3.part`, `.sum`, `dl`/`dt`/`dd`, `.why`, `.line`, `.wait`, `.no` | a card's heading, its line in large type, its details, its notes |

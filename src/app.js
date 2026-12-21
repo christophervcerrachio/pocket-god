@@ -911,7 +911,9 @@ function topScreen() { return screens[screens.length - 1]; }
 function push(id, still) {
   if (topScreen() === id) return;
   const from = $(topScreen());
-  if (from.id === 'appview' && typeof appEvent === 'function' && appsNow.shown) appEvent(appsNow.shown, 'hide');
+  // (0.0.35: a plugin's chat rises over the plugin from below, the plugin staying in sight above it: not hidden, not moved)
+  const docking = id === 'chat' && from.id === 'appview' && $('chat').classList.contains('in-app');
+  if (from.id === 'appview' && !docking && typeof appEvent === 'function' && appsNow.shown) appEvent(appsNow.shown, 'hide');
   const to = $(id);
   to.hidden = false;
   to.classList.add('off', 'still');
@@ -919,10 +921,10 @@ function push(id, still) {
   to.classList.remove('still');
   if (still) { to.classList.add('still'); from.classList.add('still'); }
   to.classList.remove('off');
-  from.classList.add('under');
+  if (!docking) from.classList.add('under');
   screens.push(id);
   const back = to.querySelector('[data-back] span');
-  if (back) back.textContent = { chats: 'Chats', chat: 'Chat', settings: 'Settings', endpoints: 'Endpoints', apps: 'Apps' }[from.id]
+  if (back) back.textContent = docking ? 'Close' : { chats: 'Chats', chat: 'Chat', settings: 'Settings', endpoints: 'Endpoints', apps: 'Apps' }[from.id]
     || 'Back';                                       // (0.0.31: an app's page said "< Tally" under "Tally")
   if (still) requestAnimationFrame(() => { to.classList.remove('still'); from.classList.remove('still'); });
   barLook(to);
@@ -972,7 +974,7 @@ for (const s of document.querySelectorAll('.screen')) {
 (function edgeSwipe() {
   let drag = null;
   document.addEventListener('touchstart', (ev) => {
-    if (screens.length < 2 || ev.touches.length !== 1 || sheetOpen()) return;
+    if (screens.length < 2 || ev.touches.length !== 1 || sheetOpen() || (typeof appChatDocked === 'function' && appChatDocked())) return;
     const t = ev.touches[0];
     if (t.clientX > 24) return;
     drag = { x: t.clientX, y: t.clientY, at: Date.now(), dx: 0, going: false };
@@ -1415,7 +1417,7 @@ function paint() {
     cur.ep = endpoint(cur.ep.id) || cur.ep;
     drawNotice($('notice'), noticeFor(cur.ep));
     drawSubtitle();
-    $('empty-title').textContent = `Ask ${nameIn(cur.ep)} anything.`;
+    $('empty-title').textContent = cur.app ? `Ask ${nameIn(cur.ep)} about ${appName(cur.app)}.` : `Ask ${nameIn(cur.ep)} anything.`;
     $('box').placeholder = 'Message';             // (the bar names who it is with)
   }
   if (sheet === 'model-sheet') drawModels();
@@ -1429,7 +1431,7 @@ function paint() {
 /* The chat's bar: who it is with, its model's light beside the model's name. */
 function drawSubtitle() {
   const sub = $('subtitle');
-  const who = whoOf(cur);
+  const who = (cur && cur.app ? `In ${appName(cur.app)} \u00b7 ` : '') + whoOf(cur);
   const look = usesLauncher(cur) ? modelLook() : null;
   const state = sw && !sw.end && sw.action === 'start' ? 'starting' : look ? look.state : '';
   const key = who + '|' + state;
@@ -1841,8 +1843,9 @@ $('pick-go').onclick = async () => {
   store.set('lastAgent', agent);
   store.set('lastModel', x.key);
   closeSheet();
-  if (agent) newChat(agent, x);
-  else newChat(x.ep, null);                                 // (the model alone: a chat with its server)
+  const app = cur && cur.app && topScreen() === 'chat' ? cur.app : null;   // (0.0.35: New chat in a plugin's chat stays there)
+  if (agent) newChat(agent, x, app);
+  else newChat(x.ep, null, app);                            // (the model alone: a chat with its server)
 };
 
 // ---- one chat: your messages rise from the box as they go (Sending, Sent, Waiting for the model, Not sent); the
@@ -1871,15 +1874,17 @@ jump.onclick = () => { scroller.scrollTo({ top: scroller.scrollHeight, behavior:
 function setTitle(t) {
   if (!cur) return;
   cur.title = t || '';
-  $('title').textContent = cur.title || 'New chat';
+  $('title').textContent = cur.title || (cur.app ? `Chat in ${appName(cur.app)}` : 'New chat');
   store.set('open', { ep: cur.ep.id, chat: cur.chat, title: cur.title });
+  keepAppChat();
 }
 function emptyShown() {
   $('empty').hidden = messagesEl.children.length > 0;
   $('chat').classList.toggle('clear', messagesEl.children.length === 0);     // (nothing to read yet: the ring in full)
   if (!cur) return;
-  $('empty-title').textContent = `Ask ${nameIn(cur.ep)} anything.`;
-  $('empty-hint').textContent = helper.state === 'ok' && helper.skills ? 'Type / for your skills.' : '';
+  $('empty-title').textContent = cur.app ? `Ask ${nameIn(cur.ep)} about ${appName(cur.app)}.` : `Ask ${nameIn(cur.ep)} anything.`;
+  $('empty-hint').textContent = cur.app ? `It sees what ${appName(cur.app)} shows, and can use it for you.`
+    : helper.state === 'ok' && helper.skills ? 'Type / for your skills.' : '';
   $('box').placeholder = 'Message';               // (the bar names who it is with: not said again in the box)
 }
 /* (0.0.29) The round button: Send; while an answer is written, Stop until you type, then Send again (what a tap does
@@ -1908,6 +1913,8 @@ function userText(content) {
     pics = content.filter((p) => p && /image/.test(p.type || '')).length;
   }
   text = String(text || '');
+  const inApp = /<pocketgod-plugin\b[^>]*\bname="([^"]*)"/.exec(text);       // (0.0.35: sent from a plugin's chat)
+  text = text.replace(SITUATION, '');
   let attached = 0;
   let shots = 0;
   text = text.replace(/\n*\[Image attached at: [^\]]*\]/g, () => { attached++; return ''; });
@@ -1925,7 +1932,7 @@ function userText(content) {
     if (fence) { let j = i + 2; while (j < lines.length && lines[j] !== fence[1]) j++; i = j; }
   }
   const named = items.filter((x) => x.kind === 'photo').length;
-  return { text: kept.join('\n').trim(), pics: Math.max(0, Math.max(pics, attached, shots) - named), items };
+  return { text: kept.join('\n').trim(), pics: Math.max(0, Math.max(pics, attached, shots) - named), items, app: inApp ? inApp[1] : '' };
 }
 
 /* A file that went with a message, as a chip: its kind, its name, its size. */
@@ -1951,6 +1958,7 @@ function addUser(text, att, live) {
     for (const f of named) row.append(fileChip(f));
     inner.append(row);
   }
+  if (a.app && !(cur && cur.app)) inner.append(el('div', 'in-app-tag', `In ${esc(a.app)}`));   // (0.0.35: sent from that plugin's chat)
   if (text) { const b = el('div', 'bubble'); b.textContent = text; inner.append(b); }
   wrap.append(inner);
   const cap = el('div', 'cap');
@@ -2316,13 +2324,16 @@ function addApproval(t, e, ep) {
   toBottom(true);
 }
 
-function openChat(epId, chatId, title, still) {
+function openChat(epId, chatId, title, still, app) {
   const ep = endpoint(epId);
   if (!ep) return;
   drawn++;
   if (stream) { stream.abort(); stream = null; }
   keepDraft();
-  cur = { ep, chat: chatId, title: title || '', choice: choiceOf(epId, chatId) };
+  // (0.0.35) app: the plugin this chat is docked in (openAppChat): under it, its agent told where it is with each message
+  cur = { ep, chat: chatId, title: title || '', choice: choiceOf(epId, chatId), app: app || null };
+  $('chat').classList.toggle('in-app', !!app);
+  if (app) chatDock();
   turn = null;
   setRunning(false);
   messagesEl.innerHTML = '';
@@ -2355,9 +2366,9 @@ function loading(on) {
   messagesEl.append(sk);
   $('empty').hidden = true;
 }
-function newChat(epId, choice) {
+function newChat(epId, choice, app) {
   store.set('lastEp', epId);
-  openChat(epId, null, '');
+  openChat(epId, null, '', false, app);
   if (cur) { cur.choice = choice && choice.kind !== 'own' ? choice : null; $('subtitle').dataset.key = ''; paint(); }
   setTimeout(() => $('box').focus(), 400);
 }
@@ -2412,7 +2423,7 @@ function drawHistory(rows, ep) {
   let t = null;
   const done = () => { if (t) addFoot(t, false); };
   for (const m of rows) {
-    if (m.role === 'user') { done(); const u = userText(m.content); addUser(u.text, { pics: u.pics, files: u.items }); t = null; continue; }
+    if (m.role === 'user') { done(); const u = userText(m.content); addUser(u.text, { pics: u.pics, files: u.items, app: u.app }); t = null; continue; }
     if (m.role !== 'assistant' && m.role !== 'tool') continue;
     if (!t) t = newTurn();
     if (m.role === 'assistant') {
@@ -2471,6 +2482,13 @@ async function send() {
   if (unfenced(ep)) { buzz('error'); noteNow(`${ep.name} isn't inside PocketGod's fence, so nothing is sent to it.`); return; }
   const msg = { text, atts: atts.slice() };
   buzz('light');
+  if (cur.app) {                                     // (0.0.35: where it is, read now: what the plugin shows as it is sent)
+    const app = cur.app;
+    $('send').disabled = true;
+    box.blur();                                      // (the keyboard down: the plugin in sight again, as its agent works in it)
+    try { msg.situation = await appSituation(app); } catch (e) { msg.situation = ''; }
+    if (!cur || cur.app !== app) return;
+  }
   if (waitsForModel() || !filesThere(msg)) { hold(msg); return; }
   $('send').disabled = true;
   try { await deliver(msg, null); } finally { canSend(); }
@@ -2499,8 +2517,11 @@ function wire(msg) {
     const cut = a.cut ? `\n(${sizeText(INLINE_TEXT)} of it here${a.up && a.up.path ? ': all of it is on the computer' : ''})` : '';
     return `${head}\n${ticks}\n${a.text}${cut}\n${ticks}`;
   });
-  return { text: [words, ...lines].filter(Boolean).join('\n\n'), urls: msg.atts.filter((a) => a.url).map((a) => a.url) };
+  return { text: [msg.situation || '', words, ...lines].filter(Boolean).join('\n\n'), urls: msg.atts.filter((a) => a.url).map((a) => a.url) };
 }
+/* (0.0.35) The block a plugin's chat sends before each message (apps.js, appSituation): never shown in a bubble. */
+const SITUATION = /<pocketgod-plugin\b[^>]*>[\s\S]*?<\/pocketgod-plugin>\s*/g;
+function dropSituation(text) { return typeof text === 'string' ? text.replace(SITUATION, '') : text; }
 function modelComing() {
   const m = helper.models || {};
   return !!((sw && !sw.end && sw.action === 'start') || m.doing || (m.running && m.state === 'starting'));
@@ -2580,6 +2601,7 @@ async function sendAgent(msg, bubble) {
     if (!r.ok || !r.data || !r.data.session) { mark(w, 'failed', notSent(r, ep), again); buzz('error'); return; }
     cur.chat = r.data.session.id;
     keepChoice(ep.id, cur.chat, cur.choice);
+    keepAppChat();
     setTitle(plain(msg.text || (msg.atts[0] && msg.atts[0].name) || 'A photo', 48));   // (your agent names the chat after its first answer)
   }
   const input = urls.length
@@ -2818,7 +2840,8 @@ async function sendHere(msg, bubble) {
   const title = cur.title;
   const data = store.get('chat.' + id, null) || { messages: [] };
   const messages = data.messages.filter((m) => !m.cut || m.content);
-  const ask = messages.filter((m) => m.content && !m.bad).map((m) => ({ role: m.role, content: m.content }));
+  // (0.0.35: a plugin's situation goes with the newest message only: the model reads it once, as it is now)
+  const ask = messages.filter((m) => m.content && !m.bad).map((m) => ({ role: m.role, content: m.role === 'user' ? dropSituation(m.content) : m.content }));
   ask.push(urls.length ? { role: 'user', content: [{ type: 'text', text }, ...urls.map((url) => ({ type: 'image_url', image_url: { url } }))] }
     : { role: 'user', content: text });
   messages.push({ role: 'user', content: text, pics: urls.length });
@@ -4099,6 +4122,7 @@ function fit() {
   root.style.setProperty('--kb', kb + 'px');
   root.classList.toggle('typing', kb > 80);
   sizeComposer();
+  if (typeof appChatDocked === 'function' && appChatDocked()) placeApp();      // (0.0.35: the plugin over its chat: none while typing)
   if (sheet) fitSheet($(sheet));
   // A field in a screen's list ("Add one" on each agent's screen, the phone key): the screen just got shorter, so the field may
   // now be below what shows of it; it is brought into view, just over the keyboard.

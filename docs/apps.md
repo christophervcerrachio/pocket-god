@@ -167,6 +167,7 @@ Every call returns a promise; a refusal rejects it with an Error whose message s
 | `pocketgod.on('show' or 'hide', fn)` | Its view shown or hidden as you go to and from it. |
 | `pocketgod.on('motion', fn)`, `pocketgod.motion(fn)` | (0.0.34) The phone's motion, live, about 30 times a second while its view is in sight (none while it is out of sight): `fn({gravity: [x, y, z] in g, rotation: [x, y, z] in radians a second, at})`, in the phone's own axes (x across its screen, y up it, z out of it; held upright, gravity is about `[0, -1, 0]`; lying face up, `[0, 0, -1]`), the same on both phones. PocketGod reads the phone's motion only while an app wants it (`{motion: true}` to the phone's app) and it may use Sensors and battery (On at first). `motion(fn)` is `on('motion', fn)` with a promise: true once it comes, refused (`off`, `no`) when it may not. |
 | `pocketgod.off(event, fn)` | (0.0.34) That one no longer called; the last for `motion` stops PocketGod reading it. |
+| `pocketgod.context(fn)` | (0.0.35) What it tells its chat's agent is open now: `fn()` gives a value or a promise of one (JSON-able, short: about 1,500 characters are sent), read each time a message is sent from its chat, for at most 2 s (below, A chat in every plugin). A plugin on the kit has it from `kit.context` (`plugin-kit.md`). |
 | `pocketgod.log(...)`, `pocketgod.close()` | A line in its logs; put itself away (back to the list). |
 
 ## What it may use
@@ -209,6 +210,59 @@ them with `phone_app_logs`, and other apps with `pocketgod.apps.logs`. Nothing a
 
 They are under each agent's **Apps** item (Settings > Agents > \<agent> > On this phone), On at first; writing files in
 `Apps/` is under it too. With Ask, a yes holds for ten minutes for that agent and that app.
+
+## A chat in every plugin
+
+(0.0.35) Every plugin's screen has a chat button in its bar (a speech bubble, before Open it again and About). It
+opens PocketGod's own chat, with the agents and models you have, docked under the plugin:
+
+- **Where it sits.** The chat rises from the foot as a sheet (`#chat.in-app`), its top under the plugin's bar with
+  about two fifths of the rest left to the plugin, at least 170 px (`chatDock`: `--dock-top`). The plugin stays in
+  sight above it, live and tappable: its view is put at the part of its place the chat leaves (`dockedRect`), at once,
+  before the chat rises, and it is not told it is hidden. While the keyboard is up the chat takes the screen up to the
+  plugin's bar (`--dock-full`) and the plugin is out of sight; sending puts the keyboard down, so the plugin is in sight
+  as your agent works in it. Close (where Back was) puts the chat down, and the plugin has all its place again once it
+  has gone. The edge swipe doesn't pull it away: Close does.
+- **Which chat.** The plugin's chat is kept on the phone (`appChats` in PocketGod's store: `{"\<id>": {"ep", "chat",
+  "title"}}`) and opens again with its history. The first time, it is with whichever agent and model was last chosen for a new
+  chat (New chat's own choice); New chat in it opens the usual picker, and the new chat stays in the plugin. The bar
+  says it: "In Tally", then its agent's name. With no agent and no model yet, the button opens adding one, as New chat
+  does.
+- **What its agent is told.** Each message sent from it carries, before the words, where it was sent from, as the
+  plugin is right then (`appSituation`), in a `<pocketgod-plugin>` block: the plugin and what it is (its `about`);
+  the lines of its screen in sight, as a look gives them and numbered as a look numbers them, so `phone_app_do` can
+  tap them (with how many more are above and below, which `phone_app_look` reads); what the plugin says is open
+  (`pocketgod.context`); its actions and how to run them; its last six lines of logs; and a last line asking for
+  answers about what is in sight there, and for what is asked to be done in the plugin. About 1 to 3 kB. For example:
+
+  ```
+  <pocketgod-plugin id="tally" name="Tally" at="21:14">
+  This message comes from the chat of Tally, a plugin housed in PocketGod on the user's phone (Counts). Tally is open
+  above the chat: they see it as you read this.
+  In sight on its screen (1 line below, out of sight: phone_app_look reads them):
+  # Tally
+  Count: 3
+  [1] button "Add one"
+  What Tally says is open:
+  {"count":3,"open":"the count"}
+  What it can do for them, as you run it (phone_app_do {"id": "tally", "actions": [{"call": "<name>", "args": {...}}]}):
+  - add: Add one to the count
+  Its last lines in its logs:
+  21:14:02.118 LOG   Tally ready
+  Answer about what they see in Tally; when they ask for something there, do it in Tally with those tools.
+  </pocketgod-plugin>
+
+  What do you see here?
+  ```
+
+  The plugin answers PocketGod's `{situation: true}` (`__pg.drive`, `app-bridge.js` `situation`): within 4 s, or the
+  block says it didn't and that `phone_app_look` reads it.
+- **What the chat shows.** Never the block: a bubble shows the words (`userText` takes the block out of a chat's
+  history too). Read anywhere else (from the Chats list), each message sent from a plugin's chat says "In Tally" over
+  it.
+- **How long it stays.** A model on its own (a chat kept on the phone) reads the block with the newest message only
+  (`dropSituation`); PocketGod's own agent likewise, each message before saying which plugin's chat it came from
+  (`launch/harness.py`, `history`). Other agents keep what they are sent.
 
 ## Putting an app in place
 
@@ -279,3 +333,4 @@ of an app: the files op `applook {app, path}` writes a PNG and answers `{path, w
 | A folder deleted; live motion (0.0.34) | `src/apps.js` (`appGone`, `appsLook`, `appMotion`, `pgAppMotion`), `src/app.js` (`pgMotion`, `tellMotion`) |
 | The plugin kit (0.0.34) | `plugin-kit/` (`plugin-kit.md`) |
 | Plugins an install puts on the phone by default (0.0.34) | `launch/phone.py` (`seed`, `SEED_FILE`, `SEED_PUT`), `launch/serve.py` (`seed_plugins`) |
+| A chat in every plugin (0.0.35) | `src/apps.js` (`openAppChat`, `keepAppChat`, `appSituation`, `appChatDocked`, `chatDock`, `dockedRect`), `src/app.js` (`openChat`'s `app`, `push`, `send`, `wire`, `dropSituation`, `userText`, `addUser`), `src/app-bridge.js` (`pocketgod.context`, `situation`), `src/style.css` (`#chat.in-app`), `launch/harness.py` (`history`, `SITUATION`) |

@@ -61,6 +61,7 @@
   <symbol id="i-retry" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.05-4.95"/><path d="M19.5 4.5v4h-4"/></symbol>
   <symbol id="i-apps" viewBox="0 0 24 24"><rect x="4.5" y="4.5" width="6" height="6" rx="1.6"/><rect x="13.5" y="4.5" width="6" height="6" rx="1.6"/><rect x="4.5" y="13.5" width="6" height="6" rx="1.6"/><rect x="13.5" y="13.5" width="6" height="6" rx="1.6"/></symbol>
   <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.2M12 7.9v.1"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M5.5 5h13A1.5 1.5 0 0 1 20 6.5v8.6a1.5 1.5 0 0 1-1.5 1.5H11l-4.4 3.3a.4.4 0 0 1-.6-.3v-3H5.5A1.5 1.5 0 0 1 4 15.1V6.5A1.5 1.5 0 0 1 5.5 5z"/><path d="M8.2 9.6h7.6M8.2 12.6h4.8"/></symbol>
   <symbol id="i-chip" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.8"/><path d="M10 4v3M14 4v3M10 17v3M14 17v3M4 10h3M4 14h3M17 10h3M17 14h3"/></symbol>
 </svg>
 
@@ -124,6 +125,7 @@
 
   <!-- One chat -->
   <section id="chat" class="screen" hidden aria-label="Chat">
+    <div class="dock-grab" aria-hidden="true"></div>
     <header class="bar">
       <button class="back" type="button" data-back><svg aria-hidden="true"><use href="#i-back"/></svg><span>Chats</span></button>
       <button id="chat-head" class="head" type="button" aria-label="This chat: its name, agent and model">
@@ -284,7 +286,7 @@
     <header class="bar scrolled">
       <button class="back" type="button" data-back><svg aria-hidden="true"><use href="#i-back"/></svg><span>Apps</span></button>
       <h1 class="small-title" id="appview-title">App</h1>
-      <span class="bar-pair"><button id="app-reload" class="icon" type="button" aria-label="Open it again (reload)"><svg aria-hidden="true"><use href="#i-retry"/></svg></button><button id="app-more" class="icon" type="button" aria-label="About this app: what it may use, its logs"><svg aria-hidden="true"><use href="#i-more"/></svg></button></span>
+      <span class="bar-pair"><button id="app-chat" class="icon" type="button" aria-label="Chat about this app with your agent"><svg aria-hidden="true"><use href="#i-chat"/></svg></button><button id="app-reload" class="icon" type="button" aria-label="Open it again (reload)"><svg aria-hidden="true"><use href="#i-retry"/></svg></button><button id="app-more" class="icon" type="button" aria-label="About this app: what it may use, its logs"><svg aria-hidden="true"><use href="#i-more"/></svg></button></span>
     </header>
     <div id="app-slot" class="app-slot"><div id="app-slot-note" class="app-slot-note" hidden></div></div>
   </section>

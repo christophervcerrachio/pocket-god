@@ -48,6 +48,8 @@ import tools as filetools
 
 WIN = os.name == 'nt'
 MAX_READ = 100_000
+# (0.0.35) Where a message from a plugin's chat was sent from (the page's appSituation): its plugin's name kept.
+SITUATION = re.compile(r'<pocketgod-plugin\b[^>]*?\bname="([^"]*)"[^>]*>[\s\S]*?</pocketgod-plugin>\s*')
 MAX_LINES = 2000
 MAX_OUT = 20_000
 KEEP_RUN = 300                     # seconds a finished run's events stay readable
@@ -705,9 +707,16 @@ class Harness:
         return lim.drop('\n'.join(lines))[0]
 
     def history(self, chat):
-        """The chat as OpenAI messages."""
+        """The chat as OpenAI messages. (0.0.35) A message sent from a plugin's chat starts with where it was sent
+        from, as it was then (a <pocketgod-plugin> block: the page's appSituation): the newest message keeps it whole,
+        each one before it a line saying which plugin's chat it came from, so the model reads the plugin as it is now,
+        once."""
         out = []
-        for m in chat['messages']:
+        last = max((i for i, m in enumerate(chat['messages']) if m['role'] == 'user'), default=-1)
+
+        def lean(text):
+            return SITUATION.sub(lambda x: f"(Sent from {x.group(1)}'s chat.)\n", text) if isinstance(text, str) else text
+        for i, m in enumerate(chat['messages']):
             if m['role'] == 'tool':
                 out.append({'role': 'tool', 'tool_call_id': m.get('tool_call_id'), 'content': m.get('content') or ''})
             elif m['role'] == 'assistant':
@@ -717,7 +726,11 @@ class Harness:
                                          for t in m['tool_calls']]
                 out.append(msg)
             elif m['role'] == 'user':
-                out.append({'role': 'user', 'content': m.get('content') or ''})
+                content = m.get('content') or ''
+                if i != last:
+                    content = [dict(p, text=lean(p.get('text'))) if isinstance(p, dict) and p.get('type') == 'text' else p
+                               for p in content] if isinstance(content, list) else lean(content)
+                out.append({'role': 'user', 'content': content})
         return out
 
     def loop(self, run, c, chat):

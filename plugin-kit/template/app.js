@@ -28,5 +28,11 @@
   // its actions for agents (sources is the kit's own)
   kit.action('readings', 'Everything it has read, as data', () => ({ location: kit.value('location') }));
 
+  // what its chat's agent is told is open (with how each source stands, the kit's own): short
+  kit.context(() => {
+    const p = kit.value('location');
+    return { where: p ? `${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}, within ${kit.words.metres(p.accuracy)}` : 'not known yet' };
+  });
+
   kit.start({ asks: ['location'] });
 })();

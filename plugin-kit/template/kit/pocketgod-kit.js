@@ -1,5 +1,5 @@
 /*
- * PocketGod's plugin kit (0.0.34): the base every plugin shares, on top of window.pocketgod (PocketGod's own part,
+ * PocketGod's plugin kit (0.0.34; 0.0.35: its chat's context): the base every plugin shares, on top of window.pocketgod (PocketGod's own part,
  * put in each plugin's page first). It does what PocketGod expects of every plugin, the same way in each, so a plugin
  * writes only what is its own (docs/plugin-kit.md):
  *
@@ -10,6 +10,8 @@
  *   - seen or not: PocketGod's show and hide, the page's visibility
  *   - drawing: once a frame at most, each part's HTML put in only when it changed
  *   - its actions for agents (phone_app_do {call}), and the one every plugin has: sources
+ *   - (0.0.35) what its chat's agent is told is open: what it read and how each source stands, and what the
+ *     plugin adds (kit.context)
  *   - what it keeps: its store, cached; its files in data/ (JSON, and a log a day)
  *   - words for numbers and times, said the same way in every plugin
  *   - a plugin opened outside PocketGod says so, and does nothing else
@@ -25,13 +27,14 @@
  *     every: 30000, read: () => kit.pg.location(), took: (v) => {...}});
  *   kit.part('#c-where', () => `...html...`);          a part of the page, drawn from what was read
  *   kit.action('readings', 'Everything it has read, as data', () => ({...}));
+ *   kit.context(() => ({...}));                          what is open now, for its chat's agent (short)
  *   kit.start({asks: ['location']});                     reads what needs no asking, then asks, one at a time
  */
 (function () {
   'use strict';
   if (window.PGKit) return;
   const pg = window.pocketgod || null;
-  const VERSION = '0.0.34';
+  const VERSION = '0.0.35';
   const $ = (s) => document.querySelector(s);
 
   // ---------------------------------------------------------------- words: numbers and times, said one way
@@ -252,6 +255,19 @@
   }
   const appName = () => (pg && pg.app && pg.app.name) || document.title || 'This plugin';
 
+  // ---------------------------------------------------------------- (0.0.35) what its chat's agent is told is open
+  /* PocketGod reads it with each message sent from the plugin's chat (pocketgod.context): how each source stands
+     (read when, or turned down), what is open in the plugin (fn, kit.context: a short object), and whether it is
+     seen. */
+  let contextFn = null;
+  function context(fn) { contextFn = typeof fn === 'function' ? fn : null; }
+  async function contextNow() {
+    const now = Object.fromEntries(order.map((k) => { const s = SRC[k]; return [k, s.refused ? `turned down (${s.refused})` : s.at ? `read ${ago(s.at)}` : s.started ? 'not read yet' : 'waiting']; }));
+    let own = null;
+    if (contextFn) { try { own = await contextFn(); } catch (e) { own = { error: (e && e.message) || String(e) }; } }
+    return Object.assign({ sources: now }, own && typeof own === 'object' ? own : own == null ? {} : { open: own });
+  }
+
   // ---------------------------------------------------------------- starting
   async function start(o) {
     o = o || {};
@@ -266,6 +282,7 @@
     pg.on('show', () => setSeen(true));
     pg.on('hide', () => setSeen(false));
     action('sources', 'What it may read now, and when each was last read', () => sources());
+    if (pg.context) pg.context(contextNow);        // (0.0.35: PocketGod before 0.0.35 has no chat to tell)
     try { kept = (await pg.store.all()) || {}; } catch (e) { kept = {}; }
     try { levels = (await pg.permissions()) || {}; } catch (e) { levels = {}; }
     if (o.before) await o.before();
@@ -297,7 +314,7 @@
     queue, banner, pause: (v) => { paused = !!v; },
     get seen() { return seen; }, onSeen: (f) => seenFns.push(f),
     part, redraw, after: (f) => afterFns.push(f),
-    action, actions: () => actions.slice(),
+    action, actions: () => actions.slice(), context,
     keep, kept: (k) => kept[k], file,
     start, get asking() { return asking; },
   });

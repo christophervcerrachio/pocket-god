@@ -200,6 +200,7 @@ function appUnload(id, quiet) {
   toApps('unload', { id });
   if (w) for (const f of w.waiters.splice(0)) f(false);
   if (!quiet && w) appLog(id, 'info', '(PocketGod) unloaded');
+  if (typeof cur !== 'undefined' && cur && cur.app === id && topScreen() === 'chat' && screens[screens.length - 2] === 'appview') pop();   // (0.0.35: its chat goes with it)
   if (appsNow.shown === id && topScreen() === 'appview') pop();
   if (appsNow.shown === id) appsNow.shown = null;
   drawAppsIfShown();
@@ -221,11 +222,32 @@ function slotRect() {
   const r = $('app-slot').getBoundingClientRect();
   return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) };
 }
+/* (0.0.35) Its chat open over it (the chat's screen on top, docked in it): it stays in sight above the chat, the part
+   of its place the chat leaves (none while the keyboard is up: the chat takes the screen to its bar). */
+function appChatDocked() {
+  return topScreen() === 'chat' && !!(cur && cur.app) && cur.app === appsNow.shown && screens[screens.length - 2] === 'appview';
+}
+/* Where the chat's top is, docked: under the plugin's bar, leaving the plugin about two fifths of what is under it
+   (at least 170 px); set on the chat as --dock-top (and --dock-full: right under the bar, while typing). */
+function chatDock() {
+  const bar = $('appview').querySelector('.bar').getBoundingClientRect();
+  const h = $('stack').clientHeight;
+  const top = Math.round(bar.bottom + Math.max(170, (h - bar.bottom) * 0.42));
+  $('chat').style.setProperty('--dock-top', top + 'px');
+  $('chat').style.setProperty('--dock-full', Math.round(bar.bottom) + 'px');
+  return top;
+}
+function dockedRect() {
+  const r = slotRect();
+  if (document.documentElement.classList.contains('typing')) return Object.assign(r, { h: 0 });
+  return Object.assign(r, { h: Math.max(0, Math.min(r.h, chatDock() - r.y)) });
+}
 function placeApp() {
   const id = appsNow.shown;
   const w = id && appsNow.loaded.get(id);
-  if (!w || !w.ready || topScreen() !== 'appview' || document.visibilityState !== 'visible') { appHide(); return; }
-  const rect = slotRect();
+  const docked = appChatDocked();
+  if (!w || !w.ready || !(topScreen() === 'appview' || docked) || document.visibilityState !== 'visible') { appHide(); return; }
+  const rect = docked ? dockedRect() : slotRect();
   if (rect.w < 1 || rect.h < 1) { appHide(); return; }
   if (sheetOpen()) { appUnder(id, rect); return; }
   cancelAnimationFrame(underSoon);
@@ -269,6 +291,7 @@ function appUnhole() {
 function appsMoved() {
   if (!appsNow.shown) return;
   clearTimeout(placing);
+  if (appChatDocked()) { if (!sheetOpen()) placeApp(); placing = setTimeout(placeApp, 430); return; }   // (0.0.35: at once: before the chat rises into its place)
   if (topScreen() !== 'appview') appHide();
   else if (sheetOpen()) { if (placed && placed.id === appsNow.shown) appUnder(placed.id, placed.rect); else appHide(); }
   placing = setTimeout(placeApp, 430);
@@ -373,6 +396,61 @@ async function reloadApp(id) {
   return r;
 }
 $('app-reload').onclick = () => { if (appsNow.shown) { buzz('light'); reloadApp(appsNow.shown); } };
+$('app-chat').onclick = () => { if (appsNow.shown) { buzz('light'); openAppChat(appsNow.shown); } };
+
+// ---- (0.0.35) a chat in every plugin: PocketGod's own chat, docked under the plugin, its agent told where it is
+
+/* The plugin's chat: the one it had (kept on the phone: appChats, {<id>: {ep, chat, title}}), else a new one with
+   whichever agent (and model) was last chosen for a new chat, as the New chat sheet would start it. */
+function openAppChat(id) {
+  const kept = store.get('appChats', {})[id];
+  if (kept && endpoint(kept.ep) && !unfenced(endpoint(kept.ep))) { openChat(kept.ep, kept.chat || null, kept.title || '', false, id); return; }
+  const agents = agentChoices().filter((a) => !a.off);
+  const last = store.get('lastAgent', null);
+  const agent = agents.some((a) => a.key === last) ? last : agents.length ? agents[0].key : '';
+  const models = modelChoices(agent);
+  const x = models.find((y) => y.key === store.get('lastModel', null)) || models[0] || null;
+  if (agent) newChat(agent, x, id);
+  else if (x) newChat(x.ep, null, id);
+  else editEndpoint(null);                          // (nothing to chat with yet: adding one, as New chat does)
+}
+/* Kept as the plugin's chat, once it has an id (its first message) and as it is named. */
+function keepAppChat() {
+  if (!cur || !cur.app || !cur.chat) return;
+  const all = store.get('appChats', {});
+  all[cur.app] = { ep: cur.ep.id, chat: cur.chat, title: cur.title || '' };
+  store.set('appChats', all);
+}
+/* What a plugin's chat tells its agent with each message, before the message: where it is (the plugin, and
+   what it is), what is in sight of its screen now, what the plugin says is open (pocketgod.context), what it can do
+   for them there (its actions), and its last lines of logs; in a <pocketgod-plugin> block the chat never shows
+   (userText takes it out). */
+async function appSituation(id) {
+  const name = appName(id);
+  const a = (appsNow.list || []).find((x) => x.id === id) || {};
+  const d = appsNow.loaded.has(id) ? await appDrive(id, { situation: true }, 4000) : { ok: false, text: 'it isn\u2019t running' };
+  const s = d.ok && d.value && typeof d.value === 'object' ? d.value : null;
+  const cut = (t, n) => { t = String(t == null ? '' : t); return t.length > n ? `${t.slice(0, n)}\n(\u2026 cut here)` : t; };
+  const at = new Date();
+  const when = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+  const q = (t) => String(t).replace(/["<>]/g, '');
+  const out = [`<pocketgod-plugin id="${q(id)}" name="${q(name)}" at="${when}">`,
+    `This message comes from the chat of ${name}, a plugin housed in PocketGod on the user's phone${a.about ? ` (${a.about})` : ''}. `
+    + `${name} is open above the chat: they see it as you read this.`];
+  if (s) {
+    const away = [s.above ? `${s.above} ${s.above === 1 ? 'line' : 'lines'} above` : '', s.below ? `${s.below} ${s.below === 1 ? 'line' : 'lines'} below` : ''].filter(Boolean).join(', ');
+    out.push(`In sight on its screen${away ? ` (${away}, out of sight: phone_app_look reads them)` : ''}:`, cut(s.seen, 1800));
+    if (s.context != null) out.push(`What ${name} says is open:`, cut(JSON.stringify(s.context), 1500));
+    if (Array.isArray(s.actions) && s.actions.length) {
+      out.push(`What it can do for them, as you run it (phone_app_do {"id": "${q(id)}", "actions": [{"call": "<name>", "args": {...}}]}):`,
+        cut(s.actions.map((x) => `- ${x.name}${x.about ? ': ' + x.about : ''}`).join('\n'), 1200));
+    }
+  } else out.push(`${name} didn't say what it shows (${d.text || 'no answer'}): phone_app_look reads its screen.`);
+  const logs = (appsNow.logs[id] || []).slice(-6);
+  if (logs.length) out.push('Its last lines in its logs:', cut(logs.join('\n'), 600));
+  out.push(`Answer about what they see in ${name}; when they ask for something there, do it in ${name} with those tools.`, '</pocketgod-plugin>');
+  return out.join('\n');
+}
 async function drawAppInfo(id) {
   const a = (appsNow.loaded.get(id) || {}).app || (appsNow.list || []).find((x) => x.id === id) || await appRead(id);
   $('app-info-title').textContent = a.name;
