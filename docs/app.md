@@ -198,6 +198,18 @@ own notice, and with no crash or memory report on the phone. Nothing the page us
   file went in the message as `[File: <name>]` and its text in a fenced block. 0.0.17: any kind, size and number
   (below, "What goes with a message").
 
+## In 0.0.37
+
+What the owner asked on 21 Dec at 01:02: why the screens' slide wasn't fixed yet. It was found in 0.0.33's newcomer's
+pass: an app's place went dark while PocketGod's screens slid.
+
+- **An app's place no longer goes dark while the screens slide** (`apps.md`, "While PocketGod's screens slide"): the
+  page shows the app's picture in its place, sliding with its screen, until its view is back. While its chat rises or
+  goes down, the app stays whole under the page, seen through the chat. The picture is the
+  phone's own: WKWebView's snapshot on an iPhone (`ios/app.c`: `slideTake`), the view drawn into a picture on Android
+  (`Apps.java`: `snapped`; in an app's own process through `AppHost`'s `SNAP` and `SNAPPED`). Neither yet run on a
+  phone.
+
 ## In 0.0.36
 
 What the owner asked on 20 Dec: at 22:07, to go on with the phone's own traffic (which app talks to which server, the

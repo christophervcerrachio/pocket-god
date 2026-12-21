@@ -125,7 +125,7 @@ allowed for PocketGod; on Android, with Location allowed and on (`phone_location
 
 Where it differs from bash: `fmt` fills each line as far as it goes, one after the other (GNU's evens a paragraph's
 lines out); `trap` runs only on EXIT (no program here gets signals); `shopt` has nothing to change; `kill` stops jobs
-of this shell, there being no other programs. Everything else in `shell_cases_0_0_26` prints what bash prints.
+of this shell, there being no other programs. Everything else in `shell-cases-0-0-26` prints what bash prints.
 
 ## What it may do, and its limits
 

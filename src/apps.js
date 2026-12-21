@@ -19,7 +19,9 @@
  * eval {id, js}, dialog {dialog, yes, text} (the answer to its alert, confirm or prompt), reset (none loaded). It
  * gives back pgApp(id, message) (what the app said, a JSON string) and pgAppEvent({id, kind, ...}): missing {path,
  * main} (asked for a file its folder doesn't have), failed {text}, gone (its web view stopped), dialog {dialog, type,
- * text, value}, note {text} (0.0.31, Android: a line for its logs). A picture of it is a files op: applook {app, path}.
+ * text, value}, note {text} (0.0.31, Android: a line for its logs), look {src} (0.0.37: its picture, a JPEG data URL,
+ * asked for by look {id} once it has settled in sight, and by hide {look: id} as it goes out of sight). A picture of
+ * it for agents is a files op: applook {app, path}.
  */
 
 const APP_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -196,6 +198,8 @@ function appUnload(id, quiet) {
   if (appsMotion.delete(id)) tellMotion();
   if (appsNow.asking[id]) { appsNow.asking[id].abort(); delete appsNow.asking[id]; }
   delete appsNow.held[id];
+  appLooks.delete(id);                               // (0.0.37: its picture goes with it)
+  if (appsNow.shown === id) lookIn(null);
   if (placed && placed.id === id) appHide();         // (0.0.33: its view out of sight, and the page whole, before it goes)
   toApps('unload', { id });
   if (w) for (const f of w.waiters.splice(0)) f(false);
@@ -218,6 +222,26 @@ async function appReload(id) {
    where it is (html.app-under, style.css), so the sheet and its shade go over it as they go over the rest. Out of
    sight ('hide') only when a screen is pushed over its own, its own is popped, or PocketGod is away. */
 let placing = null, placed = null, underSoon = 0, unholing = null;
+/* (0.0.37) Its picture in its slot, under its view: the phone's app takes it once the view has settled in sight (look
+   {id}, 1.2 s after it is shown) and as the view goes out of sight (hide {look: id}), and gives it back as
+   pgAppEvent({id, kind: 'look', src}). While a screen is pushed over its own, its own popped, or it comes back, the view
+   can't slide with the page's screens: the picture does, so its place is never dark; the view, back over it once they
+   have settled, covers it. Kept for each running app; another app's never shows (lookIn(null)). */
+const appLooks = new Map();          // id -> src: a JPEG (or PNG) data URL
+let lookSoon = 0;
+function lookIn(id) {
+  const img = $('app-look');
+  const src = id ? appLooks.get(id) : '';
+  if (!src) { img.hidden = true; img.removeAttribute('src'); return; }
+  if (img.getAttribute('src') !== src) img.src = src;
+  img.hidden = false;
+}
+function appLooked(id, src) {
+  const s = String(src || '');
+  if (!/^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(s) || s.length > 6e6 || !appsNow.loaded.has(id)) return;
+  appLooks.set(id, s);
+  if (appsNow.shown === id && $('app-slot-note').hidden) lookIn(id);
+}
 function slotRect() {
   const r = $('app-slot').getBoundingClientRect();
   return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) };
@@ -252,20 +276,29 @@ function placeApp() {
   if (sheetOpen()) { appUnder(id, rect); return; }
   cancelAnimationFrame(underSoon);
   toApps('show', { id, rect });
-  placed = { id, rect };
+  placed = { id, rect, whole: !docked };
+  document.documentElement.classList.toggle('app-docked', docked);   // (0.0.37: its picture not seen through the chat)
   tellMotion();
   clearTimeout(unholing);
   unholing = setTimeout(appUnhole, 150);              // (the hole goes once its view is over the page again)
+  clearTimeout(lookSoon);
+  // (0.0.37: its picture once settled, of its whole place: none while docked over its chat, smaller than its place, so
+  // the whole one fills what the chat leaves as it goes down)
+  if (!docked) lookSoon = setTimeout(() => { if (placed && placed.id === id && placed.whole && !sheetOpen()) toApps('look', { id }); }, 1200);
 }
-function appHide() {
+/* Its view out of sight; look (0.0.37): a screen moves over or away from it, so its picture is taken as it goes. */
+function appHide(look) {
   cancelAnimationFrame(underSoon);
-  toApps('hide');
+  clearTimeout(lookSoon);
+  const was = placed && placed.whole && placed.id;   // (its whole place in sight: not while docked over its chat)
+  toApps('hide', look && was ? { look: was } : undefined);
   placed = null;
+  document.documentElement.classList.remove('app-docked');
   tellMotion();
   appUnhole();
 }
 /* Under the page, seen through the hole: the hole first, then, two frames on (the page drawn with it), its view. */
-function appUnder(id, rect) {
+function appUnder(id, rect, chat) {
   clearTimeout(unholing);
   const s = document.documentElement.style;
   s.setProperty('--hx', rect.x + 'px');
@@ -278,7 +311,7 @@ function appUnder(id, rect) {
   cancelAnimationFrame(underSoon);
   underSoon = requestAnimationFrame(() => { underSoon = requestAnimationFrame(() => {
     underSoon = 0;
-    if (placed && placed.id === id && sheetOpen() && document.documentElement.classList.contains('app-under')) toApps('under', { id, rect });
+    if (placed && placed.id === id && (sheetOpen() || chat) && document.documentElement.classList.contains('app-under')) toApps('under', { id, rect });
   }); });
 }
 function appUnhole() {
@@ -291,8 +324,17 @@ function appUnhole() {
 function appsMoved() {
   if (!appsNow.shown) return;
   clearTimeout(placing);
-  if (appChatDocked()) { if (!sheetOpen()) placeApp(); placing = setTimeout(placeApp, 430); return; }   // (0.0.35: at once: before the chat rises into its place)
-  if (topScreen() !== 'appview') appHide();
+  const docked = appChatDocked(), was = placed && placed.id === appsNow.shown && !sheetOpen() ? placed.whole : null;
+  // (0.0.37) Its chat rising over it, or going down: it keeps (or takes back at once) its whole place, under the page and
+  // seen through the hole while the chat moves over it, never a dark gap; above the chat (docked) or whole once it has
+  // settled.
+  if ((docked && was === true) || (!docked && topScreen() === 'appview' && was === false)) {
+    appUnder(appsNow.shown, slotRect(), true);
+    placing = setTimeout(placeApp, 430);
+    return;
+  }
+  if (docked) { if (!sheetOpen()) placeApp(); placing = setTimeout(placeApp, 430); return; }   // (0.0.35: a sheet gone while docked: at once)
+  if (topScreen() !== 'appview') appHide(true);
   else if (sheetOpen()) { if (placed && placed.id === appsNow.shown) appUnder(placed.id, placed.rect); else appHide(); }
   placing = setTimeout(placeApp, 430);
 }
@@ -303,7 +345,9 @@ async function openApp(id) {
   const known = (appsNow.list || []).find((a) => a.id === id);
   appsNow.shown = id;
   $('appview-title').textContent = known ? known.name : id;
-  slotNote('Opening\u2026', false);
+  const running = appsNow.loaded.get(id);
+  if (running && running.ready && appLooks.has(id)) { slotNote('', false); lookIn(id); }   // (0.0.37: its picture slides in with it)
+  else { lookIn(null); slotNote('Opening\u2026', false); }
   if (topScreen() !== 'appview') push('appview');
   const r = await appLoad(id);
   if (appsNow.shown !== id) return r;
@@ -319,6 +363,7 @@ function slotNote(text, bad) {
   n.innerHTML = '';
   n.hidden = !text;
   if (!text) return;
+  lookIn(null);                                      // (0.0.37: what it says, not how it looked)
   n.append(el('p', bad ? 'bad' : '', esc(text)));
   if (bad && appsNow.shown) {
     const b = el('button', 'pill quiet', 'Its logs');
@@ -1135,7 +1180,10 @@ window.pgAppEvent = (e) => {
   } else if (e.kind === 'gone') {
     appLog(id, 'error', 'Its view stopped (the phone took back its memory, or it crashed): opened again, it starts afresh.');
     appsNow.loaded.delete(id);
+    appLooks.delete(id);
     if (appsNow.shown === id && topScreen() === 'appview') { appHide(); slotNote('It stopped. Reload starts it again.', true); }
+  } else if (e.kind === 'look') {                     // (0.0.37: its picture, for its slot)
+    appLooked(id, e.src);
   } else if (e.kind === 'dialog') {
     appDialog(e);
   } else if (e.kind === 'note') {                     // (0.0.31: Android, its own process didn't work: it runs in PocketGod's)

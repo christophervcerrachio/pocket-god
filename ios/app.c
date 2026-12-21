@@ -2901,6 +2901,54 @@ static void appSay(id ident, const char *kind, const char *key, id value, const 
   appEvent(e);
 }
 
+/* (0.0.37) Its picture for the page: a JPEG of its view as it shows, sent as pgAppEvent({id, kind: look, src}), a data
+   URL, for its slot to show while the page's screens slide over it or away from it (the view can't slide with them).
+   Taken on look {id} (it has settled in sight) and on hide {look: id} (it goes out of sight: behind the page by then,
+   which WKWebView's snapshot draws all the same). Two thirds of its sharpness (seen a moment, sliding); one at a time:
+   one asked meanwhile is taken next, and one never answered in 2 seconds (its view let go meanwhile) no longer waited
+   for. */
+static id slideIdent_, slideNext_;
+static double slideAt_;
+static double slideNow(void) { return MSG(double)(class("NSDate"), sel("timeIntervalSinceReferenceDate")); }
+static void slideTake(id ident);
+static void slideTaken(struct block *b, id image, id error) {
+  (void)b, (void)error;
+  id ident = slideIdent_;
+  slideIdent_ = 0;
+  if (ident) {
+    id (*jpeg)(id, double) = (id (*)(id, double))dlsym(RTLD_DEFAULT, "UIImageJPEGRepresentation");
+    id data = image && jpeg ? jpeg(image, 0.62) : 0;
+    id text = data ? MSG(id, unsigned long)(data, sel("base64EncodedStringWithOptions:"), 0) : 0;
+    if (text) appSay(ident, "look", "src", join(string("data:image/jpeg;base64,"), text), 0, 0);
+    release(ident);
+  }
+  id next = slideNext_;
+  slideNext_ = 0;
+  if (next) { slideTake(next); release(next); }
+}
+static struct global slideBlock_ = GLOBAL_BLOCK(slideTaken);
+static void slideTake(id ident) {
+  id view = appViewOf(ident);
+  if (!view) return;
+  if (slideIdent_ && slideNow() - slideAt_ < 2) {
+    if (slideNext_) release(slideNext_);
+    slideNext_ = retain(ident);
+    return;
+  }
+  if (slideIdent_) { release(slideIdent_); slideIdent_ = 0; }
+  Rect r = MSG(Rect)(view, sel("bounds"));
+  if (r.width < 1 || r.height < 1) return;
+  double scale = MSG(double)(view, sel("contentScaleFactor")), width = r.width * 2 / 3;   /* (two-thirds of its sharpness,
+                                                     1000 pixels across at most: as on Android, Apps.snapped) */
+  if (scale > 0 && width * scale > 1000) width = 1000 / scale;
+  id configuration = make("WKSnapshotConfiguration");
+  MSG(void, id)(configuration, sel("setSnapshotWidth:"), real(width));
+  slideIdent_ = retain(ident);
+  slideAt_ = slideNow();
+  MSG(void, id, void *)(view, sel("takeSnapshotWithConfiguration:completionHandler:"), configuration, &slideBlock_);
+  release(configuration);
+}
+
 /* What an app said (its pgapp handler: a JSON string), to the page as pgApp(id, said). */
 static void appSaid(id view, id body) {
   id ident = appIdOf(view);
@@ -3074,8 +3122,11 @@ static void appsAsked(id self, id ask) {
     id keys = MSG(id)(appViews_, sel("allKeys"));
     unsigned long n = MSG(unsigned long)(keys, sel("count"));
     for (unsigned long i = 0; i < n; i++) MSG(void, id, id)(holder, sel("insertSubview:belowSubview:"), appViewOf(MSG(id, unsigned long)(keys, sel("objectAtIndex:"), i)), web_);
+    id look = said(ask, "look");                     /* (0.0.37: going out of sight as a screen moves: its picture) */
+    if (look) slideTake(look);
     return;
   }
+  if (is(op, "look")) return slideTake(ident);       /* (0.0.37: settled in sight: its picture, ready for a slide) */
   if (is(op, "unload")) return appLetGo(ident);
   if (is(op, "reload")) { id v = appViewOf(ident); if (v) MSG(id)(v, sel("reloadFromOrigin")); return; }
   if (is(op, "eval")) {

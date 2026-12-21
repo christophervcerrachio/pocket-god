@@ -308,7 +308,8 @@ The page (`src/apps.js`) sends `{apps: {op, ...}}`:
 | `load {id, entry, script}` | Makes its view (hidden), `script` (`window.__PG_APP` and the bridge) put in each HTML page, then opens `entry`. |
 | `show {id, rect}` | Shows that view at `rect` (CSS pixels), over the page; the others hidden. |
 | `under {id, rect}` | (0.0.33) Puts that view at `rect` under the page, nearest it of the apps' views there, the page seen through where it leaves a hole for it (the iPhone: the page's web view clear behind its page; Android: in PocketGod's process between the page and the others, in its own behind PocketGod's window); the others hidden; the page keeps the touches and the keys. |
-| `hide` | Hides them all (under the page, the page drawn whole over them). |
+| `hide {look}` | Hides them all (under the page, the page drawn whole over them); (0.0.37) with `look`, that view's picture is taken as it goes. |
+| `look {id}` | (0.0.37) Takes a picture of that view as it shows (a JPEG, two-thirds of its sharpness) for the page: `look {src}` below. |
 | `unload {id}`, `reload {id}` | Lets its view go; makes it again from its files. |
 | `eval {id, js}` | Runs JavaScript in it (answers: `__pg.answer`, `__pg.event`, `__pg.drive`). |
 | `dialog {dialog, yes, text}` | The answer to one of its alerts, confirms or prompts. |
@@ -317,9 +318,28 @@ The page (`src/apps.js`) sends `{apps: {op, ...}}`:
 The app's view sends `{req, op, args}` (its message handler `pgapp` on the iPhone, `PocketGodApp.post` on Android); the
 phone's app hands it to the page as `pgApp(id, json)`. What happens to a view comes as `pgAppEvent({id, kind})`:
 `missing {path, main}`, `failed {text}`, `gone` (its process ended), `dialog {dialog, type, text, value}`, `note {text}`
-(0.0.31, Android: a line for its logs, as when its own process didn't work). A picker is one of its requests,
+(0.0.31, Android: a line for its logs, as when its own process didn't work), `look {src}` (0.0.37: its picture, a JPEG
+data URL). A picker is one of its requests,
 `pick {kind, ...}` (above), answered by the page. A picture
 of an app: the files op `applook {app, path}` writes a PNG and answers `{path, width, height, size}`.
+
+### While PocketGod's screens slide (0.0.37)
+
+An app's view is the phone's own, laid over the page, so it can't slide with the page's screens. It goes out of sight
+when a screen is pushed over its own, and comes back once its own screen has slid back in place. Until 0.0.37 its place
+stayed dark meanwhile. Now the page shows the app's picture there (`#app-look`), sliding with its screen, until the view
+is back over it.
+
+- The page asks for the picture 1.2 seconds after the view is shown (`look`), and again as it goes (`hide {look}`).
+  The newest is kept, one for each app.
+- Only of its whole place: none while its chat is docked under it (the view smaller then), and none drawn behind the
+  docked chat. While its chat rises or goes down, the app keeps its whole place under the page, seen through the chat
+  as it moves (`under`, as under a sheet), and takes the chat's room (or its whole place again) once the chat has
+  settled.
+- Another app's picture is never shown in its place. An app unloaded or gone takes its picture with it.
+- Under one of PocketGod's sheets the picture isn't drawn: the view itself is seen through the hole (`under`).
+- The phones: an iPhone takes it with WKWebView's snapshot, Android draws the view into a picture (none sent if nothing
+  was drawn); an app in its own process draws its own and sends it back (`AppHost`: `SNAP`, answered `SNAPPED`).
 
 ## Where it is in the code
 
@@ -334,4 +354,5 @@ of an app: the files op `applook {app, path}` writes a PNG and answers `{path, w
 | A folder deleted; live motion (0.0.34) | `src/apps.js` (`appGone`, `appsLook`, `appMotion`, `pgAppMotion`), `src/app.js` (`pgMotion`, `tellMotion`) |
 | The plugin kit (0.0.34) | `plugin-kit/` (`plugin-kit.md`) |
 | Plugins an install puts on the phone by default (0.0.34) | `launch/phone.py` (`seed`, `SEED_FILE`, `SEED_PUT`), `launch/serve.py` (`seed_plugins`) |
+| An app's picture while the screens slide (0.0.37) | `src/apps.js` (`appLooks`, `lookIn`, `appLooked`, `placeApp`, `appHide`), `ios/app.c` (`slideTake`, `slideTaken`), `android/java/app/pocketgod/Apps.java` (`snapped`, `blank`, `snapSoon`, `looked`), `AppHost.java` (`SNAP`) |
 | A chat in every plugin (0.0.35) | `src/apps.js` (`openAppChat`, `keepAppChat`, `appSituation`, `appChatDocked`, `chatDock`, `dockedRect`), `src/app.js` (`openChat`'s `app`, `push`, `send`, `wire`, `dropSituation`, `userText`, `addUser`), `src/app-bridge.js` (`pocketgod.context`, `situation`), `src/style.css` (`#chat.in-app`), `launch/harness.py` (`history`, `SITUATION`) |

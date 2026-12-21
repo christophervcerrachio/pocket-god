@@ -19,6 +19,7 @@ import android.os.Messenger;
 import android.os.Parcelable;
 import android.os.RemoteException;
 import android.os.SystemClock;
+import android.util.Base64;
 import android.view.MotionEvent;
 import android.view.SurfaceView;
 import android.view.View;
@@ -124,6 +125,8 @@ final class Apps {
     void end();
     /* A PNG of it as it shows, in file (path, as the page named it): the answer to ident. */
     void look(String ident, String path, File file);
+    /* (0.0.37) Its picture for the page's slot, while the page's screens slide (its view can't): pgAppEvent look {src}. */
+    void snap();
     /* PocketGod went away (true) or came back. */
     void away(boolean away);
   }
@@ -134,7 +137,11 @@ final class Apps {
     if ("load".equals(op)) load(id, a.optString("entry", "index.html"), a.optString("script", ""));
     else if ("show".equals(op)) show(id, a.optJSONObject("rect"), false);
     else if ("under".equals(op)) show(id, a.optJSONObject("rect"), true);
-    else if ("hide".equals(op)) hide();
+    else if ("hide".equals(op)) {
+      hide();
+      String look = a.optString("look", "");          // (0.0.37: going out of sight as a screen moves: its picture)
+      if (!look.isEmpty()) snapSoon(look);
+    } else if ("look".equals(op)) snapSoon(id);       // (0.0.37: settled in sight: its picture, ready for a slide)
     else if ("unload".equals(op)) letGo(id);
     else if ("reload".equals(op)) {
       Housed v = views.get(id);
@@ -293,6 +300,54 @@ final class Apps {
     } catch (Exception e) {
       app.answer(ident, Files.refused("Its picture couldn't be taken: " + e.getMessage()));
     }
+  }
+
+  /* (0.0.37) Its picture taken once the screen has drawn what changed (hidden first, so the slide starts at once). */
+  void snapSoon(String id) {
+    final Housed v = views.get(id);
+    if (v == null) return;
+    main.post(new Runnable() {
+      public void run() {
+        if (views.containsValue(v)) v.snap();
+      }
+    });
+  }
+
+  /* (0.0.37) A view drawn into a JPEG at two-thirds of its sharpness (as an iPhone's, ios/app.c slideTake; 1000 pixels
+     across at most); null if it can't be drawn. The bytes cross from a plugin's own process as they are (SNAPPED). */
+  static byte[] snapped(View v) {
+    int w = v.getWidth(), h = v.getHeight();
+    if (w < 1 || h < 1) return null;
+    float s = Math.min(2f / 3f, 1000f / w);
+    try {
+      Bitmap b = Bitmap.createBitmap(Math.max(1, Math.round(w * s)), Math.max(1, Math.round(h * s)), Bitmap.Config.ARGB_8888);
+      Canvas c = new Canvas(b);
+      c.scale(s, s);
+      v.draw(c);
+      if (blank(b)) {                                 // (nothing drawn, as by a view out of sight: no picture, the last kept)
+        b.recycle();
+        return null;
+      }
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      b.compress(Bitmap.CompressFormat.JPEG, 62, out);
+      b.recycle();
+      return out.toByteArray();
+    } catch (Throwable e) {
+      return null;
+    }
+  }
+
+  /* (0.0.37) Whether nothing was drawn into a new picture: every one of 64 points across it still clear. */
+  static boolean blank(Bitmap b) {
+    for (int i = 0; i < 8; i++)
+      for (int j = 0; j < 8; j++)
+        if ((b.getPixel(b.getWidth() * (2 * i + 1) / 16, b.getHeight() * (2 * j + 1) / 16) >>> 24) != 0) return false;
+    return true;
+  }
+
+  /* (0.0.37) A plugin's picture to the page: pgAppEvent look {src: a JPEG data URL}. */
+  void looked(String id, byte[] jpeg) {
+    if (jpeg != null && jpeg.length > 0) event(id, "look", "src", "data:image/jpeg;base64," + Base64.encodeToString(jpeg, Base64.NO_WRAP), null, null);
   }
 
   /* A view drawn into a PNG file: its width, height and size, or why not. */
@@ -550,6 +605,10 @@ final class Apps {
       JSONObject o = drawn(web, file);
       if (o.optBoolean("ok")) Files.put(o, "path", path);
       app.answer(ident, o);
+    }
+
+    public void snap() {
+      looked(id, snapped(web));
     }
 
     public void away(boolean away) {
@@ -909,6 +968,9 @@ final class Apps {
           app.answer(b.getString("ident", ""), o);
           return;
         }
+        case AppHost.SNAPPED:                             // (0.0.37)
+          looked(id, b.getByteArray("jpeg"));
+          return;
         case AppHost.BACK:
           app.onBackPressed();
           return;
@@ -1002,6 +1064,10 @@ final class Apps {
       b.putString("path", path);
       b.putString("file", file.getAbsolutePath());
       send(AppHost.LOOK, b);
+    }
+
+    public void snap() {
+      send(AppHost.SNAP, null);                         // (0.0.37: its own process draws it: SNAPPED {src})
     }
 
     public void away(boolean away) {

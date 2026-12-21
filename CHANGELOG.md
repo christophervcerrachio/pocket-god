@@ -2,6 +2,11 @@
 
 Each version: what changed for you. Installing and updating: the [README](README.md).
 
+## 0.0.37
+
+- **A plugin's place no longer goes dark as screens slide.** When you open a plugin's info, or go back to the plugin,
+  a picture of it slides with its screen until the plugin is back. [More](docs/apps.md)
+
 ## 0.0.36
 
 - **Which app talks to which server.** Agents, plugins and the shell's `traffic` can see the phone's own traffic, live.

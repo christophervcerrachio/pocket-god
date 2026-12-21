@@ -51,18 +51,19 @@ import java.util.Map;
  *
  *   to it     LOAD {id, entry, script, token, display, w, h} (replyTo: where it answers), SIZE {w, h}, EVAL {js},
  *             RELOAD, ANSWER {n, yes, text} (to its alert n), CHOSEN {uris} (the files picked for it), LOOK {ident,
- *             path, file}, PAUSE, RESUME, END
+ *             path, file}, PAUSE, RESUME, END, SNAP (0.0.37: its picture for the page's slot)
  *   from it   SHOWN {package, pid}, SAID {said} (what it says through window.pocketgod), EVENT {kind: missing {path,
  *             main}, failed {text}, gone}, DIALOG {n, type, text, value}, CHOOSE {types, multiple}, LINK {url},
  *             LOOKED {ident, ok, path, width, height, size, text}, BACK (the Back key while it has the keys), FAILED
- *             {text}
+ *             {text}, SNAPPED {jpeg} (0.0.37: its picture's bytes, none if it couldn't be drawn)
  *
  * What it serves and how it is set up are Apps' own (setUp, serve, stays): the same as an app run in PocketGod's
  * process.
  */
 public class AppHost extends Service {
-  static final int LOAD = 1, SIZE = 2, EVAL = 3, RELOAD = 4, ANSWER = 5, CHOSEN = 6, LOOK = 7, PAUSE = 8, RESUME = 9, END = 10;
-  static final int SHOWN = 101, SAID = 102, EVENT = 103, DIALOG = 104, CHOOSE = 105, LINK = 106, LOOKED = 107, BACK = 108, FAILED = 109;
+  static final int LOAD = 1, SIZE = 2, EVAL = 3, RELOAD = 4, ANSWER = 5, CHOSEN = 6, LOOK = 7, PAUSE = 8, RESUME = 9, END = 10, SNAP = 11;
+  static final int SHOWN = 101, SAID = 102, EVENT = 103, DIALOG = 104, CHOOSE = 105, LINK = 106, LOOKED = 107, BACK = 108, FAILED = 109,
+      SNAPPED = 110;
 
   public static final class In0 extends AppHost {
   }
@@ -187,6 +188,13 @@ public class AppHost extends Service {
         o.putLong("size", d.optLong("size"));
         o.putString("text", d.optString("text", ""));
         tell(LOOKED, o);
+        return;
+      }
+      case SNAP: {                                    // (0.0.37: its picture for the page's slot)
+        Bundle o = new Bundle();
+        byte[] jpeg = web == null ? null : Apps.snapped(web);
+        o.putByteArray("jpeg", jpeg == null ? new byte[0] : jpeg);
+        tell(SNAPPED, o);
         return;
       }
       case PAUSE:

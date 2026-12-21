@@ -315,7 +315,7 @@ body.working-on #chat .scroll { padding-top: 48px; }
 .apps-empty { padding-top: 8vh; }
 .apps-empty p { margin: 0 0 8px; }
 .apps-empty strong { color: var(--label); font-size: 1.2rem; }
-.app-slot { flex: 1; min-height: 0; position: relative; margin-bottom: var(--keys, 0px); background: var(--bg); }   /* (0.0.31: to the screen's foot; above Android's keys) */
+.app-slot { flex: 1; min-height: 0; position: relative; margin-bottom: var(--keys, 0px); background: var(--bg); overflow: hidden; }   /* (0.0.31: to the screen's foot; above Android's keys) */
 /* (0.0.33) The app's screen draws its veil and scrim (.screen's) from a layer of its own behind its bar and slot, so the
    layer can leave a hole where the app's view shows under the page (html.app-under, above). */
 #appview { background: none; }
@@ -323,6 +323,12 @@ body.working-on #chat .scroll { padding-top: 48px; }
                    background-image: linear-gradient(180deg, var(--scrim), var(--scrim) calc(var(--safe-t) + 44px),
                                                      transparent calc(var(--safe-t) + 150px));
                    transition: background-color .5s; }
+/* (0.0.37) The app's picture, under its view: it slides with its screen while the view can't (apps.js, lookIn), and is
+   never drawn over the hole a sheet leaves (html.app-under). */
+.app-look { position: absolute; left: 0; top: 0; width: 100%; height: auto; pointer-events: none; user-select: none;
+            -webkit-user-select: none; -webkit-user-drag: none; }
+.app-look[hidden] { display: none; }
+html.app-under .app-look, html.app-docked .app-look { visibility: hidden; }
 .app-slot-note { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
                  gap: 14px; padding: 24px 32px; text-align: center; color: var(--label2); }
 .app-slot-note[hidden] { display: none; }
