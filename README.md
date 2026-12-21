@@ -120,8 +120,19 @@ iPhone and on Android 13 and newer; on Android 10 to 12 they share PocketGod's, 
 
 ## ❓ Questions
 
+**Can I use my computer's local LLMs from my phone?** Yes, that's what it's for: any model server on your computer
+that speaks OpenAI's API, as most local ones do, from an iPhone on iOS 16 or newer or an Android phone on Android
+10 or newer.
+
 **Does anything go through the cloud?** No. PocketGod has no server and no account: your phone talks to your computer
 over Tailscale's encrypted network of your own devices.
+
+**Do I have to open a port on my router?** No. PocketGod on your computer listens on 127.0.0.1 alone; your phone
+reaches it through Tailscale, at a private HTTPS address on your own devices' network, and your phone key is checked
+on every request. Nothing faces the internet.
+
+**What does my computer need?** Windows, macOS or Linux, with Python 3.10 or newer, Tailscale and a model server.
+To build the apps as well: Node.js 22 or newer and the tools [building.md](docs/building.md) names.
 
 **Do I need a Mac, Xcode or an Apple developer account?** No. The iPhone app is built with LLVM alone and installed with
 TrollStore.
@@ -131,6 +142,9 @@ work folder. Elsewhere the fence isn't there yet, and PocketGod says so.
 
 **How do I update?** Get the new version of this repository and open PocketGod again; build the apps again and install
 them over the old ones. Your settings and chats stay.
+
+**Is this the Pocket God game?** No. That's Bolt Creative's island game from 2009, with no tie to this one:
+PocketGod, one word, is a phone app for the models and agents on your own computer.
 
 ## 📜 License
 
