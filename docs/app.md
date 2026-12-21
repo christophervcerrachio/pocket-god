@@ -212,7 +212,9 @@ own notice, and with no crash or memory report on the phone. Nothing the page us
   phone's log for them held PocketGod's screen for 13 s, so the page gave up on the start before its next way could
   begin. They come into the plugin's log a moment later now, without those about PocketGod's own page's process (its
   own calls into the page, many a second, had filled all 60).
-- Not run on a phone yet.
+- What it showed on an iPhone 12 (iOS 16.6.1): the plugin's page opened at once, the first way, in a process of its
+  own; PocketGod's script ran in it 63 ms after its tap, and it loaded in 214 ms. The first plugin to open on an
+  iPhone. Android's part of 0.0.38 to 0.0.40 has not run on a phone yet.
 
 ## In 0.0.39
 
