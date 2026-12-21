@@ -13,6 +13,8 @@
  *   log()   a line for the app's start log (0.0.8: the iPhone app shows it; {log: text}): the page's own steps, what
  *           went wrong (at any time), its 3D scene, its first screen. And each second, {beat: 1}: the page is alive
  *           (a page whose work is stuck stops saying so)
+ *   lines   (0.0.38) the same lines, kept here with the time (400 at most), and onLine(line) told each new one: app.js
+ *           sends them to PocketGod on the computer, which keeps them (logs\phone\pocketgod)
  *
  * Not started 8 seconds after the page was read, or an error before it started that it doesn't get past within 2
  * seconds: a notice says so, and offers to try again or to open without the 3D scene, with what went wrong a tap away;
@@ -24,7 +26,7 @@
  * The iPhone app steps in only when the page says nothing at all (a stopped or stuck web process): ios/app.c.
  */
 (function () {
-  var boot = { errors: [], ok: false, safe: null, failed: false };
+  var boot = { errors: [], ok: false, safe: null, failed: false, lines: [], onLine: null };
   window.PG_BOOT = boot;
   try { boot.safe = window.PG_SAFE || JSON.parse(localStorage.getItem('pg.safe') || 'null'); } catch (e) { boot.safe = window.PG_SAFE || null; }
 
@@ -35,7 +37,17 @@
       else if (window.PocketGodAndroid) window.PocketGodAndroid.post(JSON.stringify(message));
     } catch (e) { /* no app around the page */ }
   }
-  function log(text) { tell({ log: String(text).slice(0, 220) }); }
+  function stamp(level, text) {
+    var d = new Date(), p = function (n, k) { n = String(n); while (n.length < (k || 2)) n = '0' + n; return n; };
+    return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()) + '.' + p(d.getMilliseconds(), 3) + ' ' + level + ' ' + text;
+  }
+  function keep(level, text) {
+    var line = stamp(level, String(text).slice(0, 2000));
+    boot.lines.push(line);
+    if (boot.lines.length > 400) boot.lines.shift();
+    try { if (boot.onLine) boot.onLine(line); } catch (e) { /* (its own lines only) */ }
+  }
+  function log(text) { tell({ log: String(text).slice(0, 220) }); keep(/^(error|refused)/.test(String(text)) ? 'ERROR' : 'INFO ', text); }
   boot.log = log;
   try {
     log('guard running: ' + window.innerWidth + ' x ' + window.innerHeight + ' @' + (window.devicePixelRatio || 1) + 'x' +

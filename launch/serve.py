@@ -38,7 +38,8 @@ phone's way to this computer over Tailscale, and nothing else (no page here, no 
      address and a pairing code), the fence, and what the phone asks for.
 
 Its folder (its keys in keys\\, pocket-god.json, agents.json, and plugins.json with plugins-put.json if made; labelled so
-the fence can't read anything in it):
+the fence can't read anything in it). Its logs (0.0.38: the phone's, under phone\\; logs_folder): runtime\\logs\\pocket-god
+beside runtime\\state, else logs in its folder, or POCKET_GOD_LOGS. Its folder:
 POCKET_GOD_STATE when set; else runtime\\state\\pocket-god in the nearest folder above it that has a runtime\\state
 folder (a workspace that keeps its tools' state there); else ~/.pocket-god. In the window: "pair" shows a new QR code to
 pair a phone; "new key" makes a new phone key; "keys" shows the keys made for endpoints again; "find" looks for model
@@ -108,6 +109,23 @@ def where():
     return os.path.join(os.path.expanduser('~'), '.pocket-god')
 
 
+def logs_folder(state):
+    """(0.0.38) Where PocketGod keeps its logs on this computer: POCKET_GOD_LOGS when set; else, when its own folder is
+    runtime\\state\\pocket-god (a workspace that keeps its tools' state there), runtime\\logs\\pocket-god beside it; else
+    logs in its own folder. The phone's logs go under phone\\ there (Desk.phone_logs)."""
+    if os.environ.get('POCKET_GOD_LOGS'):
+        return os.environ['POCKET_GOD_LOGS']
+    up = os.path.dirname(os.path.abspath(state))
+    if os.path.basename(up).lower() == 'state' and os.path.basename(os.path.dirname(up)).lower() == 'runtime':
+        return os.path.join(os.path.dirname(up), 'logs', 'pocket-god')
+    return os.path.join(state, 'logs')
+
+
+PHONE_LOG_SOURCE = re.compile(r'^(pocketgod|app-[a-z0-9][a-z0-9-]{0,39})$')
+PHONE_LOG_DAY = re.compile(r'^\d{4}-\d\d-\d\d$')
+PHONE_LOG_MOST = 20_000_000                     # (a day's log of one source, at most: past it, one line says so)
+
+
 def version():
     try:
         return json.load(open(os.path.join(BUILD, 'package.json'), encoding='utf-8')).get('version') or '?'
@@ -125,6 +143,7 @@ class Desk:
     def __init__(self):
         self.version = version()
         self.folder = where()
+        self.logs_lock = threading.Lock()           # (0.0.38: the phone's logs, one write at a time)
         self.settings = Settings(os.path.join(self.folder, 'pocket-god.json'))
         self.made_settings = self.settings.ensure()
         self.found = None
@@ -548,6 +567,8 @@ class Desk:
             self.seed_plugins()
             req = self.phone.next(25)
             return h.send_json(200, req) if req else h.send_json(200, {'none': True})
+        if path == '/phone/logs' and method == 'POST':
+            return self.phone_logs(h, body)
         if path == '/phone/answer' and method == 'POST':
             try:
                 a = json.loads(body or b'{}')
@@ -577,6 +598,47 @@ class Desk:
             code, answer = self.models.ask(action, ask.get('model'), bool(ask.get('force')))
             return h.send_json(code, answer)
         return h.send_json(404, {'error': {'type': 'not_found', 'message': f'PocketGod has no {method} {path}.'}})
+
+    def phone_logs(self, h, body):
+        """(0.0.38) The phone's logs, kept here too: {lines: [{source, day, text}]}, each line put at the end of
+        <logs>\\phone\\<source>\\<day>.log (source: pocketgod, PocketGod's own; app-<id>, an app's own log as the phone
+        writes it in its folder). 400 lines a time at most; a day's file of one source stops at 20 MB, with a line to
+        say so. Nothing is ever taken out of them here."""
+        try:
+            got = json.loads(body or b'{}')
+        except ValueError:
+            got = {}
+        lines = got.get('lines') if isinstance(got, dict) else None
+        if not isinstance(lines, list) or len(lines) > 400:
+            return h.send_json(400, {'error': {'type': 'bad_logs', 'message': 'Logs come as {lines: [{source, day, '
+                                               'text}]}, 400 lines at most.'}})
+        by = {}
+        for x in lines:
+            if not isinstance(x, dict):
+                continue
+            source, day, text = str(x.get('source') or ''), str(x.get('day') or ''), x.get('text')
+            if not PHONE_LOG_SOURCE.match(source) or not PHONE_LOG_DAY.match(day) or not isinstance(text, str):
+                continue
+            by.setdefault((source, day), []).append(text[:8000].replace('\r', ''))
+        kept = 0
+        with self.logs_lock:
+            for (source, day), texts in by.items():
+                folder = os.path.join(logs_folder(self.folder), 'phone', source)
+                path = os.path.join(folder, day + '.log')
+                try:
+                    os.makedirs(folder, exist_ok=True)
+                    size = os.path.getsize(path) if os.path.isfile(path) else 0
+                    if size >= PHONE_LOG_MOST:
+                        continue
+                    text = '\n'.join(texts) + '\n'
+                    if size + len(text.encode('utf-8')) > PHONE_LOG_MOST:
+                        text = '(PocketGod: this day\'s log is at 20 MB; the rest of it is on the phone)\n'
+                    with open(path, 'a', encoding='utf-8', newline='\n') as f:
+                        f.write(text)
+                    kept += len(texts)
+                except OSError as e:
+                    say(f'The phone\'s log for {source} couldn\'t be kept: {e}')
+        return h.send_json(200, {'kept': kept})
 
     def media(self, h, path):
         """A picture from this computer, for the app to show: only a picture, only from the pictures folders, never

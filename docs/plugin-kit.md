@@ -50,6 +50,10 @@ Apps\<id>\
   data\  logs\         what it keeps and what it said (PocketGod keeps them when it is sent again)
 ```
 
+What it said is on the computer too (0.0.38): PocketGod's logs folder there, `phone/app-<id>/<yyyy-mm-dd>.log`
+(`pc-side.md`, The phone's logs), with how far each of its starts got. A plugin that doesn't start says there, and on
+its screen, the furthest step it reached.
+
 ```html
 <link rel="stylesheet" href="kit/pocketgod-kit.css">
 ...

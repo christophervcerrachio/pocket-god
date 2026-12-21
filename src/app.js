@@ -5274,6 +5274,39 @@ function drawWorking() {
 }
 function clockOf(s) { s = Math.floor(s); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
 
+/* (0.0.38) The phone's logs on the computer too: each app's log as it is written here (apps.js, appLog), and PocketGod's
+   own lines (guard.js: its start, what went wrong, its plain events), sent to PocketGod on the computer (POST
+   /phone/logs) while it takes the key; it keeps them in its logs folder, under phone\ (launch/serve.py, phone_logs),
+   for you and for whoever looks into a problem. Lines it can't take yet wait here (4,000 at most, the oldest going
+   first); a computer whose PocketGod is older takes none, and none are kept for it. */
+const logsOut = [];
+let logsOutAt = 0, computerHasLogs = true;
+function logToComputer(source, day, line) {
+  if (!computerHasLogs || !native) return;
+  logsOut.push({ source, day, text: String(line).slice(0, 8000) });
+  if (logsOut.length > 4000) logsOut.splice(0, logsOut.length - 4000);
+  if (!logsOutAt) logsOutAt = setTimeout(sendLogs, 1500);
+}
+async function sendLogs() {
+  logsOutAt = 0;
+  if (!logsOut.length || !computerHasLogs) return;
+  if (helper.state !== 'ok') { logsOutAt = setTimeout(sendLogs, 10000); return; }
+  const batch = logsOut.splice(0, 400);
+  const r = await call(null, 'POST', '/phone/logs', { lines: batch }, 15000);
+  if (r.status === 404) { computerHasLogs = false; logsOut.length = 0; return; }   // (an older PocketGod there)
+  if (!r.ok) { logsOut.unshift(...batch); logsOutAt = setTimeout(sendLogs, 10000); return; }
+  if (logsOut.length) logsOutAt = setTimeout(sendLogs, 300);
+}
+function pageLines() {                               // (PocketGod's own: those of its start so far, then each new one)
+  const day = () => { const d = new Date(), p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
+  const boot = window.PG_BOOT;
+  if (!boot || !Array.isArray(boot.lines)) return;
+  const v = ($('version') && $('version').textContent) || '';
+  logToComputer('pocketgod', day(), `--- PocketGod ${v} started${IOS ? ' on an iPhone' : ' on Android'}`);
+  for (const l of boot.lines) logToComputer('pocketgod', day(), l);
+  boot.onLine = (l) => logToComputer('pocketgod', day(), l);
+}
+
 let phoneWorking = false;
 let phoneDoing = null;                              // (0.0.28: the agents' request being done here now: {tool, agent, at})
 /* While the app is open and PocketGod on the computer takes the key: ask its door for the agents' next request for
@@ -5437,3 +5470,4 @@ else if (onboarding) { onboard(); LAUNCH.ready(); }
 else { $('setup').hidden = true; begin(); }
 if (window.PG_PAIR) pgPair(window.PG_PAIR);     // (the Android app gives it as the page opens; the iPhone app, after)
 BOOT.done();                                    // (started: guard.js tells the app, two frames on)
+pageLines();                                    // (0.0.38: PocketGod's own lines, to the computer too)

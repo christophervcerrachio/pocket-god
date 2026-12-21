@@ -190,6 +190,9 @@ const info = plist({
     UIApplicationSupportsMultipleScenes: false,
     UISceneConfigurations: { UIWindowSceneSessionRoleApplication: [{ UISceneConfigurationName: 'Default', UISceneDelegateClassName: 'PGSceneDelegate' }] },
   },
+  // (0.0.38) What iOS keeps with its scene in the app switcher (ios/app.c, keepScene): opened again from there after iOS
+  // ended it, its launch picture shows still.
+  NSUserActivityTypes: [`${BUNDLE}.open`],
   // Its pairing links (pocketgod://pair?a=<computer>&c=<code>): the code PocketGod's window on the computer shows,
   // scanned with the phone's own camera, opens the app with it (ios/app.c, takeLink).
   CFBundleURLTypes: [{ CFBundleURLName: `${BUNDLE}.pair`, CFBundleURLSchemes: ['pocketgod'] }],

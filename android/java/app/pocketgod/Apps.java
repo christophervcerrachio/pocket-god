@@ -428,14 +428,26 @@ final class Apps {
     return (id + HOST).equals(u.getHost()) || "about".equals(scheme) || "blob".equals(scheme) || "data".equals(scheme);
   }
 
-  /* Told of a file its folder doesn't have. */
-  interface Missing {
+  /* Told of a file its folder doesn't have, and (0.0.38) of its page served: its start, step by step (step). */
+  interface Told {
     void missing(String path, boolean main);
+    void served(String text);
+  }
+
+  /* (0.0.38) A step of an app's start, to the page: pgAppEvent({id, kind: step, step, text}); its logs say each, and a
+     start that never ends says how far it got (made, served, begun, loaded; the page's own: ran). The same words as on
+     an iPhone (ios/app.c, appStep). */
+  void step(String id, String step, String text) {
+    event(id, "step", "step", step, "text", text);
+  }
+
+  static String servedText(String path, int bytes, boolean page, boolean withPart) {
+    return "its page served: " + path + ", " + bytes + " bytes" + (!page ? ", not a page" : withPart ? ", PocketGod's script in it" : ", without PocketGod's script");
   }
 
   /* One of its requests: its own address from its own folder (top: Apps/<id>), its script at the top of each of its
      pages; anything else as a browser would (null). */
-  static WebResourceResponse serve(Context c, String id, String script, WebResourceRequest request, Missing missing) {
+  static WebResourceResponse serve(Context c, String id, String script, WebResourceRequest request, Told told) {
     Uri u = request.getUrl();
     if (u == null || !(id + HOST).equals(u.getHost())) return null;
     byte[] none = "Not in this app's folder.".getBytes(UTF8);
@@ -443,12 +455,14 @@ final class Apps {
       String path = u.getPath() == null ? "" : u.getPath();
       File f = fileFor(new File(new File(Files.folder(c), Files.APPS), id), path);
       if (f == null || !f.isFile()) {
-        missing.missing(named(path), request.isForMainFrame());
+        told.missing(named(path), request.isForMainFrame());
         return respond(404, "Not Found", "text/plain", none);
       }
       byte[] data = readAll(f);
       String kind = kindOf(f.getName());
-      if ("text/html".equals(kind) && script != null && !script.isEmpty()) data = withScript(data, script);
+      boolean page = "text/html".equals(kind), withPart = page && script != null && !script.isEmpty();
+      if (withPart) data = withScript(data, script);
+      if (request.isForMainFrame()) told.served(servedText(named(path), data.length, page, withPart));
       return respond(200, "OK", kind, data);
     } catch (Exception e) {
       return respond(500, "Error", "text/plain", ("It couldn't be read: " + e.getMessage()).getBytes(UTF8));
@@ -554,6 +568,7 @@ final class Apps {
       web.setZ(0f);
       root.addView(web, 0, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
       web.loadUrl(address(id, entry));
+      step(id, "made", "its view made, in PocketGod's own process");
     }
 
     boolean mine() {
@@ -632,7 +647,7 @@ final class Apps {
     final class Client extends WebViewClient {
       @Override
       public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-        return serve(app, id, script, request, new Missing() {
+        return serve(app, id, script, request, new Told() {
           public void missing(final String path, final boolean main) {
             app.runOnUiThread(new Runnable() {
               public void run() {
@@ -640,7 +655,25 @@ final class Apps {
               }
             });
           }
+
+          public void served(final String text) {
+            app.runOnUiThread(new Runnable() {
+              public void run() {
+                if (mine()) step(id, "served", text);
+              }
+            });
+          }
         });
+      }
+
+      @Override
+      public void onPageStarted(WebView view, String url, Bitmap icon) {
+        if (mine()) step(id, "begun", "its page began loading");
+      }
+
+      @Override
+      public void onPageFinished(WebView view, String url) {
+        if (mine()) step(id, "loaded", "its page loaded");
       }
 
       @Override
@@ -923,6 +956,7 @@ final class Apps {
             return;
           }
           packed = true;
+          step(id, "made", "its view made, in a process of its own (" + b.getInt("pid") + ")");
           return;
         case AppHost.SAID:
           said(id, b.getString("said", ""));
@@ -931,6 +965,7 @@ final class Apps {
           String kind = b.getString("kind", "");
           if ("missing".equals(kind)) event(id, "missing", "path", b.getString("path", ""), "main", b.getBoolean("main"));
           else if ("failed".equals(kind)) event(id, "failed", "text", b.getString("text", ""), null, null);
+          else if ("step".equals(kind)) step(id, b.getString("step", ""), b.getString("text", ""));
           else if ("gone".equals(kind)) {
             letGo(id);
             event(id, "gone", null, null, null, null);

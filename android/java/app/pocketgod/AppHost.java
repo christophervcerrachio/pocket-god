@@ -3,6 +3,7 @@ package app.pocketgod;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.hardware.display.DisplayManager;
 import android.net.Uri;
 import android.os.Bundle;
@@ -53,7 +54,7 @@ import java.util.Map;
  *             RELOAD, ANSWER {n, yes, text} (to its alert n), CHOSEN {uris} (the files picked for it), LOOK {ident,
  *             path, file}, PAUSE, RESUME, END, SNAP (0.0.37: its picture for the page's slot)
  *   from it   SHOWN {package, pid}, SAID {said} (what it says through window.pocketgod), EVENT {kind: missing {path,
- *             main}, failed {text}, gone}, DIALOG {n, type, text, value}, CHOOSE {types, multiple}, LINK {url},
+ *             main}, failed {text}, gone, step {step, text} (0.0.38: its start, step by step)}, DIALOG {n, type, text, value}, CHOOSE {types, multiple}, LINK {url},
  *             LOOKED {ident, ok, path, width, height, size, text}, BACK (the Back key while it has the keys), FAILED
  *             {text}, SNAPPED {jpeg} (0.0.37: its picture's bytes, none if it couldn't be drawn)
  *
@@ -229,6 +230,15 @@ public class AppHost extends Service {
     }
   }
 
+  /* (0.0.38) A step of its start, to PocketGod (Apps.step). */
+  void step(String step, String text) {
+    Bundle o = new Bundle();
+    o.putString("kind", "step");
+    o.putString("step", step);
+    o.putString("text", text);
+    tell(EVENT, o);
+  }
+
   void load(Bundle b) {
     id = b.getString("id", "");
     script = b.getString("script", "");
@@ -330,7 +340,7 @@ public class AppHost extends Service {
   final class Client extends WebViewClient {
     @Override
     public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-      return Apps.serve(AppHost.this, id, script, request, new Apps.Missing() {
+      return Apps.serve(AppHost.this, id, script, request, new Apps.Told() {
         public void missing(String path, boolean main) {
           Bundle o = new Bundle();
           o.putString("kind", "missing");
@@ -338,7 +348,21 @@ public class AppHost extends Service {
           o.putBoolean("main", main);
           tell(EVENT, o);
         }
+
+        public void served(String text) {
+          step("served", text);
+        }
       });
+    }
+
+    @Override
+    public void onPageStarted(WebView view, String url, Bitmap icon) {
+      step("begun", "its page began loading");
+    }
+
+    @Override
+    public void onPageFinished(WebView view, String url) {
+      step("loaded", "its page loaded");
     }
 
     @Override

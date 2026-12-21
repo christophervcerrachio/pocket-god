@@ -48,6 +48,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /*
  * PocketGod on an Android phone, as ios/app.c is on an iPhone. The app is the page (dist/index.html, carried as
@@ -86,6 +87,11 @@ public class PocketGod extends Activity {
   volatile String host;
   /* A pairing code to give the page (window.PG_PAIR) the next time it opens: from a pairing link (takeLink). */
   volatile String pair;
+  /* (0.0.38) Whether the page served next is a cold start's (window.PG_COLD, its launch picture played): the first page
+     this activity serves, when Android made it new. Not when Android gave it back its state (it had ended the app in the
+     background, and it was opened again from the recents screen), nor for a page opened again (a pairing link, the
+     page's renderer gone): its launch picture shows still. */
+  final AtomicBoolean coldPage = new AtomicBoolean();
   /* The bars' and the keyboard's room at the screen's edges, in the page's pixels (CSS px: the phone's dp). */
   volatile float[] safe = {0, 0, 0, 0, 0};          // (top, bottom, left, right; and the navigation buttons' bar)
   ValueCallback<Uri[]> choosing;
@@ -93,6 +99,7 @@ public class PocketGod extends Activity {
   @Override
   protected void onCreate(Bundle saved) {
     super.onCreate(saved);
+    coldPage.set(saved == null);
     settings = getSharedPreferences("pocketgod", MODE_PRIVATE);
     page = read("index.html");
     device = told();
@@ -398,7 +405,7 @@ public class PocketGod extends Activity {
     if (at >= 0) html = html.substring(0, at + 5) + " style=\"" + style + "\"" + html.substring(at + 5);
     String charset = "<meta charset=\"utf-8\">";
     int head = html.indexOf(charset);
-    String told = device;
+    String told = "<script>window.PG_COLD=" + coldPage.getAndSet(false) + ";</script>" + device;
     String code = pair;
     if (code != null) {                 // (given once: a page opened later has none)
       told += "<script>window.PG_PAIR=" + quoted(code) + ";</script>";

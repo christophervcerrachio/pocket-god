@@ -249,6 +249,12 @@ static void lowMemory(id self, SEL cmd, id application) {
   sayC("memory warning");
 }
 
+static id foreword(bool cold);
+/* (0.0.38) The pages opened since the app started, and whether its scene came back from the app switcher (restored_:
+   iOS ended the app there, to free memory say, and kept its scene; keepScene): a cold start is its first page, with
+   no scene kept. */
+static int pageOpens_;
+static bool restored_;
 /* Open the page, as if from the computer's address: https://<computer>/index.html, or NOWHERE until it is known. */
 static void open(void) {
   id saved = MSG(id, id)(defaults(), sel("stringForKey:"), string("address"));
@@ -259,7 +265,15 @@ static void open(void) {
   opening_ = true;
   started_ = failed_ = false;
   beatAt_ = -1;
-  say(join(join(string("opening the page as "), host_), string(safe_ ? ", 3D scene off" : "")));
+  /* (0.0.38) Told before it runs, this time: whether it is the app's first page since it started (a cold start). */
+  bool cold = pageOpens_++ == 0 && !restored_;
+  id content = MSG(id)(MSG(id)(web_, sel("configuration")), sel("userContentController"));
+  MSG(void)(content, sel("removeAllUserScripts"));
+  id script = MSG(id, id, long, bool)(MSG(id)(class("WKUserScript"), sel("alloc")), sel("initWithSource:injectionTime:forMainFrameOnly:"),
+                                     foreword(cold), 0 /* WKUserScriptInjectionTimeAtDocumentStart */, true);
+  MSG(void, id)(content, sel("addUserScript:"), script);
+  release(script);
+  say(join(join(join(string("opening the page as "), host_), string(safe_ ? ", 3D scene off" : "")), string(cold ? ", cold start" : ", again")));
   MSG(id, id, id, id, id)(web_, sel("loadData:MIMEType:characterEncodingName:baseURL:"), page_, string("text/html"), string("utf-8"), address);
   arm();
 }
@@ -623,10 +637,12 @@ static id info(const char *key) {
 }
 static id join(id a, id b) { return MSG(id, id)(a, sel("stringByAppendingString:"), b ? b : string("")); }
 
-/* What the page is told before it runs: what the app was built for (devices.json, at the build: plain words only), and
-   whether its 3D scene is off. */
-static id foreword(void) {
-  id js = string("window.PG_DEVICE={model:\"");
+/* What the page is told before it runs: what the app was built for (devices.json, at the build: plain words only),
+   whether its 3D scene is off, and (0.0.38) whether it is the first page of the app's process (window.PG_COLD: its
+   launch picture plays then only; opened again while the app runs, after a pairing code scanned or the page stopped
+   while the app was away, it shows still). */
+static id foreword(bool cold) {
+  id js = string(cold ? "window.PG_COLD=true;window.PG_DEVICE={model:\"" : "window.PG_COLD=false;window.PG_DEVICE={model:\"");
   js = join(join(js, info("PGModel")), string("\",system:\""));
   js = join(join(js, info("PGSystem")), string("\",tier:\""));
   js = join(join(js, info("PGTier")), string("\"};"));
@@ -647,10 +663,6 @@ static id webView(id self, Rect frame) {
   id content = MSG(id)(configuration, sel("userContentController"));
   /* The page's way to give the computer's address: window.webkit.messageHandlers.pocketgod.postMessage(address). */
   MSG(void, id, id)(content, sel("addScriptMessageHandler:name:"), self, string("pocketgod"));
-  id script = MSG(id, id, long, bool)(MSG(id)(class("WKUserScript"), sel("alloc")), sel("initWithSource:injectionTime:forMainFrameOnly:"),
-                                     foreword(), 0 /* WKUserScriptInjectionTimeAtDocumentStart */, true);
-  MSG(void, id)(content, sel("addUserScript:"), script);
-  release(script);
   id web = MSG(id, Rect, id)(MSG(id)((id)&OBJC_CLASS_$_WKWebView, sel("alloc")), sel("initWithFrame:configuration:"), frame, configuration);
   release(configuration);
   MSG(void, bool)(web, sel("setOpaque:"), false);
@@ -666,9 +678,11 @@ static id webView(id self, Rect frame) {
 }
 
 static void connected(id self, SEL cmd, id scene, id session, id options) {
-  (void)cmd, (void)session, (void)options;
+  (void)cmd, (void)options;
   delegate_ = self;
   front_ = true;
+  restored_ = MSG(id)(session, sel("stateRestorationActivity")) != 0;      /* (0.0.38: back from the app switcher) */
+  if (restored_) sayC("its scene kept from before (back from the app switcher)");
   /* Its 3D scene off, if this version of the app turned it off before (safety, below). */
   id kept = MSG(id, id)(defaults(), sel("stringForKey:"), string("safe"));
   id ours = info("CFBundleVersion");
@@ -757,10 +771,11 @@ static void motion(id self, SEL cmd, id webView, id origin, id frame, struct blo
   DECIDE(decided, ours ? 1 /* WKPermissionDecisionGrant */ : 2 /* WKPermissionDecisionDeny */);
 }
 
+static void appStep(id webView, id ident, const char *step, id text);   /* (0.0.38: an app's start, step by step) */
 /* WKNavigationDelegate webView:didCommitNavigation: — the page is under way, whether or not the web view asked first. */
 static void committed(id self, SEL cmd, id webView, id navigation) {
   (void)self, (void)cmd, (void)navigation;
-  if (webView != web_) return;
+  if (webView != web_) { appStep(webView, 0, "begun", string("its page began loading")); return; }
   opening_ = false;
   sayC("page under way (committed)");
 }
@@ -772,7 +787,7 @@ static void loading(id self, SEL cmd, id webView, id navigation) {
 }
 static void loaded(id self, SEL cmd, id webView, id navigation) {
   (void)self, (void)cmd, (void)navigation;
-  if (webView != web_) return;
+  if (webView != web_) { appStep(webView, 0, "loaded", string("its page loaded")); return; }
   sayC("page loaded");
 }
 static void unloaded(id self, SEL cmd, id webView, id navigation, id error) {
@@ -3053,6 +3068,14 @@ static void appLoad(id self, id ident, id entry, id script) {
   MSG(void, id, id)(configuration, sel("setURLSchemeHandler:forURLScheme:"), self, string("pgapp"));
   id content = MSG(id)(configuration, sel("userContentController"));
   MSG(void, id, id)(content, sel("addScriptMessageHandler:name:"), self, string("pgapp"));
+  /* (0.0.38) Its script (PocketGod's part: window.pocketgod) at the start of each of its pages by WebKit itself too, as
+     well as put in each page it is served (withScript): run once, by whichever comes first. */
+  if (script && MSG(unsigned long)(script, sel("length"))) {
+    id part = MSG(id, id, long, bool)(MSG(id)(class("WKUserScript"), sel("alloc")), sel("initWithSource:injectionTime:forMainFrameOnly:"),
+                                     script, 0 /* WKUserScriptInjectionTimeAtDocumentStart */, true);
+    MSG(void, id)(content, sel("addUserScript:"), part);
+    release(part);
+  }
   Rect frame = MSG(Rect)(holder, sel("bounds"));
   id view = MSG(id, Rect, id)(MSG(id)((id)&OBJC_CLASS_$_WKWebView, sel("alloc")), sel("initWithFrame:configuration:"), frame, configuration);
   release(configuration);
@@ -3077,6 +3100,7 @@ static void appLoad(id self, id ident, id entry, id script) {
   if (!url) { appSay(ident, "failed", "text", string("Its entry isn't a name a page can have."), 0, 0); return; }
   MSG(id, id)(view, sel("loadRequest:"), MSG(id, id)(class("NSURLRequest"), sel("requestWithURL:"), url));
   say(join(string("app started: "), ident));
+  appStep(view, ident, "made", string("its view made, in a process of its own"));
 }
 /* (0.0.33) The page's own web view, seen through where the page draws nothing (true: a hole it leaves over an app's
    view under it, while one of its sheets is up over the app), or the phone's backdrop behind it (false). */
@@ -3183,10 +3207,12 @@ static unsigned long tagEnd(id text, const char *tag) {
   }
   return 0;
 }
-static id withScript(id data, id script) {
+static id withScript(id data, id script, bool *inIt) {
+  if (inIt) *inIt = false;
   if (!script || !MSG(unsigned long)(script, sel("length"))) return data;
   id text = MSG(id, id, unsigned long)(MSG(id)(class("NSString"), sel("alloc")), sel("initWithData:encoding:"), data, 4);
   if (!text) return data;
+  if (inIt) *inIt = true;
   unsigned long at = tagEnd(text, "<head");
   if (!at) at = tagEnd(text, "<html");
   id tag = join(join(string("<script>"), script), string("</script>"));
@@ -3236,8 +3262,20 @@ static void appTask(id self, SEL cmd, id webView, id task) {
     return;
   }
   const char *kind = fileKind(MSG(id)(file, sel("pathExtension")));
-  if (kind[0] == 't' && kind[5] == 'h') data = withScript(data, appScripts_ ? MSG(id, id)(appScripts_, sel("objectForKey:"), ident) : 0);
+  bool page = kind[0] == 't' && kind[5] == 'h', withPart = false;
+  if (page) data = withScript(data, appScripts_ ? MSG(id, id)(appScripts_, sel("objectForKey:"), ident) : 0, &withPart);
   respond(task, url, 200, kind, data);
+  if (main) {                                       /* (0.0.38: its start, step by step) */
+    id what = join(join(join(string("its page served: "), MSG(id, id)(parts, sel("componentsJoinedByString:"), string("/"))), string(", ")),
+                   join(numberText((double)MSG(unsigned long)(data, sel("length")), 0), string(" bytes")));
+    what = join(what, string(!page ? ", not a page" : withPart ? ", PocketGod's script in it" : ", without PocketGod's script"));
+    appStep(webView, ident, "served", what);
+  }
+}
+/* (0.0.38) A step of an app's start, to the page: pgAppEvent({id, kind: step, step, text}); its logs say each. */
+static void appStep(id webView, id ident, const char *step, id text) {
+  id who = ident ? ident : appIdOf(webView);
+  if (who) appSay(who, "step", "step", string(step), "text", text);
 }
 static void appTaskStop(id self, SEL cmd, id webView, id task) { (void)self, (void)cmd, (void)webView, (void)task; }
 
@@ -3334,6 +3372,17 @@ static void appLook(id ident, id ask) {
   MSG(void, id, void *)(view, sel("takeSnapshotWithConfiguration:completionHandler:"), (id)0, &lookedBlock_);
 }
 
+/* (0.0.38) UIWindowSceneDelegate stateRestorationActivityForScene: — what iOS keeps with PocketGod's scene when it goes
+   to the background. If iOS ends PocketGod there and it is opened again from the app switcher, the scene comes back
+   with it (connected: restored_), and its page's launch picture shows still. Closed in the app switcher, its scene goes
+   with it: opened after that, or for the first time, the picture plays. */
+static id kept_;
+static id keepScene(id self, SEL cmd, id scene) {
+  (void)self, (void)cmd, (void)scene;
+  if (!kept_) kept_ = MSG(id, id)(MSG(id)(class("NSUserActivity"), sel("alloc")), sel("initWithActivityType:"), string("app.pocketgod.PocketGod.open"));
+  return kept_;
+}
+
 static void conform(Class cls, const char *name) {
   Protocol *protocol = objc_getProtocol(name);
   if (protocol) class_addProtocol(cls, protocol);
@@ -3366,6 +3415,7 @@ int main(int argc, char *argv[]) {
   class_addMethod(scene, sel("glance"), (IMP)glance, "v@:");
   class_addMethod(scene, sel("sceneWillEnterForeground:"), (IMP)front, "v@:@");
   class_addMethod(scene, sel("sceneDidEnterBackground:"), (IMP)away, "v@:@");
+  class_addMethod(scene, sel("stateRestorationActivityForScene:"), (IMP)keepScene, "@@:@");          /* (0.0.38) */
   class_addMethod(scene, sel("watch"), (IMP)watch, "v@:");
   class_addMethod(scene, sel("tick"), (IMP)tick, "v@:");
   class_addMethod(scene, sel("fold"), (IMP)fold, "v@:");

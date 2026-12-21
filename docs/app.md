@@ -198,6 +198,33 @@ own notice, and with no crash or memory report on the phone. Nothing the page us
   file went in the message as `[File: <name>]` and its text in a fenced block. 0.0.17: any kind, size and number
   (below, "What goes with a message").
 
+## In 0.0.38
+
+What the owner asked on 21 Dec, after a plugin of his showed Opening... on his iPhone and went back to the Apps list
+with nothing to say why: at 09:33, for the phone's logs to reach the computer; at 09:37, for the launch picture to play
+on a cold start only, not again after a pairing code is scanned or the app is opened again from the app switcher.
+
+- **A plugin's start that never ends says why, and stays** (`apps.md`, Its start): its screen says how far the start
+  got, with Try again and Its logs, and the reason goes into its logs. Both phones' apps tell the page each step of a
+  start (`ios/app.c`: `appStep`; `Apps.java`: `step`; `AppHost`'s `EVENT` step), in the same words. On an iPhone,
+  PocketGod's part is also put at the start of each of the plugin's pages by WebKit (a user script), in case it
+  can't be put in the page served.
+- **The phone's logs on the computer** (`apps.md`, A copy on the computer; `pc-side.md`, The phone's logs): each
+  plugin's log and PocketGod's own lines, kept in PocketGod's logs folder on the computer, under `phone/`
+  (`runtime/logs/pocket-god/phone/` in a workspace that keeps its tools' state in `runtime/state`).
+- **The launch picture plays on a cold start only**: before the page runs, the phone's app tells it whether this is
+  the first page since the app started (`window.PG_COLD`, read by `src/launch.js`). Opened again while the app runs (a
+  pairing code scanned, the page's process ended while the app was away), it shows still. So does an app the phone
+  ended in the background and opened again from the app switcher: an iPhone keeps its scene there
+  (`stateRestorationActivityForScene`, `NSUserActivityTypes` in its Info.plist), and Android gives the activity back
+  its state (`onCreate`'s saved state). Closed in the app switcher first, or opened for the first time, it plays. A
+  page told nothing (an older app) does as before: once a session.
+- **Reload keeps a plugin's screen** (found while making 0.0.38): its Reload key, and a new version put in while it
+  ran, went back to the Apps list (since 0.0.30), "Opening again..." left in its place. Its screen stays now, and it
+  starts again there. And "Opening..." stays until the plugin's view is over its place: its place was empty for up to
+  0.43 s between them, while the screens settled.
+- Neither phone's part has run on a phone yet.
+
 ## In 0.0.37
 
 What the owner asked on 21 Dec at 01:02: why the screens' slide wasn't fixed yet. It was found in 0.0.33's newcomer's
@@ -332,7 +359,8 @@ The start: why a blank screen with a back button showed before the first screen,
 - **Nothing heavy while it moves:** the 3D scene is made (its shaders built, its frames drawn) only once the picture has
   played (`LAUNCH.afterPlayed`, `sceneShown`), under it; a still background needs nothing.
 - **Once a session** (`sessionStorage` `pg.opened`): opened again in the same session (a reload, Try again), the ring
-  shows whole and still until the first screen is ready, then fades without growing. With Reduce Motion, as everywhere
+  shows whole and still until the first screen is ready, then fades without growing. (0.0.38: on a cold start only,
+  as the phone's app tells it, `window.PG_COLD`: In 0.0.38.) With Reduce Motion, as everywhere
   in the app, nothing of it moves: whole from the first frame, gone at once.
 - **It never stays:** the start notice (`guard.js`) takes it away at once (`PG_LAUNCH.away('notice')`); should
   `launch.js` not run, `html.launching` is never set and the page opens without it, as before.

@@ -63,6 +63,16 @@ never sees PocketGod's page or key. It reaches PocketGod, and through it everyth
   those loaded.
 - A tap opens one: its view is shown below PocketGod's bar, the bar holding back, its name, Reload and its page (the
   "more" button). Back leaves it running out of sight; it stays loaded until unloaded.
+- **Its start** (0.0.38): "Opening..." shows while PocketGod waits for its page to say it is ready (PocketGod's part,
+  called PocketGod's script on the screen and in its logs, says so first thing in the page), 15 seconds at most. If it
+  never does, or its page can't be opened, its screen stays and says why, with **Try again** and **Its logs** (before
+  0.0.38 it went back to the Apps list, and nothing said why). The reason names how far the start got: the phone's app
+  tells the page each step (`step`: its view made; its page served, with PocketGod's script in it or without; its page
+  begun; loaded) and the page adds its own (`ran`: PocketGod's script ran in it). A start that never ends says the
+  furthest of them: "Tally didn't start in 15 seconds: its page loaded, but PocketGod's script never ran in it." Each
+  step is a `(PocketGod)` line in its logs, and so is the reason.
+- **Reload**, and a new version put in while it runs (`phone_app` install) (0.0.38): its screen stays, and it starts
+  again there; if it doesn't, its screen says why, with Try again. (Before 0.0.38 both went back to the Apps list.)
 - **Its page**: what it is, its logs (and its last error), Open or Reload, Unload, the model it asks ("Thinks with"),
   what it may use (below), and Remove (its whole folder, data and logs too, to PocketGod's Trash: nothing deleted).
 - Twelve apps may run at once; past that, one must be unloaded first.
@@ -196,7 +206,15 @@ What it says is kept: `console.log`, `info`, `warn`, `error` and `debug`, each e
 promise refused and not caught, each file it couldn't load, and PocketGod's own lines (started, installed, unloaded).
 At most 200 lines a second. They go to `logs/<yyyy-mm-dd>.log` in its folder, a line each:
 `14:07:36.494 ERROR Couldn't load .../missing.png (<img>)`. Its page shows the last 400 (Logs, with Copy), agents read
-them with `phone_app_logs`, and other apps with `pocketgod.apps.logs`. Nothing about an app is kept anywhere else.
+them with `phone_app_logs`, and other apps with `pocketgod.apps.logs`.
+
+**A copy on the computer** (0.0.38): each line, as it is written, also goes to PocketGod on the computer
+(`POST /pocket-god/phone/logs`, `pc-side.md`), which keeps it in its logs folder, under
+`phone/app-<id>/<yyyy-mm-dd>.log`. PocketGod's own lines go there too, under `phone/pocketgod/`: its start (a line
+naming its version and the phone), the steps `guard.js` logs, what went wrong in its page. So whoever looks into a
+problem on the computer reads what the phone saw, even after the app is gone from the phone. Lines wait on the phone
+while the computer can't be reached (4,000 at most, the oldest going first); a computer whose PocketGod is older answers
+404, and is sent no more. The logs sheet says where the copy is. Nothing else about an app is kept anywhere.
 
 ## Agents and apps
 
@@ -305,7 +323,7 @@ The page (`src/apps.js`) sends `{apps: {op, ...}}`:
 
 | op | What the phone's app does |
 | --- | --- |
-| `load {id, entry, script}` | Makes its view (hidden), `script` (`window.__PG_APP` and the bridge) put in each HTML page, then opens `entry`. |
+| `load {id, entry, script}` | Makes its view (hidden), `script` (`window.__PG_APP` and the bridge) put in each HTML page (0.0.38: on an iPhone also put at the start of each of its pages by WebKit, a user script; whichever runs first makes `window.pocketgod`, once), then opens `entry`. |
 | `show {id, rect}` | Shows that view at `rect` (CSS pixels), over the page; the others hidden. |
 | `under {id, rect}` | (0.0.33) Puts that view at `rect` under the page, nearest it of the apps' views there, the page seen through where it leaves a hole for it (the iPhone: the page's web view clear behind its page; Android: in PocketGod's process between the page and the others, in its own behind PocketGod's window); the others hidden; the page keeps the touches and the keys. |
 | `hide {look}` | Hides them all (under the page, the page drawn whole over them); (0.0.37) with `look`, that view's picture is taken as it goes. |
@@ -319,9 +337,11 @@ The app's view sends `{req, op, args}` (its message handler `pgapp` on the iPhon
 phone's app hands it to the page as `pgApp(id, json)`. What happens to a view comes as `pgAppEvent({id, kind})`:
 `missing {path, main}`, `failed {text}`, `gone` (its process ended), `dialog {dialog, type, text, value}`, `note {text}`
 (0.0.31, Android: a line for its logs, as when its own process didn't work), `look {src}` (0.0.37: its picture, a JPEG
-data URL). A picker is one of its requests,
-`pick {kind, ...}` (above), answered by the page. A picture
-of an app: the files op `applook {app, path}` writes a PNG and answers `{path, width, height, size}`.
+data URL), `step {step, text}` (0.0.38: its start, step by step, in the same words on both phones: `made` "its view
+made, in a process of its own", `served` "its page served: index.html, 41570 bytes, PocketGod's script in it", `begun`
+"its page began loading", `loaded` "its page loaded"; Android's view in PocketGod's own process says so). A picker is
+one of its requests, `pick {kind, ...}` (above), answered by the page. A picture of an app: the files op
+`applook {app, path}` writes a PNG and answers `{path, width, height, size}`.
 
 ### While PocketGod's screens slide (0.0.37)
 
@@ -354,5 +374,7 @@ is back over it.
 | A folder deleted; live motion (0.0.34) | `src/apps.js` (`appGone`, `appsLook`, `appMotion`, `pgAppMotion`), `src/app.js` (`pgMotion`, `tellMotion`) |
 | The plugin kit (0.0.34) | `plugin-kit/` (`plugin-kit.md`) |
 | Plugins an install puts on the phone by default (0.0.34) | `launch/phone.py` (`seed`, `SEED_FILE`, `SEED_PUT`), `launch/serve.py` (`seed_plugins`) |
+| An app's start, step by step, and one that fails kept on its screen (0.0.38) | `src/apps.js` (`appLoad`, `appStep`, `stuckAt`, `slotNote`, `appReload`, `appInstall`), `ios/app.c` (`appStep`, `appTask`, `withScript`, `committed`, `loaded`), `android/java/app/pocketgod/Apps.java` (`step`, `servedText`, `Told`), `AppHost.java` (`step`) |
+| Its logs, and PocketGod's own, to the computer (0.0.38) | `src/app.js` (`logToComputer`, `sendLogs`, `pageLines`), `src/apps.js` (`appLog`), `src/guard.js` (`lines`, `onLine`), `launch/serve.py` (`phone_logs`, `logs_folder`) |
 | An app's picture while the screens slide (0.0.37) | `src/apps.js` (`appLooks`, `lookIn`, `appLooked`, `placeApp`, `appHide`), `ios/app.c` (`slideTake`, `slideTaken`), `android/java/app/pocketgod/Apps.java` (`snapped`, `blank`, `snapSoon`, `looked`), `AppHost.java` (`SNAP`) |
 | A chat in every plugin (0.0.35) | `src/apps.js` (`openAppChat`, `keepAppChat`, `appSituation`, `appChatDocked`, `chatDock`, `dockedRect`), `src/app.js` (`openChat`'s `app`, `push`, `send`, `wire`, `dropSituation`, `userText`, `addUser`), `src/app-bridge.js` (`pocketgod.context`, `situation`), `src/style.css` (`#chat.in-app`), `launch/harness.py` (`history`, `SITUATION`) |

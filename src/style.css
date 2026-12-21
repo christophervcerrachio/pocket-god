@@ -334,6 +334,7 @@ html.app-under .app-look, html.app-docked .app-look { visibility: hidden; }
 .app-slot-note[hidden] { display: none; }
 .app-slot-note .bad { color: var(--red); overflow-wrap: anywhere; }
 .app-slot-note p { margin: 0; }
+.app-slot-note .note-keys { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }   /* (0.0.38: Try again, Its logs) */
 .app-logs { margin: 0 16px; padding: 12px; border-radius: var(--r-m); background: var(--cell); font: .72rem/1.45 var(--mono);
             color: var(--label); white-space: pre-wrap; overflow-wrap: anywhere; }
 .app-logs.none { font-family: inherit; font-size: .882rem; color: var(--label2); }

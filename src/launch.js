@@ -16,8 +16,10 @@
  * page, so it takes the taps, and it takes the keys meant for the page.
  *
  * Nothing heavy begins while it moves: the 3D scene is made only once it has played (afterPlayed), and drawn under it.
- * Once a session (sessionStorage pg.opened): opened again in the same session (a reload), the ring shows complete and
- * still until the first screen is ready. With Reduce Motion, as everywhere in the app (its animations take no time:
+ * It plays on a cold start only (0.0.38): the phone's app says whether this page is the first of its process
+ * (window.PG_COLD, set before the page runs). Opened again while the app runs (a pairing code scanned, the page stopped
+ * by the phone while the app was away and opened again, a reload; sessionStorage pg.opened, where no app says), the
+ * ring shows complete and still until the first screen is ready. With Reduce Motion, as everywhere in the app (its animations take no time:
  * style.css), the ring is whole and still from the first frame, counted played at once, and it goes at once. It shows only while html.launching is set, by this script: should this script
  * fail, there is no picture and the page opens as before. The start notice (guard.js) takes it away at once (away()).
  *
@@ -40,7 +42,8 @@
     for (var i = 0; i < fns.length; i++) { try { fns[i](); } catch (e) { log('a step after it failed: ' + (e && e.message)); } }
   }
 
-  try { L.again = sessionStorage.getItem(ONCE) === '1'; sessionStorage.setItem(ONCE, '1'); } catch (e) { L.again = false; }
+  var cold = window.PG_COLD;                     // (0.0.38: true, false, or not said)
+  try { L.again = cold === false || sessionStorage.getItem(ONCE) === '1'; sessionStorage.setItem(ONCE, '1'); } catch (e) { L.again = cold === false; }
   var calm = false;
   try { calm = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { calm = false; }
   L.still = L.again || calm;                     // (nothing of it moves: counted played at once)

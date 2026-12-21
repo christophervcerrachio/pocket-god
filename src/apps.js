@@ -20,8 +20,9 @@
  * gives back pgApp(id, message) (what the app said, a JSON string) and pgAppEvent({id, kind, ...}): missing {path,
  * main} (asked for a file its folder doesn't have), failed {text}, gone (its web view stopped), dialog {dialog, type,
  * text, value}, note {text} (0.0.31, Android: a line for its logs), look {src} (0.0.37: its picture, a JPEG data URL,
- * asked for by look {id} once it has settled in sight, and by hide {look: id} as it goes out of sight). A picture of
- * it for agents is a files op: applook {app, path}.
+ * asked for by look {id} once it has settled in sight, and by hide {look: id} as it goes out of sight), step {step,
+ * text} (0.0.38: how far its start has got: made, served, begun, loaded; its logs say each). A picture of it for
+ * agents is a files op: applook {app, path}.
  */
 
 const APP_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -168,7 +169,7 @@ async function appLoad(id) {
   const app = await appRead(id);
   const there = await phoneFiles('stat', { path: `Apps/${id}/${app.entry}` });
   if (!there.ok) return { ok: false, text: `${app.name} has no ${app.entry} in its folder (Apps/${id}/): there is nothing to open.` };
-  const w = { app, ready: false, failed: '', waiters: [] };
+  const w = { app, ready: false, failed: '', waiters: [], steps: [], served: null };
   appsNow.loaded.set(id, w);
   appsNow.actions[id] = [];
   const script = `window.__PG_APP=${JSON.stringify({ id, name: app.name, version: app.version }).replace(/</g, '\\u003c')};\n${APP_BRIDGE}`;
@@ -178,13 +179,37 @@ async function appLoad(id) {
   }
   appLog(id, 'info', `(PocketGod) started: ${app.name} ${app.version}`.trim());
   const ok = await new Promise((resolve) => { w.waiters.push(resolve); w.late = () => resolve(false); w.timer = setTimeout(w.late, 15000); });
+  clearTimeout(w.timer);
   if (!ok) {
-    const text = w.failed || `${app.name} didn't start within 15 s (its page never ran PocketGod's part: its logs may say why).`;
-    appUnload(id, true);
-    return { ok: false, text };
+    const text = w.failed || `${app.name} didn't start in 15 seconds: ${stuckAt(w)}.`;
+    appLog(id, 'error', `(PocketGod) didn't start: ${text}`);                     // (0.0.38: said in its logs too)
+    appUnload(id, true, true);                                    // (0.0.38: its screen stays, saying why)
+    return { ok: false, text, again: true };
   }
+  appStep(id, 'ran', 'PocketGod\'s script ran in its page');
   drawAppsIfShown();
   return { ok: true, app };
+}
+/* (0.0.38) How far an app's start has got, as its view says (pgAppEvent step: made, served, begun, loaded) and as its
+   page does (ran): each in its logs, and the furthest named if it never starts. */
+const STEP_ORDER = ['made', 'served', 'begun', 'loaded', 'ran'];
+function appStep(id, step, text) {
+  const w = appsNow.loaded.get(id);
+  if (!STEP_ORDER.includes(step)) return;
+  if (w) {
+    w.steps.push(step);
+    if (step === 'served') w.served = !/without/.test(String(text || ''));
+  }
+  appLog(id, 'info', `(PocketGod) ${plain(text || step, 200)}`);
+}
+function stuckAt(w) {
+  const has = (s) => w.steps.includes(s);
+  if (has('served') && w.served === false) return 'its page was served without PocketGod\'s script in it';
+  if (has('loaded')) return 'its page loaded, but PocketGod\'s script never ran in it';
+  if (has('begun')) return 'its page began loading, but never finished';
+  if (has('served')) return 'its page was served, but never began loading';
+  if (has('made')) return 'its view never asked for its page';
+  return 'its page never ran PocketGod\'s script';
 }
 function appReady(id, ok, why) {
   const w = appsNow.loaded.get(id);
@@ -192,7 +217,7 @@ function appReady(id, ok, why) {
   if (ok) w.ready = true; else if (why) w.failed = why;
   for (const f of w.waiters.splice(0)) f(ok);
 }
-function appUnload(id, quiet) {
+function appUnload(id, quiet, stay) {
   const w = appsNow.loaded.get(id);
   appsNow.loaded.delete(id);
   if (appsMotion.delete(id)) tellMotion();
@@ -205,14 +230,14 @@ function appUnload(id, quiet) {
   if (w) for (const f of w.waiters.splice(0)) f(false);
   if (!quiet && w) appLog(id, 'info', '(PocketGod) unloaded');
   if (typeof cur !== 'undefined' && cur && cur.app === id && topScreen() === 'chat' && screens[screens.length - 2] === 'appview') pop();   // (0.0.35: its chat goes with it)
-  if (appsNow.shown === id && topScreen() === 'appview') pop();
-  if (appsNow.shown === id) appsNow.shown = null;
+  if (!stay && appsNow.shown === id && topScreen() === 'appview') pop();   // (0.0.38: not when its start failed: it says why)
+  if (!stay && appsNow.shown === id) appsNow.shown = null;
   drawAppsIfShown();
 }
 async function appReload(id) {
   const w = appsNow.loaded.get(id);
   if (!w) return appLoad(id);
-  appUnload(id, true);
+  appUnload(id, true, true);                           // (0.0.38: its screen stays: it starts again in it)
   return appLoad(id);
 }
 
@@ -276,6 +301,7 @@ function placeApp() {
   if (sheetOpen()) { appUnder(id, rect); return; }
   cancelAnimationFrame(underSoon);
   toApps('show', { id, rect });
+  if (!$('app-slot-note').hidden) slotNote('', false);   // (0.0.38: "Opening..." until now, never a dark gap before it)
   placed = { id, rect, whole: !docked };
   document.documentElement.classList.toggle('app-docked', docked);   // (0.0.37: its picture not seen through the chat)
   tellMotion();
@@ -351,14 +377,13 @@ async function openApp(id) {
   if (topScreen() !== 'appview') push('appview');
   const r = await appLoad(id);
   if (appsNow.shown !== id) return r;
-  if (!r.ok) { slotNote(r.text, true); return r; }
+  if (!r.ok) { slotNote(r.text, true, r.again ? id : null); return r; }
   $('appview-title').textContent = r.app.name;
-  slotNote('', false);
-  appEvent(id, 'show');
+  appEvent(id, 'show');                              // (0.0.38: "Opening..." kept until its view is over it: placeApp)
   appsMoved();
   return r;
 }
-function slotNote(text, bad) {
+function slotNote(text, bad, again) {
   const n = $('app-slot-note');
   n.innerHTML = '';
   n.hidden = !text;
@@ -366,10 +391,18 @@ function slotNote(text, bad) {
   lookIn(null);                                      // (0.0.37: what it says, not how it looked)
   n.append(el('p', bad ? 'bad' : '', esc(text)));
   if (bad && appsNow.shown) {
+    const keys = el('div', 'note-keys');
+    if (again) {                                     // (0.0.38: a start that failed, tried again here)
+      const t = el('button', 'pill', 'Try again');
+      t.type = 'button';
+      t.onclick = () => { buzz('light'); openApp(again); };
+      keys.append(t);
+    }
     const b = el('button', 'pill quiet', 'Its logs');
     b.type = 'button';
     b.onclick = () => openAppLogs(appsNow.shown);
-    n.append(b);
+    keys.append(b);
+    n.append(keys);
   }
 }
 
@@ -434,8 +467,7 @@ async function reloadApp(id) {
   if (there) { appHide(); slotNote('Opening again\u2026', false); }
   const r = await appReload(id);
   if (appsNow.shown !== id || topScreen() !== 'appview') return r;
-  if (!r.ok) { slotNote(r.text, true); return r; }
-  slotNote('', false);
+  if (!r.ok) { slotNote(r.text, true, r.again ? id : null); return r; }
   appEvent(id, 'show');
   appsMoved();
   return r;
@@ -608,6 +640,7 @@ function appLog(id, level, text) {
   if (lv === 'ERROR') appsNow.last[id] = { at: Date.now(), text: plain(text, 300) };
   (logQueue[id] = logQueue[id] || []).push(line);
   if (!logTimer) logTimer = setTimeout(flushLogs, 400);
+  logToComputer(`app-${id}`, dayOf(d), line);           // (0.0.38: kept on the computer too)
   if (logsOf === id && sheet === 'app-logs-sheet') drawAppLogs();
 }
 async function flushLogs() {
@@ -651,7 +684,8 @@ function drawAppLogs() {
   const pre = $('app-logs-text');
   pre.textContent = lines.length ? lines.join('\n') : 'Nothing yet: what it writes to its console, and its errors, show here.';
   pre.classList.toggle('none', !lines.length);
-  $('app-logs-where').textContent = `In its folder: Apps/${logsOf}/logs/, a file a day.`;
+  $('app-logs-where').textContent = `In its folder: Apps/${logsOf}/logs/, a file a day.${native && computerHasLogs
+    ? ` Your computer keeps a copy: PocketGod's logs, phone/app-${logsOf}.` : ''}`;                  // (0.0.38)
   requestAnimationFrame(() => { const b = pre.closest('.sheet-body'); if (b) b.scrollTop = b.scrollHeight; });
 }
 $('app-logs-copy').onclick = async () => {
@@ -1184,6 +1218,8 @@ window.pgAppEvent = (e) => {
     if (appsNow.shown === id && topScreen() === 'appview') { appHide(); slotNote('It stopped. Reload starts it again.', true); }
   } else if (e.kind === 'look') {                     // (0.0.37: its picture, for its slot)
     appLooked(id, e.src);
+  } else if (e.kind === 'step') {                     // (0.0.38: how far its start has got)
+    appStep(id, String(e.step || ''), String(e.text || ''));
   } else if (e.kind === 'dialog') {
     appDialog(e);
   } else if (e.kind === 'note') {                     // (0.0.31: Android, its own process didn't work: it runs in PocketGod's)
@@ -1699,7 +1735,9 @@ async function appInstall(id) {
   if (!sent.length) return { ok: false, text: `Nothing to put in place: send its files to ${from}/ first (phone_app_install does).` };
   const next = await appRead(id, from);
   const was = appsNow.loaded.has(id);
-  if (was) appUnload(id, true);
+  const seen = was && appsNow.shown === id && topScreen() === 'appview';
+  if (was) appUnload(id, true, true);                  // (0.0.38: its screen stays, and it starts again there)
+  if (seen) slotNote('Opening again\u2026', false);
   let aside = '', label = '', old = 0;
   if ((await phoneFiles('stat', { path: `Apps/${id}` })).ok) {
     const prev = await appRead(id);
@@ -1734,7 +1772,9 @@ async function appInstall(id) {
   if (was) {
     const r = await appLoad(id);
     text += r.ok ? '\nIt was running, and runs again from its new files.' : `\nIt was running, but didn't start again: ${r.text}`;
-    if (r.ok && appsNow.shown === id && topScreen() === 'appview') { appEvent(id, 'show'); appsMoved(); }
+    if (appsNow.shown === id && topScreen() === 'appview') {
+      if (r.ok) { appEvent(id, 'show'); appsMoved(); } else slotNote(r.text, true, r.again ? id : null);
+    }
   }
   return { ok: true, text };
 }

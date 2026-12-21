@@ -34,6 +34,7 @@ never read: `fence.md`), `phone.py` (the phone's files: `phone-files.md`), `setu
 | `/e/<agent>/<path>` | Any agent PocketGod started in the fence, through its relay (`fence.md`) |
 | `GET /agents` (0.0.18) | What the phone may change of each agent (below, What each agent may do): `{"agents": [{"id", "name", "own", "now", "settings": [{"id", "kind", "name", "about", "value", "default", "changed", and "picks" or "switches"}]}]}`, its own agent first (`id` `harness`). `now`: `in_use`; `waiting`, a fenced agent the phone changed, until it is idle; `next_start`, one not running; `next_answer`, its own agent |
 | `POST /agents/<id> {"setting", "value"}`, or `{"reset": true}` (0.0.18) | One change, kept in `agents.json` (below), or all of that agent's taken away: `{"agent": ...}` as `GET /agents` lists it. A value it can't take: `400 bad_value`, nothing kept; no such agent or setting: `404`. The window says each change |
+| `POST /phone/logs {"lines": [{"source", "day", "text"}]}` (0.0.38) | The phone's logs, kept in its logs folder (below, The phone's logs): each line put at the end of `phone/<source>/<day>.log`. `source` is `pocketgod` (PocketGod's own lines) or `app-<id>` (a plugin's log); `day` is `yyyy-mm-dd`; a line with any other is kept nowhere. 400 lines a time at most (more: `400 bad_logs`); answered `{"kept": n}`. A PocketGod older than 0.0.38 answers 404, and the phone sends it no more |
 | `GET /phone/next`, `POST /phone/answer {"id", "ok", "text"}` | The phone takes the agents' requests for it, one at a time (held 25 s when there is none), and answers (`phone-files.md`); since 0.0.25 each carries who asks (`agent`, `agent_id`) and its levels there (`level`, `levels`) |
 | `POST /phone-tools/call {"tool", "args"}` | (a tools key, `X-PocketGod-Tools-Key`, not the phone's: since 0.0.25 one for each agent in the fence, so the key says which agent asks) agents in the fence ask for the phone's files, its shell and the phone itself, as far as each may (`phone-files.md`): the phone's answer comes back; one it may not use is refused here (`403`, its words saying where to change it) |
 
@@ -78,6 +79,22 @@ None of it is in a build, so a new one, its setup and its `play.cmd` take it as 
 agent go on from one version to the next. A fenced agent keeps its own chats in its home in the work folder, which
 its recipe names, and which the fence fills with its files at each start and never empties.
 `check_chats_kept_0_0_18.py` holds each release to it (`app.md`, In 0.0.19).
+
+## The phone's logs (0.0.38)
+
+What the phone sends to `POST /phone/logs` is kept in PocketGod's logs folder: `POCKET_GOD_LOGS` when set; else, when
+its own folder is `runtime/state/pocket-god` (a workspace that keeps its tools' state there), `runtime/logs/pocket-god`
+beside it; else `logs` in its own folder (`serve.py`: `logs_folder`). Under `phone/`:
+
+- `phone/pocketgod/<yyyy-mm-dd>.log`: PocketGod's own lines. Each start of its page begins with
+  `--- PocketGod 0.0.38 started on an iPhone` (or `on Android`), then what `guard.js` logs as it starts and later
+  (`09:41:07.512 INFO  guard running: ...`, `ERROR` for what went wrong).
+- `phone/app-<id>/<yyyy-mm-dd>.log`: each plugin's log as the phone writes it in its folder (`apps.md`, Its logs),
+  with how far each of its starts got: `09:41:12.220 INFO  (PocketGod) its page served: index.html, 41570 bytes,
+  PocketGod's script in it`.
+
+The day is the phone's. Lines are only ever added: nothing here takes any out, and a file of one day stops at 20 MB,
+with a line to say so (the rest is on the phone). Old days stay until you move them.
 
 ## The window
 
@@ -240,6 +257,6 @@ the next time the phone reads it); asked again before a start, which a missing o
 
 ## For a test
 
-`POCKET_GOD_STATE` (its folder), `POCKET_GOD_PHONE_PORT` (the door's port),
+`POCKET_GOD_STATE` (its folder), `POCKET_GOD_PHONE_PORT` (the door's port), `POCKET_GOD_LOGS` (its logs folder, 0.0.38),
 `POCKET_GOD_TEST_COMMANDS=1` (away from Windows: its own agent's commands run unlocked, for its checks),
 `POCKET_GOD_FENCE=stand-in` (away from Windows: the fence's stand-in, `fence.md`).

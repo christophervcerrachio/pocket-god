@@ -2,6 +2,17 @@
 
 Each version: what changed for you. Installing and updating: the [README](README.md).
 
+## 0.0.38
+
+- **A plugin that doesn't start says why.** Its screen stays, saying how far its start got, with Try again and its
+  logs. Before, it went back to the Apps list after 15 seconds, saying nothing. [More](docs/apps.md)
+- **The phone's logs on your computer.** Each plugin's log, and PocketGod's own lines, are kept in PocketGod's logs
+  folder on your computer too, so a problem on the phone can be looked into there. [More](docs/pc-side.md)
+- **The launch picture plays once.** It plays when PocketGod starts afresh. After a pairing code is scanned, or when
+  you come back to PocketGod from the app switcher, it shows still. [More](docs/app.md)
+- **Reload keeps a plugin open.** A plugin's Reload button, and a new version put in while it runs, start it again in
+  its own screen. Before, both went back to the Apps list. [More](docs/apps.md)
+
 ## 0.0.37
 
 - **A plugin's place no longer goes dark as screens slide.** When you open a plugin's info, or go back to the plugin,
