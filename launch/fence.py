@@ -12,7 +12,7 @@ It reads as you do, everything you may read, but what you said agents never read
 PocketGod's keys are, no read up; PocketGod never opens, reads, lists or copies one: limits.py), with one rule of
 Windows': at low trust nothing opens whose permissions name an app-sandbox SID without ALL APPLICATION PACKAGES (another app's entry on a folder; the old fence's, 0.0.6 to
 0.0.12, on everything it was let read: taken off once, by PocketGod and, where only an administrator may, by
-fence-admin.cmd). Found on the owner's PC with a probe, round by round, before it was built (docs/fence.md).
+fence-admin.cmd). Found with a probe, round by round, on the PC it was first made on (docs/fence.md).
 
 At each start, the proof (fenced.py proof), from inside: a file in each place outside the work folder must be refused
 (LocalLow, temp, the drives, your folders, ...); changing, deleting and renaming files of yours must be refused, and
@@ -181,7 +181,8 @@ class Fenced:
 class Win:
     """Windows' calls for the fence (ctypes): its token, a program started with it in a job of its own (ended with
     everything it started when it is killed or PocketGod closes), its input, output and errors on pipes; a SID let
-    into a folder, and a label on a file or folder. Each call as the probe made it on the owner's PC, where it held."""
+    into a folder, and a label on a file or folder. Each call as the probe made it on the first PC it ran on, where
+    it held."""
 
     def __init__(self):
         import ctypes
@@ -420,11 +421,17 @@ class Win:
 
     def make_drive(self, letter, folder):
         """letter made a drive for folder, as subst makes one (DefineDosDeviceW): for this sign-in, seen by your
-        programs and the fence's alike (the fence's token keeps your sign-in), gone when you sign out. No
-        administrator needed."""
+        programs and the fence's alike (the fence's token keeps your sign-in), until PocketGod closes
+        (end_drive) or you sign out. No administrator needed."""
         if not self.k32.DefineDosDeviceW(0, letter, folder):
             raise OSError(f'Windows would not make it a drive for {folder} '
                           f'({self.drive_why(self.ct.get_last_error())})')
+
+    def end_drive(self, letter, folder):
+        """letter no longer a drive for folder, as subst /D ends one: only that definition, exactly (flags 2, remove,
+        and 4, exact match), so a letter that has become something else since is never touched."""
+        if not self.k32.DefineDosDeviceW(2 | 4, letter, folder):
+            raise OSError(f'Windows would not take it off ({self.drive_why(self.ct.get_last_error())})')
 
     @staticmethod
     def drive_why(err):
@@ -623,6 +630,10 @@ class StandIn:
     def make_drive(self, letter, folder):
         self.drives[letter] = '\\??\\' + folder
 
+    def end_drive(self, letter, folder):
+        if self.drives.get(letter) == '\\??\\' + folder:
+            del self.drives[letter]
+
     def grant(self, path, sid, mask=MODIFY, inherit=3):
         pass
 
@@ -687,6 +698,9 @@ class Fence:
         self.memory = os.path.join(folder, 'fence.json')
         self.roomed = {}                         # (agent id -> what room() did for it, once per setup of the fence)
         self.drives = {}                         # (letter -> what give_drives found or did for it, for this run)
+        self.ours = {}                           # (letter -> its folder: the drives taken off when PocketGod closes)
+        self.drive_lock = threading.Lock()
+        self.closing = False                     # (closing: no letter is made any more)
 
     # ---- what it is now
 
@@ -1512,7 +1526,13 @@ class Fence:
         left as it is; one that is anything else is left as it is too, and that agent still starts: said why. Not a
         folder that is, or holds, a path agents never read, or PocketGod's own folder. The window says each when it
         changes, naming the letter once ("<agent>: L: not made: <why>", 0.0.23); /status has them all
-        (state()["drives"]), each why without its letter."""
+        (state()["drives"]), each why without its letter. A letter that is a drive for its folder, whoever made it (a
+        PocketGod that was ended at once leaves its own), is taken off when PocketGod closes (end_drives, 0.0.41)."""
+        with self.drive_lock:
+            if not self.closing:
+                self.make_drives(spec)
+
+    def make_drives(self, spec):
         lim = self.limits(self.c)
         for letter, folder in (spec.get('drives') or {}).items():
             was = self.drives.get(letter) or {}
@@ -1540,15 +1560,33 @@ class Fence:
             if off:
                 d.update(state='off', why=off)
             self.drives[letter] = d
+            if d['state'] != 'off':
+                self.ours[letter] = folder
             if d == was:
                 continue
             if d['state'] == 'made':
-                self.say(f'  {spec["name"]}: {letter} is now a drive for {folder}, until you sign out (programs '
-                         'started from it run in the fence; by their long path some stop as they start).')
+                self.say(f'  {spec["name"]}: {letter} is now a drive for {folder}, until PocketGod closes '
+                         '(programs started from it run in the fence; by their long path some stop as they start).')
             elif d['state'] == 'there':
-                self.say(f'  {spec["name"]}: {letter} is a drive for {folder} already: kept.')
+                self.say(f'  {spec["name"]}: {letter} is a drive for {folder} already: kept until PocketGod '
+                         'closes.')
             else:
                 self.say(f'  {spec["name"]}: {letter} not made: {off}.')
+
+    def end_drives(self):
+        """As PocketGod closes: each drive letter of its agents' that is a drive for its folder is taken off (0.0.41), so
+        the letters are there only while PocketGod runs. One that is anything else by now is left as it is. Quick, and
+        safe to call twice: Windows gives a closing window a few seconds."""
+        with self.drive_lock:
+            self.closing = True
+            for letter, folder in list(self.ours.items()):
+                try:
+                    now = self.os.drive(letter)
+                    if self.drive_for(now, folder):
+                        self.os.end_drive(letter, now[4:])       # (the folder as Windows has it: it must match exactly)
+                    del self.ours[letter]
+                except OSError as e:
+                    self.say(f'  {letter} is still a drive for {folder}: {e}. To take it off: subst {letter} /D')
 
     @staticmethod
     def drive_for(now, folder):

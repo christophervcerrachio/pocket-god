@@ -51,6 +51,7 @@ any agent (on the computer)         PocketGod (serve.py)            the page (on
 | `phone_open` (0.0.25) | `path` (a file in PocketGod's folder) or `url` (a link) | A file: the share list is open (the user picks the app); a link: opened. An app's install link is refused: an app goes to the phone as a file and is opened this way |
 | `phone_apps` (0.0.30) | (none) | The apps PocketGod houses (id, name, version, running or open, about, actions, last error) and what an app is made of. `apps.md` |
 | `phone_app` (0.0.30) | `id`, `action`: `open`, `reload`, `unload`, `remove` | What was done |
+| `phone_app_play` (0.0.41, done by the computer) | `from`: the plugin's folder in the work folder; `steps`, or `play`, a kept play's name or `all`; `like`, `size`, `answers`, `excuse`; `result` | The plugin played in a browser on the computer, no phone needed: its pictures, and the faults measured in them (`apps.md`, Played on the computer first) |
 | `phone_app_install` (0.0.30, done by the computer) | `from`: a folder on the computer; `id` (left out: the folder's name) | The app in place in `Apps/<id>/`, what it was before in the Trash as one folder, its data and logs kept |
 | `phone_app_look` (0.0.30) | `id`, `picture` | What it shows, as lines, those to tap or type in numbered; with `picture`, where its picture is on the computer |
 | `phone_app_do` (0.0.30) | `id`, `actions` (taps, typing, keys, choices, scrolling, waiting, its actions, JavaScript) | What each did, what it shows now, what it logged meanwhile |
@@ -82,7 +83,7 @@ whatever its recipe declares; the computer keeps them in `agents.json`, and chan
 | Notifications | `phone_notify` (`notify`) | On |
 | Opening links and files | `phone_open` (and `open` in its shell) | Ask |
 | Crash reports (0.0.28) | `phone_crashes` (`crashes`) | Ask |
-| Apps (0.0.30) | `phone_apps`, `phone_app`, `phone_app_install`, `phone_app_look`, `phone_app_do`, `phone_app_logs`, and writing in `Apps/` (with Ask, a yes holds ten minutes for that app) | On |
+| Apps (0.0.30) | `phone_apps`, `phone_app`, `phone_app_play`, `phone_app_install`, `phone_app_look`, `phone_app_do`, `phone_app_logs`, and writing in `Apps/` (with Ask, a yes holds ten minutes for that app) | On |
 
 - **Off** is refused by the door before the phone hears of it ("\<agent> may not use the phone's location: it is off for
   it on the phone (PocketGod's Settings > Agents > \<agent> > On this phone)."), `phone.Phone.call`.

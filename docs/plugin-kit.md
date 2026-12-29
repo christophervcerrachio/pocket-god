@@ -103,8 +103,8 @@ A tap on a `[data-kit="again"]` button (in `state`'s body) asks again.
 
 ### The rules for words (0.0.36)
 
-The owner's, for PocketGod and every plugin (20 Dec 2026): every title fit for what it heads, and the small text under
-anything one or two sentences at most.
+For PocketGod and every plugin: every title fit for what it heads, and the small text under anything one or two
+sentences at most.
 
 - **A title names what is there**, in a few words: 6 at most (a sheet's one question, ending in ?, 8), never a
   sentence (no full stop at its end, no colon or semicolon in it). The headline's title is the view's name ("Radios

@@ -94,7 +94,8 @@ Until then, `phone_crashes` and `crashes` in the terminal say this step is missi
 2. `javac` (a JDK): `android/java/` against an `android.jar` (Android 6 or newer: the app asks nothing newer of it at
    build time; what newer phones add, it reaches by its number or by name), as Java 8 classes. `android/stubs/`
    holds classes only to build against (`RenderProcessGoneDetail`), never put in the app.
-3. `d8` (or `dx`): the classes into `classes.dex`, added to the .apk.
+3. `d8` (or `dx`): the classes, in one archive (`classes.jar`: a name each is too long a line for Windows), into
+   `classes.dex`, added to the .apk.
 4. `zipalign`, then `apksigner`: signed (v1 and v3) with the project's key, and verified.
 
 The version: `versionName` from `package.json`, `versionCode` from it as `a*10000 + b*100 + c` (0.0.7 is 7), so each

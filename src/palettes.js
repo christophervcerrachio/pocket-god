@@ -3,7 +3,7 @@
  * PocketGod's palettes. Each is a world of its own and colours the whole app: the scene (`world`: its sky, its floor,
  * its ring and the ring's heart, their shapes, materials and colours, and its particles: scene.js says each kind) and
  * the interface over it (the glass and the panes, the words, the tint for what can be tapped, your messages' bubbles),
- * in light mode and in dark, as the phone is set. The scene is always by night (the owner's choice: "i like night").
+ * in light mode and in dark, as the phone is set. The scene is always by night.
  * One is chosen in Settings, Colors, and kept on the phone (pg.palette).
  *
  * This runs in the page's head, before anything is drawn, so the app never shows other colours first: the chosen one's

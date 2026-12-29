@@ -50,7 +50,7 @@ every harness on the computer, when there is such a file.
 | `search_files` | files | Text in the files under a folder, any case; `pattern` | skips `.git`, `node_modules`, `__pycache__` and files over 2 MB; the first 100 lines found |
 | `write_file` | write | Makes or replaces a text file, only inside the write folder; a path without a folder goes there | a link that leads out is refused |
 | `read_skill` | skills | One of your skills, its `SKILL.md`, by name | 100 kB |
-| `fetch_url` | web | A web page (http or https) as text, scripts and styles left out | 20 s, 100 kB |
+| `fetch_url` | web | A web page (http or https) as text, scripts and styles left out; the internet alone (0.0.41): this computer's own addresses, its network's and the tailnet's are refused before anything is sent, after each redirect too, and it goes straight to the site, never through a proxy (`outside`, `connect_out_there`) | 20 s, 100 kB |
 | `run_command` | commands | A command (Windows: `cmd /c`), started in the write folder, under the lock (below), or in the fence | 120 s; the last 20 kB of what it printed |
 | `phone_list_files` | phone | A folder on the phone you let agents read; `""` for those folders themselves | the phone answers while PocketGod is open on it (`phone-files.md`) |
 | `phone_read_file` | phone | A file on the phone, as text (else what it is) | 200 kB |

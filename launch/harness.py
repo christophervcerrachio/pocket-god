@@ -31,6 +31,7 @@ Chats are kept in its folder (harness/), one file each. Standard library only.
 
 import html
 import http.client
+import ipaddress
 import json
 import os
 import re
@@ -38,6 +39,8 @@ import subprocess
 import sys
 import threading
 import time
+import socket
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -390,6 +393,82 @@ class Run:
             self.cond.notify_all()
 
 
+NAT64 = ipaddress.ip_network('64:ff9b::/96')
+
+
+def outside(ip):
+    """(0.0.41) Whether an address is out on the internet: not this computer's own (127.0.0.1, ::1, 0.0.0.0), not its
+    network's (10.x, 172.16-31.x, 192.168.x, link-local 169.254.x and fe80::), not the tailnet's (100.64.0.0/10,
+    fd7a:115c:a1e0::/48), nor any other kept off the internet; an IPv4 address inside an IPv6 one counts as itself."""
+    ip = ipaddress.ip_address(str(ip).split('%')[0])
+    if ip.version == 6 and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    elif ip.version == 6 and ip in NAT64:
+        ip = ipaddress.ip_address(int(ip) & 0xFFFFFFFF)
+    return ip.is_global
+
+
+def connect_out_there(address, timeout=socket._GLOBAL_DEFAULT_TIMEOUT, source_address=None, *rest, **more):
+    """(0.0.41) A connection for fetch_url: every address the name has is looked up once and must be out on the
+    internet (outside()); then it connects to one of those same addresses, so a second look-up can't send it here."""
+    host, port = address[0], address[1]
+    found = socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM)
+    for *_, where in found:
+        if not outside(where[0]):
+            raise PermissionError(f'{host} is on this computer, its own network or the tailnet ({where[0]}): '
+                                  'fetch_url reads the internet alone')
+    err = None
+    for family, kind, proto, _, where in found:
+        sock = socket.socket(family, kind, proto)
+        try:
+            if timeout is not socket._GLOBAL_DEFAULT_TIMEOUT:
+                sock.settimeout(timeout)
+            if source_address:
+                sock.bind(source_address)
+            sock.connect(where)
+            return sock
+        except OSError as e:
+            err = e
+            sock.close()
+    raise err or OSError(f'{host}: no address to connect to')
+
+
+class OutThere(http.client.HTTPConnection):
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self._create_connection = connect_out_there
+
+
+class OutThereTLS(http.client.HTTPSConnection):
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self._create_connection = connect_out_there
+
+
+class OutThereHTTP(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(OutThere, req)
+
+
+class OutThereHTTPS(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(OutThereTLS, req, context=self._context)
+
+
+def out_there_opener():
+    """(0.0.41) fetch_url's opener: http and https alone, straight to the site (no proxy), each redirect opened the
+    same way, so a page out there that sends it to this computer's own is refused like the first address."""
+    o = urllib.request.OpenerDirector()
+    for handler in (urllib.request.UnknownHandler(), urllib.request.HTTPDefaultErrorHandler(),
+                    urllib.request.HTTPRedirectHandler(), urllib.request.HTTPErrorProcessor(), OutThereHTTP(),
+                    OutThereHTTPS()):
+        o.add_handler(handler)
+    return o
+
+
+OUT_THERE = out_there_opener()
+
+
 class Harness:
     def __init__(self, desk, say):
         self.desk, self.say = desk, say
@@ -687,7 +766,8 @@ class Harness:
                          'phone_record, phone_notify, phone_open and phone_crashes (its crash reports) use the phone '
                          'itself, within what the user allows there (some ask them first). PocketGod also houses apps '
                          'there (web apps, each a folder in Apps): phone_apps says what an app is made of and lists '
-                         'them; you make one by writing its files there, or from a folder here with phone_app_install; '
+                         'them; you make one by writing its files there, or from a folder here with phone_app_install, '
+                         'once you have played it here with phone_app_play and looked at its pictures; '
                          'phone_app opens, reloads, unloads or removes one; phone_app_look reads its screen (and a '
                          'picture of it), phone_app_do taps, types and runs JavaScript in it, phone_app_logs reads '
                          'what it logged. An app has all PocketGod has (window.pocketgod: every phone tool, the '
@@ -968,8 +1048,13 @@ class Harness:
                 if not url.startswith(('http://', 'https://')):
                     return False, 'Only http and https addresses.'
                 req = urllib.request.Request(url, headers={'User-Agent': 'PocketGod'})
-                with urllib.request.urlopen(req, timeout=20) as r:
-                    return True, page_text(r.read(MAX_READ * 3), r.headers.get('Content-Type'))[:MAX_READ]
+                try:
+                    with OUT_THERE.open(req, timeout=20) as r:       # (the internet alone, each redirect too: 0.0.41)
+                        return True, page_text(r.read(MAX_READ * 3), r.headers.get('Content-Type'))[:MAX_READ]
+                except urllib.error.URLError as e:
+                    if isinstance(e.reason, PermissionError):
+                        raise e.reason
+                    raise
             return False, f'There is no tool {name}.'
         except PermissionError as e:
             return False, f'Refused: {e}'

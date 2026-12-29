@@ -25,7 +25,7 @@ import time
 TOOLS = ('phone_list_files', 'phone_read_file', 'phone_write_file', 'phone_send_file', 'phone_shell', 'phone_location',
          'phone_sensors', 'phone_network', 'phone_bluetooth', 'phone_traffic', 'phone_nfc', 'phone_fetch', 'phone_photo', 'phone_record',
          'phone_notify', 'phone_open', 'phone_crashes', 'phone_apps', 'phone_app', 'phone_app_look', 'phone_app_do',
-         'phone_app_logs')
+         'phone_app_logs', 'phone_app_play')
 LEVELS = ('off', 'ask', 'on')
 # What agents may use on the phone (0.0.25), each Off, Ask (the phone asks the user each time) or On, for each agent:
 # its name on the phone, its default, and the levels it can be (a photo is always taken by the user: Off or Ask).
@@ -52,13 +52,15 @@ TOOL_ITEM = {'phone_list_files': 'files', 'phone_read_file': 'files', 'phone_wri
              'phone_nfc': 'nfc',
              'phone_fetch': 'web', 'phone_photo': 'camera', 'phone_record': 'microphone',
              'phone_notify': 'notifications', 'phone_open': 'open', 'phone_crashes': 'crashes', 'phone_apps': 'apps',
-             'phone_app': 'apps', 'phone_app_look': 'apps', 'phone_app_do': 'apps', 'phone_app_logs': 'apps'}
+             'phone_app': 'apps', 'phone_app_look': 'apps', 'phone_app_do': 'apps', 'phone_app_logs': 'apps',
+             'phone_app_play': 'apps'}
 # How long a request may wait for the phone's answer (seconds); one the phone asks the user about first, ASK_WAIT more
 # (the phone waits 60 s for an answer there).
 WAITS = {'phone_shell': 150, 'phone_location': 60, 'phone_sensors': 30, 'phone_network': 40, 'phone_bluetooth': 70, 'phone_traffic': 80,
          'phone_nfc': 100, 'phone_fetch': 150, 'phone_photo': 300,
          'phone_record': 300, 'phone_notify': 30, 'phone_open': 60, 'phone_crashes': 40, 'phone_apps': 60,
-         'phone_app': 120, 'phone_app_look': 120, 'phone_app_do': 120, 'phone_app_logs': 40}
+         'phone_app': 120, 'phone_app_look': 120, 'phone_app_do': 120, 'phone_app_logs': 40,
+         'phone_app_play': 200}
 ASK_WAIT = 90
 # The tools 0.0.25 and 0.0.26 add, as agents are told of them (harness.py and fenced.py list them so): what each does,
 # and its arguments ('?': may be left out).
@@ -166,6 +168,25 @@ TOOL_INFO = {
         "most); what the app was made of before goes to PocketGod's Trash on the phone, what it kept (data/) and its "
         'logs (logs/) stay. A running app starts again from its new files. A plugin made on PocketGod\'s plugin kit (its '
         'kit/ folder, docs/plugin-kit.md) gets this PocketGod\'s own kit in kit/.', {'from': 'string', 'id': 'string?'}),
+    'phone_app_play': (
+        "Play a plugin on this computer, before it goes to the phone (0.0.41): it opens in a real browser at a phone's "
+        "size, out of sight, with a stand-in for the phone, is played by touch, and comes back as pictures (each, and "
+        'all on a sheet), with the faults measured (cut off, lying over one another, nothing drawn, nothing changed, '
+        'errors) and what differs from that play\'s last run. phone_app_install refuses files that were not played, or '
+        'whose plays had a fault. from: the folder with its app.json (in the work folder). play: "all" plays every play '
+        'the plugin keeps; a name plays that one; a name with steps keeps them (plays/<name>.json) and plays them. '
+        'steps, in order: {"look": "what should be on the screen"} takes a picture (24 at most; one after each thing to '
+        'see); {"tap": t}; {"hold": t, "ms": 800}; {"press": t, "thumb": "left"} keeps a thumb down until {"release": '
+        '"left"} or {"release": "all"}; {"drag": t, "to": {"dx": 100, "dy": 0}, "ms": 400}; {"type": "words", "into": '
+        't}; {"turn": "right" | "left" | "upright"} turns the phone; {"wait": ms}; {"call": "action", "args": {}}; '
+        '{"js": "..."}, either with "is": <value>, a fault when it gives anything else; {"reload": true} (closed and opened again, what it kept still there); {"explore": 12} presses '
+        'every control it finds from there, by itself, a picture of what each opens. t: the words on it, a number from '
+        'the last look, a CSS selector, or {"x", "y"} in points as the picture shows them. like: what it should be like '
+        '("a chess clock"). size: iphone (left out), android or small. answers: what the phone would give, {"location": '
+        '{...}}; without it the phone says no. excuse: {"a fault\'s words": "why it is meant so"}. A long play goes on by '
+        'itself: ask for it with {"result": true}. 240 s and 80 steps at most in one.',
+        {'from': 'string', 'play': 'string?', 'steps': 'array?', 'like': 'string?', 'size': 'string?',
+         'answers': 'object?', 'excuse': 'object?', 'result': 'boolean?'}),
     'phone_app_look': (
         "What one of the apps PocketGod houses shows now (it is started, out of sight, when it isn't running): its "
         'title and size, then each thing on its screen as a line (headings, text, pictures), the ones that can be '
@@ -245,7 +266,7 @@ def app_id_of(given, folder):
     return ident if APP_ID.match(ident or '') else None
 
 
-def install(call, folder, given_id=None, readable=None, stop=None):
+def install(call, folder, given_id=None, readable=None, stop=None, played=True):
     """(ok, text): phone_app_install. The app in folder (on this computer) sent to the phone as Apps/<id>/, through
     call(tool, args) (Phone.call, or the door): what was waiting from an earlier try let go, each file sent to
     Apps/.incoming/<id>/ (as phone_send_file sends one), then put in place there by the phone (phone_app install).
@@ -285,6 +306,10 @@ def install(call, folder, given_id=None, readable=None, stop=None):
                                                                     'its id until it has one.)')
     if kitted:
         note += '\n(PocketGod\'s plugin kit went with it, in kit/: this PocketGod\'s own.)'
+    if played:                                       # (0.0.41: agents' plugins go to the phone once played: play.py)
+        ok, text = call('phone_app_play', {'from': folder, 'played': True})
+        if not ok:
+            return False, text
     ok, text = call('phone_app', {'id': ident, 'action': 'begin'})
     if not ok:
         return False, text
@@ -367,7 +392,7 @@ def seed(call, folder, now=None, install_id=None):
         else:
             update = True                           # (new here, or an install of PocketGod it was never put on)
         if update:
-            ok, text = install(call, src, ident)
+            ok, text = install(call, src, ident, played=False)
             out.append((ident, ok, text))
             if not ok:
                 continue
@@ -429,6 +454,7 @@ class Phone:
         self.waiting = {}             # id -> {'done': Event, 'answer': (ok, text)}
         self.count = 0
         self.seen = 0.0               # when the app last asked for work
+        self.player = None            # (play.py's Player, 0.0.41: phone_app_play, done on this computer)
 
     def open_now(self):
         return time.time() - self.seen < SEEN_FOR
@@ -444,6 +470,8 @@ class Phone:
         level = levels[item]
         if level == 'off':
             return False, off_text(who.get('name'), item)
+        if tool == 'phone_app_play':
+            return self.player.play(args or {}) if self.player else (False, 'Nothing can be played here.')
         if not self.open_now():
             return False, ("PocketGod isn't open on the user's phone right now, so the phone can't be reached. Say so, "
                            'and go on without it.')

@@ -83,10 +83,10 @@ inside loads it (`PYTHONPATH`), `fenced.py` the same itself (by its path), so th
 
 Agents that run their Python isolated (`-I`) never load it by themselves: their recipe gives each a plugin of its own
 that loads it, from beside PocketGod's `fenced.py` (whose path is filled into the plugin at each start: agents'
-launchers may set a `PYTHONPATH` of their own, as one on the owner's PC does), else from the folder `PYTHONPATH` names
-(`setup.md`, recipes). And at each agent's start (`Fence.room`), a folder in the work folder that Python had already
-made private there is given the work folder's permissions again, the window says which (links, junctions and paths
-agents never read are left alone, unopened), and what Windows refuses is said with its reason.
+launchers may set a `PYTHONPATH` of their own, as one on the PC it was built on does), else from the folder `PYTHONPATH`
+names (`setup.md`, recipes). And at each agent's start (`Fence.room`), a folder in the work folder that Python had
+already made private there is given the work folder's permissions again, the window says which (links, junctions and
+paths agents never read are left alone, unopened), and what Windows refuses is said with its reason.
 
 **A shell inside** (0.0.16). Git's bash (and every program of Git's that uses its runtime, MSYS2) can't start inside:
 its runtime makes the pipe it signals through with permissions naming your account, the administrators and SYSTEM alone,
@@ -97,15 +97,15 @@ such pipe. A recipe of its own fetches it once, with your yes, checked against i
 name it as its bash (`<<tool:busybox>>`: `setup.md`).
 
 Agents' command tools may write lines of their own around every command in words of bash's that BusyBox's shell lacks:
-on the owner's PC every command ended `builtin: not found` (126). Each such agent's plugin then has its tool write them
-in words both shells know, when its shell is BusyBox: `builtin` a function that runs what it is given, `${!PREFIX*}` the
-names `set` lists, no pipeline statuses (`PIPESTATUS`, an array), paths as `C:/...` (BusyBox reads `/c/...` as a folder
-on the current drive), no `declare -F`, `alias -p` or `shopt`, and a search pattern's backslashes as they are. And
-`mkdir -p`: BusyBox's makes every folder of the path in turn from the drive's root, and the fence can't open some
-folders above the work folder (the home folder, `Downloads`: the rule below), so Windows answers "Permission denied" for
-one that is there; a function makes only the folders missing, walking up to the nearest that is there. What a command
-itself says is left as it is (its own `mkdir -p` is the function's too), and its answers are bash's: a word, a pipeline,
-the folder kept from one command to the next, an export kept, quotes, an exit status.
+on the PC it was built on every command ended `builtin: not found` (126). Each such agent's plugin then has its tool
+write them in words both shells know, when its shell is BusyBox: `builtin` a function that runs what it is given,
+`${!PREFIX*}` the names `set` lists, no pipeline statuses (`PIPESTATUS`, an array), paths as `C:/...` (BusyBox reads
+`/c/...` as a folder on the current drive), no `declare -F`, `alias -p` or `shopt`, and a search pattern's backslashes
+as they are. And `mkdir -p`: BusyBox's makes every folder of the path in turn from the drive's root, and the fence can't
+open some folders above the work folder (the home folder, `Downloads`: the rule below), so Windows answers "Permission
+denied" for one that is there; a function makes only the folders missing, walking up to the nearest that is there. What
+a command itself says is left as it is (its own `mkdir -p` is the function's too), and its answers are bash's: a word, a
+pipeline, the folder kept from one command to the next, an export kept, quotes, an exit status.
 
 ## One rule of Windows' for low trust
 
@@ -190,11 +190,17 @@ in the work folder or anywhere else, open as before.
 
 PocketGod makes the letter itself (0.0.22), from each agent's `drives` (below, "What agents need beyond the work
 folder"): before it starts that agent, each letter is made a drive for its folder as `subst` makes one
-(`DefineDosDeviceW`), for your sign-in, with no administrator; it lasts until you sign out, and programs in the fence
-see it as soon as it is made, the fence's token keeping your sign-in. Agents are told the letters with their folders
+(`DefineDosDeviceW`), for your sign-in, with no administrator; it lasts until PocketGod closes, and programs in the
+fence see it as soon as it is made, the fence's token keeping your sign-in. Agents are told the letters with their folders
 (below, "What agents are told about their folders"), and to start the programs kept there from the letter, never by
 the long path. A program started by name is found on the `PATH`, so a `PATH` set inside the fence puts the letter's
 folder (`L:\bin`) before any other that holds it.
+
+The letters are there only while PocketGod runs (0.0.41; before, until you signed out). As it closes (its window closed,
+Ctrl+C, signing out), each letter that is still a drive for its folder is taken off, as `subst /D` does, whoever made
+it; one that is anything else by then is left as it is (`Fence.end_drives`, `serve.py`'s `when_closed`). A PocketGod
+ended at once (Task Manager) can't: its letter stays until the next one closes, you sign out, or you type
+`subst L: /D`.
 
 For a program no agent's settings name, the same letter by hand, at your own trust level, not as administrator (a
 letter made as administrator is seen only by programs run as administrator):
@@ -388,7 +394,7 @@ it before that agent starts (`Fence.room`):
 | `links` | `{"<a path in the work folder>": "<a folder>"}`: a junction there to that folder (`mklink /J`, no administrator needed), made at each start when it isn't there. Programs inside read through it as they read the folder itself, and change nothing there that `writes` doesn't name. A place that holds something else, or a folder that isn't there, keeps it off, said why |
 | `reads` | `["<a folder it runs from>", ...]`: each folder there (it too, down to 3 levels, links not followed) whose permissions are its own and name no one a fenced program reads as is given your own read and run rights, `icacls "<folder>" /grant *<your SID>:(OI)(CI)RX`. You could read it already, as its owner: no one new gets anything |
 | `writes` | `["<a full path>", ...]`, with `*` and `?` as patterns: each path they match is let in to the fence's SID (modify: a folder with what is in it, a file alone) and labelled low. PocketGod's folder, and any folder holding it or the work folder, are refused, said so; a path in the work folder needs nothing. The window lists them, `/status` has them (`fence.writes`), and the phone's fence sheet says how many |
-| `drives` | `{"<a drive letter>:": "<a folder>"}` (0.0.22): each letter made a drive for that folder as `subst` makes one (`DefineDosDeviceW`, for your sign-in, no administrator; gone when you sign out), so programs started from it have a path whose every folder the fence may list ("Programs that stop as they start", above). A letter that is a drive for that folder already is kept; one that is anything else (a disk, a network drive, a drive for another folder) is left as it is, and that agent still starts. Not a folder that is, or holds, a path agents never read, or PocketGod's own folder. The window says each once, when it changes, naming the letter once (0.0.23: `<name>: L: not made: it is already a drive for <another folder> on this computer (left as it is).`); `/status` has them all (`fence.drives`); agents are told them |
+| `drives` | `{"<a drive letter>:": "<a folder>"}` (0.0.22): each letter made a drive for that folder as `subst` makes one (`DefineDosDeviceW`, for your sign-in, no administrator; taken off when PocketGod closes, 0.0.41), so programs started from it have a path whose every folder the fence may list ("Programs that stop as they start", above). A letter that is a drive for that folder already is kept, and taken off at the end like the others; one that is anything else (a disk, a network drive, a drive for another folder) is left as it is, and that agent still starts. Not a folder that is, or holds, a path agents never read, or PocketGod's own folder. The window says each once, when it changes, naming the letter once (0.0.23: `<name>: L: not made: it is already a drive for <another folder> on this computer (left as it is).`); `/status` has them all (`fence.drives`); agents are told them |
 
 The links and drive letters are made at each start; the reads and writes once for each setup of the fence (each
 start of PocketGod, and `fence` typed in its window), so what appeared since (a new tool's folder, a new lease folder

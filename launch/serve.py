@@ -77,6 +77,7 @@ from models import Models                                                       
 from settings import Settings                                                        # noqa: E402
 from harness import Harness                                                          # noqa: E402
 from fence import Agent, Fence, FENCED                                               # noqa: E402
+import play                                                                          # noqa: E402
 import phone as phonefiles                                                           # noqa: E402
 from phone import Phone                                                              # noqa: E402
 from uploads import Uploads                                                          # noqa: E402
@@ -109,6 +110,14 @@ def where():
     return os.path.join(os.path.expanduser('~'), '.pocket-god')
 
 
+def ends_with(path, text):
+    """(0.0.41) Whether the file ends with text: its last bytes alone are read."""
+    data = text.encode('utf-8')
+    with open(path, 'rb') as f:
+        f.seek(max(0, os.path.getsize(path) - len(data)))
+        return f.read() == data
+
+
 def logs_folder(state):
     """(0.0.38) Where PocketGod keeps its logs on this computer: POCKET_GOD_LOGS when set; else, when its own folder is
     runtime\\state\\pocket-god (a workspace that keeps its tools' state there), runtime\\logs\\pocket-god beside it; else
@@ -124,6 +133,7 @@ def logs_folder(state):
 PHONE_LOG_SOURCE = re.compile(r'^(pocketgod|app-[a-z0-9][a-z0-9-]{0,39})$')
 PHONE_LOG_DAY = re.compile(r'^\d{4}-\d\d-\d\d$')
 PHONE_LOG_MOST = 20_000_000                     # (a day's log of one source, at most: past it, one line says so)
+PHONE_LOG_FULL = '(PocketGod: this day\'s log is at 20 MB; the rest of it is on the phone)\n'   # (that line: 0.0.41)
 
 
 def version():
@@ -162,6 +172,7 @@ class Desk:
         self.pair_misses = []                # (when wrong pairing codes came, the last 10 minutes)
         self.told = set()
         self.phone = Phone()
+        self.phone.player = play.Player(self.play_rules, self.folder, say)
         self.seed_tried = 0.0                # (0.0.34: when the plugins this install puts on the phone were last looked at)
         self.seed_install = None             # (0.0.39: the install of PocketGod on the phone they were looked at for)
         self.seeding = threading.Lock()
@@ -179,6 +190,11 @@ class Desk:
         f = self.settings.fence() or {}
         h = self.settings.harness() or {}
         return f.get('write') or h.get('write') or os.path.join(os.path.expanduser('~'), 'pocket-god-work')
+
+    def play_rules(self):
+        """(the work folder, what agents never read): where a plugin may be played from (play.py)."""
+        f = self.settings.fence() or {}
+        return self.work_folder(), limits.Limits(f.get('off_limits') or [])
 
     def own_ports(self):
         """The ports PocketGod itself, and what its settings already name, take: never looked at as found."""
@@ -610,7 +626,7 @@ class Desk:
         """(0.0.38) The phone's logs, kept here too: {lines: [{source, day, text}]}, each line put at the end of
         <logs>\\phone\\<source>\\<day>.log (source: pocketgod, PocketGod's own; app-<id>, an app's own log as the phone
         writes it in its folder). 400 lines a time at most; a day's file of one source stops at 20 MB, with a line to
-        say so. Nothing is ever taken out of them here."""
+        say so, written once (0.0.41: nothing goes in after it). Nothing is ever taken out of them here."""
         try:
             got = json.loads(body or b'{}')
         except ValueError:
@@ -635,11 +651,11 @@ class Desk:
                 try:
                     os.makedirs(folder, exist_ok=True)
                     size = os.path.getsize(path) if os.path.isfile(path) else 0
-                    if size >= PHONE_LOG_MOST:
-                        continue
+                    if size >= PHONE_LOG_MOST or (size and ends_with(path, PHONE_LOG_FULL)):
+                        continue                                   # (full, or its line already says so: 0.0.41)
                     text = '\n'.join(texts) + '\n'
                     if size + len(text.encode('utf-8')) > PHONE_LOG_MOST:
-                        text = '(PocketGod: this day\'s log is at 20 MB; the rest of it is on the phone)\n'
+                        text = PHONE_LOG_FULL
                     with open(path, 'a', encoding='utf-8', newline='\n') as f:
                         f.write(text)
                     kept += len(texts)
@@ -797,7 +813,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def end_headers(self):
         self.send_header('Cache-Control', 'no-store')
+        if self.body_left():                 # (0.0.41: an answer before its body was read closes the connection, so
+            self.send_header('Connection', 'close')     # what is left of the body is never read as a request)
+            self.close_connection = True
         super().end_headers()
+
+    def body_left(self):
+        """(0.0.41) Whether this request has a body, or some of one, not read yet: a length above 0 or chunked pieces,
+        and read_body (or the file's pieces, uploads.py) hasn't taken all of it."""
+        if getattr(self, 'body_done', True):
+            return False
+        length = (self.headers.get('Content-Length') or '').strip()
+        return length not in ('', '0') or 'chunked' in (self.headers.get('Transfer-Encoding') or '').lower()
+
+    def bad_length(self):
+        """(0.0.41) A request whose length can't be trusted: one that is no whole number (-1, "abc"), two of them, or a
+        length with chunked pieces. Asked of every request, before anything reads its body."""
+        lengths = self.headers.get_all('Content-Length') or []
+        chunked = 'chunked' in (self.headers.get('Transfer-Encoding') or '').lower()
+        return len(lengths) > 1 or bool(lengths and (chunked or not re.fullmatch(r'\d{1,12}', lengths[0].strip())))
 
     def log_message(self, format, *args):
         pass
@@ -812,9 +846,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def read_body(self):
-        n = int(self.headers.get('Content-Length') or 0)
+        n = int((self.headers.get('Content-Length') or '0').strip())    # (a whole number: route() lets no other in)
         if n > MAX_BODY:
-            return False
+            return False                            # (left unread: its answer closes the connection, end_headers)
+        if 'chunked' not in (self.headers.get('Transfer-Encoding') or '').lower():
+            self.body_done = True                   # (chunked pieces are read for a file alone, uploads.py)
         return self.rfile.read(n) if n else None
 
     def send_events(self, produce):
@@ -880,6 +916,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             conn.close()
 
     def route(self, method):
+        self.body_done = False
+        if self.bad_length():
+            return self.send_json(400, {'error': {'type': 'bad_length', 'message': 'A request needs one length, a whole '
+                                                  'number of bytes, or chunked pieces, not both.'}})
         p = self.path
         inside = None
         if p == '/pocket-god' or p.startswith('/pocket-god/') or p.startswith('/pocket-god?'):
@@ -992,8 +1032,37 @@ def window_commands(desk):
                 'it from listing ("fence unlist" takes that back). Close this window to stop.')
 
 
+def when_closed(do):
+    """do() when this window is closed, you sign out or the computer shuts down (Windows; its Ctrl+C ends main as always).
+    Windows calls it on a thread of its own, waits a few seconds, then ends PocketGod. Returns what must be kept while
+    PocketGod runs (Windows holds only its address), or None away from Windows."""
+    if os.name != 'nt':
+        return None
+    import ctypes
+
+    def told(event):
+        if event in (2, 5, 6):                                          # (CTRL_CLOSE_, LOGOFF_, SHUTDOWN_EVENT)
+            do()
+        return 0                                                        # (0: Windows goes on as it would have)
+    kept = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_ulong)(told)
+    ctypes.WinDLL('kernel32').SetConsoleCtrlHandler(kept, 1)
+    return kept
+
+
 def main():
     desk = Desk()
+    def end():
+        desk.phone.player.end()                                         # (0.0.41: a play's browser goes with it)
+        desk.fence.end_drives()
+    kept = when_closed(end)                                             # (kept: named, so it lasts as long as main)
+    try:
+        return run_desk(desk)
+    finally:
+        end()                                                           # (Ctrl+C, or any other end)
+        del kept
+
+
+def run_desk(desk):
     print(f'PocketGod {desk.version} on this computer: your phone\'s way in, over Tailscale', flush=True)
     print(f'Its settings: {desk.settings.path}  ({desk.settings.summary()})'
           + ('\n  Made now: what was found on this computer is in them; add the rest there (README.md, "PocketGod on '

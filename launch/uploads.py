@@ -236,7 +236,8 @@ class Uploads:
         except OSError:
             h.close_connection = True                  # (the phone went: what arrived is kept, it goes on from there)
             return None
-        return h.send_json(200, self.view(it))
+        h.body_done = n is not None and wrote == want  # (0.0.41: all of its length read keeps the connection; else
+        return h.send_json(200, self.view(it))        # its answer closes it, serve.py's end_headers)
 
     @staticmethod
     def pieces(h, n):

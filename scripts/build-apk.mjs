@@ -328,9 +328,17 @@ try {
   run(tools.javac, [...javac, '-classpath', stubs, '-d', classes, ...java(join(android, 'java'))]);
   const dexed = join(work, 'dex');
   mkdirSync(dexed);
-  const classFiles = under(classes).map((name) => join(root, name));
-  if (/d8(\.bat)?$/i.test(tools.dex)) run(tools.dex, ['--release', '--min-api', String(OLDEST), '--lib', jar, '--output', dexed, ...classFiles]);
-  else run(tools.dex, ['--dex', `--min-sdk-version=${Math.min(OLDEST, 26)}`, `--output=${join(dexed, 'classes.dex')}`, classes]);
+  // In one archive, not a name each: d8.bat is run through cmd, whose line holds 8,191 characters, and the app's
+  // classes (each with its whole path) are more than that.
+  const jarred = join(work, 'classes.jar');
+  let packed = Buffer.concat([Buffer.from([0x50, 0x4b, 0x05, 0x06]), Buffer.alloc(18)]);          // (an empty zip)
+  for (const name of under(classes)) {
+    const path = join(root, name);
+    packed = withFile(packed, relative(classes, path).split('\\').join('/'), readFileSync(path));
+  }
+  writeFileSync(jarred, packed);
+  if (/d8(\.bat)?$/i.test(tools.dex)) run(tools.dex, ['--release', '--min-api', String(OLDEST), '--lib', jar, '--output', dexed, jarred]);
+  else run(tools.dex, ['--dex', `--min-sdk-version=${Math.min(OLDEST, 26)}`, `--output=${join(dexed, 'classes.dex')}`, jarred]);
 
   const unaligned = join(work, 'unaligned.apk');
   writeFileSync(unaligned, withFile(readFileSync(base), 'classes.dex', readFileSync(join(dexed, 'classes.dex'))));

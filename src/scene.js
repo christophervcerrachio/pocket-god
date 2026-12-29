@@ -28,7 +28,7 @@
  *     them all against a plain one.
  *
  * The world's values come as 16 vec4 uniforms (uT0..uT15, below: THEME), made by theme() from palettes.js. The scene
- * is always by night, in light mode too (the owner's choice: "i like night"); no uniform arrays (iOS 16's WebGL is uneasy with them; the build refuses them).
+ * is always by night, in light mode too; no uniform arrays (iOS 16's WebGL is uneasy with them; the build refuses them).
  *
  * PG_SCENE: KINDS, VERT, source(world), theme(world), noise() (the 256 x 256 random texture the shaders read).
  */

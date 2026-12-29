@@ -24,5 +24,6 @@ administrator or installs something.
   of work. The one difference, crash reports, is in [docs/android.md](docs/android.md).
 - A change to code, files or settings changes the docs that describe it, in the same piece of work.
   [docs/README.md](docs/README.md) is their map.
-- `dist/` and the Android app's key are never committed: the key lives in `../deps/android/`, outside this folder.
+- The apps in `dist/` (`.ipa`, `.apk`) and the Android app's key are never committed; `dist/index.html`, the built
+  page, is. The key lives in `../deps/android/`, outside this folder.
 - Words on screen and in the docs are plain, in sentence case.

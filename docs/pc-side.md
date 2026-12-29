@@ -16,7 +16,11 @@ never read: `fence.md`), `phone.py` (the phone's files: `phone-files.md`), `setu
    `https://<computer>.<tailnet>.ts.net/pocket-god`. Serve takes `/pocket-god` off before
    passing a request on; PocketGod answers with or without it.
 2. **Behind the door**, every request with the phone key (`X-PocketGod-Key`); a missing or wrong one gets
-   `401 {"error": {"type": "key"}}`:
+   `401 {"error": {"type": "key"}}`. (0.0.41) A request whose length is no whole number (`-1`, `abc`), that names two
+   lengths, or a length and chunked pieces both, gets `400 bad_length` at once, before anything reads it, and its
+   connection closes. An answer given before a request's body was read (a missing key, a message over 64 MB, a pairing
+   code after five wrong ones, a file's piece turned away) says `Connection: close` and closes it too, so what is left
+   of the body is never read as a request of its own; a request read whole keeps its connection (`Handler.body_left`):
 
 | Route | What it does |
 | --- | --- |
@@ -95,7 +99,8 @@ beside it; else `logs` in its own folder (`serve.py`: `logs_folder`). Under `pho
   PocketGod's script in it`.
 
 The day is the phone's. Lines are only ever added: nothing here takes any out, and a file of one day stops at 20 MB,
-with a line to say so (the rest is on the phone). Old days stay until you move them.
+with a line to say so (the rest is on the phone), written once: nothing goes in after it (0.0.41; before, it came
+again with every batch). Old days stay until you move them.
 
 ## The window
 

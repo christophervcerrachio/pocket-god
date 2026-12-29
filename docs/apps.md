@@ -334,6 +334,52 @@ opens PocketGod's own chat, with the agents and models you have, docked under th
    old files go to PocketGod's Trash as one folder named for what they were: `Tally 0.1.0, before 0.2.0`.
 3. A running app starts again from its new files (on the screen if it was there).
 
+## Played on the computer first
+
+(0.0.41) Agents play a plugin on the computer before it goes to the phone: `phone_app_play` (`launch/play.py`). Agents
+in the fence have no browser, so before this they could check a plugin's code but never see it.
+
+```
+phone_app_play {from, play, steps, like, size, answers, excuse, result}
+   -> the door (/phone-tools/call), or PocketGod's own agent directly
+   -> play.py: the plugin's files read and checked, then Chrome or Edge, with no window, at a phone's size,
+        behind whatever else the computer does
+        each page: play_phone.js (the phone, stood in for), then src\app-bridge.js (the part a phone puts in)
+        each step: a real touch, a turn, a wait, an action; each look: a picture and its measures
+   -> attachments\<yyyy-mm-dd>\<id>-play-<hhmmss>-<nn>.png and -sheet<n>.png in the work folder, and the answer's words
+```
+
+- **Kept plays**: `plays/<name>.json` beside the plugin's `app` folder, each `{"like", "size", "answers", "excuse", "steps":
+  [...]}`. `play` with a name and steps keeps them there and plays them; a name alone plays it again; `"all"` plays every
+  one. They are the plugin's test: written once, played after each change.
+- **A sheet**: a play's pictures, 6 on one, numbered, each with the words of its `look` over it.
+- **Against the last run**: each look of a kept play is held against the same look of that play's last run: the same (so
+  what was changed since does not show there), or how much of it differs.
+- **`{"explore": 12}`**: from where the play stands, each control in sight is pressed once, then what each opened the same
+  way, a picture taken whenever the screen changed (`Play.explore`). Nobody has to think of every control.
+- **`"is"`** on a `call` or `js` step: the value it must give; any other is a `FAULT`. What a picture can't show (a count, a
+  saved value) is held so.
+- **In the background**: whoever asked waits 150 s at most (`WAIT`); a longer play goes on by itself in a thread, and
+  `{"result": true}` gives its answer. One plays at a time. PocketGod closing ends its browser (`Player.end`).
+
+- **The steps** are in the tool's own words (`launch/phone.py`, `TOOL_INFO`). Points are as the pictures show them, two
+  pixels each, the right way up when the phone is turned: gravity's x is +1 with the phone's right edge down.
+- **What is measured in each look**: a thing cut off at an edge; two things lying over one another (parts of one row or
+  one box are not held against each other); a control another thing covers; one color over 97% of the picture; nothing
+  changed since the last look though something was done; the page's errors; files it asked for that aren't there. Each is
+  a `FAULT` line. `excuse` lets one through, by its words and with a reason, which the answer repeats.
+- **The phone, stood in for**: its files and store last through a `reload` and are gone at the end; motion comes as the
+  steps turn it; a reading comes from `answers`, else the phone says no. Its speed is this computer's, drawn without the
+  graphics card, which is the model's.
+- **The wall**: every file is handed to the page by play.py, from the plugin's folder in the work folder alone, links
+  followed and off-limits paths refused. All other addresses are refused, this computer's own too, and the browser has
+  no way out of its own (a proxy that isn't there, no names found). Its profile is new each time, and removed after.
+- **Installing**: `phone_app_install` asks `played.json` (in PocketGod's own folder) first. It refuses a plugin never
+  played, changed since, with a kept play not played on these very files, or whose last run of any play had a fault. Not asked: a folder outside the work folder, a computer with no
+  Chrome or Edge, and the plugins `plugins.json` lists.
+- `POCKET_GOD_BROWSER` names another browser; `POCKET_GOD_PLAY=window` plays in a window, to watch.
+- A class name the kit styles too is a `NOTE` line, once: the thing gets both looks.
+
 ## Plugins an install puts on the phone by default
 
 (0.0.34) PocketGod comes with no plugins. An install can still have its own: a list in PocketGod's own folder on the

@@ -2,6 +2,25 @@
 
 Each version: what changed for you. Installing and updating: the [README](README.md).
 
+## 0.0.41
+
+- **The door turns a bad request away cleanly.** When PocketGod on the computer answers before it has read what a
+  request carries (a wrong key, a message too big, too many pairing codes), it closes that connection, so what was
+  left of the message is never read as a second request. A request whose length is no whole number gets an answer at
+  once: before, a length of -1 kept it waiting for ever. [More](docs/pc-side.md)
+- **A day's phone log stops at 20 MB once.** The line that says so is written once; before, it was written again with
+  every batch of lines that came after. [More](docs/pc-side.md)
+- **PocketGod's own agent reads the internet alone.** Its web tool refuses this computer's own addresses, its home
+  network's and the tailnet's, after each redirect too, so a page can't send it to the servers on your computer.
+  [More](docs/harness.md)
+- **Agents see the plugin they make.** It is played on your computer first, in a real browser at a phone's size, with
+  taps, two thumbs and the phone turned (`phone_app_play`). Back come pictures and a list of
+  what is cut off, covered or broken. It all happens out of sight, and a long play goes on while other work does. A
+  plugin keeps its plays and has them all played again after each change; it can't be installed until every one is
+  clean. [More](docs/apps.md)
+- **Drive letters go when PocketGod closes.** A letter PocketGod makes for agents' programs, such as L:, is there
+  only while PocketGod runs. Before, it stayed until you signed out. [More](docs/fence.md)
+
 ## 0.0.40
 
 - **Plugins open on an iPhone.** PocketGod mangled the address it gave a plugin's page on an iPhone, then turned the
@@ -601,8 +620,8 @@ Each version: what changed for you. Installing and updating: the [README](README
 - **Built for your phones.** `devices.json` names them: the iPhone's model and iOS version, the Android phone's and its
   Android version. The iPhone app installs on that iOS and newer and its code is built for it; the Android app the
   same, by its API level; and the page uses only what those phones' browsers have: the build stops, naming the line,
-  when it reaches for more. Settings, About, says what the app was built for. Here: an iPhone 12 on iOS 16.6.1, and
-  Android 10 and newer (a general build, for testers).
+  when it reaches for more. Settings, About, says what the app was built for. That version was built for an iPhone 12
+  (iOS 16.6.1) and Android 10 and newer (a general build, for testers).
 - **A first go at iOS 16's black screen.** 0.0.6 came up blank there. Its 3D scene's colours reached the shader as
   uniform arrays, which iOS 16's WebGL handles badly; each colour is its own value again, and the build refuses
   uniform arrays. That wasn't the cause: 0.0.7 still came up black (0.0.8 shows what happens).

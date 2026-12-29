@@ -126,10 +126,10 @@ programs are started).
 
 ## In 0.0.9
 
-0.0.8 opened on the owner's iPhone (iOS 16.6.1). Of its changes, the one that bears on a first start is the phone's
+0.0.8 opened on an iPhone (iOS 16.6.1). Of its changes, the one that bears on a first start is the phone's
 motion waiting for the page: from 0.0.5 to 0.0.7 the app gave the page the gyroscope's reading at every frame
 (`evaluateJavaScript`, 60 a second) from the moment the web view was made, before the page had loaded, and the web view
-never drew (not proven: the log was put out of sight before it was read).
+never drew (not proven: the log was put out of sight before it was read; `tasks/2026-12-26-asks-to-0.0.40.md`).
 
 - **The start log out of sight** (`ios/app.c`, `reveal`): kept from the start, as in 0.0.8, but shown only when the
   start goes wrong: no word from the page in 10 seconds, its web process stopped before it started, its own notice or
@@ -140,9 +140,9 @@ never drew (not proven: the log was put out of sight before it was read).
 
 ## In 0.0.8
 
-0.0.7 still opened to a black screen on the owner's iPhone 12 (iOS 16.6.1): for 30 seconds, without even the app's
+0.0.7 still opened to a black screen on an iPhone 12 (iOS 16.6.1): for 30 seconds, without even the app's
 own notice, and with no crash or memory report on the phone. Nothing the page uses is missing from iOS 16.6's Safari
-(every feature checked against MDN's compatibility data). So 0.0.8 shows what happens.
+(every feature checked against MDN's compatibility data: `tasks/2026-12-26-asks-to-0.0.40.md`). So 0.0.8 shows what happens.
 
 - **The start log** (`ios/app.c`, "The start log"): a dark box across the foot of the screen, from the moment the
   window shows. Each line is a step with the seconds since the app started: the app's (launched, the page's size in
@@ -198,9 +198,31 @@ own notice, and with no crash or memory report on the phone. Nothing the page us
   file went in the message as `[File: <name>]` and its text in a fenced block. 0.0.17: any kind, size and number
   (below, "What goes with a message").
 
+## In 0.0.41
+
+PocketGod on the computer, four faults found in a read of `launch/` (no change to either phone's app):
+
+- **The door** (`pc-side.md`): an answer given before a request's body was read (a missing key, a message over 64 MB,
+  a pairing code after five wrong ones) closes its connection, so what was left of the body is never read as a request
+  of its own; a request whose length is no whole number, names two, or comes with chunked pieces too gets 400 at once.
+  A length of -1 had kept `/pair`, asked without a key, waiting for ever.
+- **A day's phone log at 20 MB** (`pc-side.md`): the line that says so is written once, and nothing after it; it had
+  come again with every batch.
+- **Its own agent's `fetch_url`** (`harness.md`): the internet alone. It runs outside the fence, and it had read pages
+  served on this computer's own addresses and the tailnet's; those, its network's and link-local ones are refused now,
+  before anything is sent, after each redirect too.
+
+**A plugin is played on the computer first** (`apps.md`, "Played on the computer first"): `phone_app_play` opens it in a
+real browser at a phone's size, plays it by touch and gives back pictures and the faults measured in them;
+`phone_app_install` waits for a play with none.
+
+And: **agents' drive letters** (`fence.md`, "Programs that stop as they start") are taken off as
+PocketGod closes; they had stayed until sign-out.
+- Checked: `check_0_0_41.py` (`build.md`), on the working copy; on 0.0.40 five of its six fail.
+
 ## In 0.0.40
 
-0.0.39 on the owner's iPhone said why a plugin of his never opened there: the address PocketGod gave its view read
+0.0.39 on an iPhone said why a plugin never opened there: the address PocketGod gave its view read
 `pgapp%3A//<id>/index.html`, and PocketGod's own check sent it away as not the plugin's own.
 
 - **A plugin's page opens on an iPhone** (`apps.md`, Its address on the iPhone): `appLoadWay` percent-encodes the
@@ -218,8 +240,8 @@ own notice, and with no crash or memory report on the phone. Nothing the page us
 
 ## In 0.0.39
 
-0.0.38 on the owner's iPhone: a plugin's start said its view was made, in a process of its own, and nothing more until
-the 15 seconds ran out: no other step, no failure, no crash. And a plugin his install puts on the phone by default was
+0.0.38 on an iPhone: a plugin's start said its view was made, in a process of its own, and nothing more until
+the 15 seconds ran out: no other step, no failure, no crash. And a plugin the computer puts on the phone by default was
 gone after PocketGod was installed again on the phone, and the computer didn't put it back.
 
 - **A start that stalls is tried again, and says what the phone saw** (`apps.md`, A start that stalls): 4 s after a
@@ -241,9 +263,9 @@ gone after PocketGod was installed again on the phone, and the computer didn't p
 
 ## In 0.0.38
 
-What the owner asked on 21 Dec, after a plugin of his showed Opening... on his iPhone and went back to the Apps list
-with nothing to say why: at 09:33, for the phone's logs to reach the computer; at 09:37, for the launch picture to play
-on a cold start only, not again after a pairing code is scanned or the app is opened again from the app switcher.
+Why: a plugin showed Opening... on an iPhone and went back to the Apps list with nothing to say why. So the phone's
+logs reach the computer now, and the launch picture plays on a cold start only, not again after a pairing code is
+scanned or the app is opened again from the app switcher.
 
 - **A plugin's start that never ends says why, and stays** (`apps.md`, Its start): its screen says how far the start
   got, with Try again and Its logs, and the reason goes into its logs. Both phones' apps tell the page each step of a
@@ -268,8 +290,7 @@ on a cold start only, not again after a pairing code is scanned or the app is op
 
 ## In 0.0.37
 
-What the owner asked on 21 Dec at 01:02: why the screens' slide wasn't fixed yet. It was found in 0.0.33's newcomer's
-pass: an app's place went dark while PocketGod's screens slid.
+Why: an app's place went dark while PocketGod's screens slid, found in 0.0.33's newcomer's pass and not yet fixed.
 
 - **An app's place no longer goes dark while the screens slide** (`apps.md`, "While PocketGod's screens slide"): the
   page shows the app's picture in its place, sliding with its screen, until its view is back. While its chat rises or
@@ -280,9 +301,8 @@ pass: an app's place went dark while PocketGod's screens slid.
 
 ## In 0.0.36
 
-What the owner asked on 20 Dec: at 22:07, to go on with the phone's own traffic (which app talks to which server, the
-native work on both phones), and at 22:18 to have it in the next build; at 22:14, titles that name things and small
-text of one or two sentences, across PocketGod and every plugin.
+Why: the phone's own traffic, which app talks to which server, as native work on both phones; and titles that name
+things, with small text of one or two sentences, across PocketGod and every plugin.
 
 - **Which app talks to which server** (`phone-files.md`: the `traffic` op; `phone_traffic` for agents,
   `pocketgod.traffic` for plugins, `traffic` in the shell; the item Connections, Ask at first): an iPhone reads iOS's
@@ -300,8 +320,7 @@ text of one or two sentences, across PocketGod and every plugin.
 
 ## In 0.0.35
 
-What the owner asked on 20 Dec at 20:48: a chat built into every plugin, its agent told where it is. `apps.md`, A chat
-in every plugin, says all of it.
+Why: a chat built into every plugin, its agent told where it is. `apps.md`, A chat in every plugin, says all of it.
 
 - **A chat in every plugin** (`src/apps.js`: `openAppChat`, `appSituation`, `appChatDocked`, `chatDock`, `dockedRect`;
   `src/app.js`: `openChat`'s `app`, `push`, `send`, `wire`, `userText`; `src/index.html`: the chat button, `#i-chat`,
@@ -319,10 +338,9 @@ in every plugin, says all of it.
 
 ## In 0.0.34
 
-What the owner asked on 20 Dec at 18:37 (an app of his made a plugin, saved as PocketGod saves plugins; a plugin
-deleted disappears from PocketGod), at 19:53 (every plugin on one base, PocketGod's, and the making of plugins written
-down as a skill) and at 20:11 (a plugin of his on his own install only, never in the public repository), and what a
-plugin that reads the phone's radios and motion needs of PocketGod.
+Why: an app made into a plugin, saved as PocketGod saves plugins; a plugin deleted disappearing from PocketGod;
+every plugin on one base, PocketGod's, and the making of plugins written down; a plugin kept on one install alone,
+never in the public repository; and what a plugin that reads the phone's radios and motion needs of PocketGod.
 
 - **A plugin deleted disappears** (`src/apps.js`: `appsRead` lets go of any loaded or shown app whose folder is gone,
   `appGone`; `appsLook` reads the list again when PocketGod comes back in front; `flushLogs` looks before it writes):
